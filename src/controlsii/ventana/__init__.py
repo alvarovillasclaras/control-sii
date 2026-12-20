@@ -37,6 +37,22 @@ def _sin_consola():
             sys.stderr = open(os.devnull, 'w', encoding='utf-8')
 
 
+def modo_oscuro():
+    """Si Windows tiene las aplicaciones en modo oscuro (Configuración > Personalización > Colores > «Elige el modo de
+    la app»): la página lo sigue sola (prefers-color-scheme) y pywebview pone oscura la barra de título."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize') as k:
+            return winreg.QueryValueEx(k, 'AppsUseLightTheme')[0] == 0
+    except (ImportError, OSError):  # fuera de Windows, o Windows sin la opción: claro
+        return False
+
+
+def _fondo():
+    """El fondo de la ventana mientras se carga la página, el mismo que el de la página: sin destello blanco en oscuro."""
+    return '#14171B' if modo_oscuro() else '#F5F6F8'
+
+
 def _identidad():
     try:
         import ctypes
@@ -84,7 +100,7 @@ def ejecutar():
     api = Api()
     sitio = G.inicial(G.areas(), G.cargar())  # a la medida de la pantalla, o como se dejó la última vez
     ventana = webview.create_window(TITULO, url=Path(WEB, 'index.html').as_uri(), js_api=api, min_size=G.MINIMO,
-                                    background_color='#F5F6F8', text_select=True, **sitio)
+                                    background_color=_fondo(), text_select=True, **sitio)
     api._ventana = ventana
     ventana.events.closing += api._cerrando
     ventana.events.closing += G.al_cerrar(ventana)

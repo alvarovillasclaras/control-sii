@@ -213,6 +213,12 @@ Los ordenadores que consultan ven el inicio, los datos descargados, la última c
 
 Si cambias el ordenador que descarga, configura el nuevo como «Descarga de Hacienda» con la misma carpeta. Desde ese momento el anterior deja de descargar (si tenía la descarga automática, Windows avisa de que no se ha hecho) y ofrece pasar a solo consultar con un clic.
 
+### Modo oscuro
+
+<p align="center"><img src="docs/capturas/inicio-oscuro.png" alt="El inicio de Control SII en modo oscuro: los mismos meses, la última descarga y la descarga automática, sobre fondo gris grafito" width="100%"></p>
+
+Si tu Windows tiene las aplicaciones en modo oscuro (Configuración > Personalización > Colores > «Elige el modo de la app»), Control SII también, barra de título incluida. Cambia solo cuando lo cambias en Windows; no hay nada que ajustar.
+
 ### Dónde queda todo
 
 ```
@@ -333,7 +339,7 @@ En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-s
 
 - Python (gestionado con [uv](https://docs.astral.sh/uv/)), instalado en el perfil del usuario con `uv tool install`.
 - Configuración en `%APPDATA%\ControlSII\config.json`. Se puede usar otra con la variable `SII_CONFIG`.
-- **Ventana**: `src/controlsii/ventana/` ([pywebview](https://pywebview.flowrl.com/) con el motor de Edge que trae Windows; HTML, CSS y JavaScript sin dependencias en `web/`). Es la misma lógica que la consola: la pantalla llama a Python directamente (`api.py`, sin abrir puertos) y las opciones con preguntas reutilizan los mismos flujos con un puente que convierte cada pregunta en un formulario. El acceso directo usa el lanzador `control-sii-ventana` (sin consola); los errores quedan en `%APPDATA%\ControlSII\logs\ventana.log`. La primera vez se abre a la medida de la pantalla (1440 × 900 como mucho, sin pasar del 90 % del espacio que deja la barra de tareas, y maximizada en pantallas pequeñas); después, como la dejaste al cerrarla, si ese sitio sigue en alguna pantalla (`ventana/geometria.py`, en `%APPDATA%\ControlSII\ventana.json`).
+- **Ventana**: `src/controlsii/ventana/` ([pywebview](https://pywebview.flowrl.com/) con el motor de Edge que trae Windows; HTML, CSS y JavaScript sin dependencias en `web/`). Es la misma lógica que la consola: la pantalla llama a Python directamente (`api.py`, sin abrir puertos) y las opciones con preguntas reutilizan los mismos flujos con un puente que convierte cada pregunta en un formulario. El acceso directo usa el lanzador `control-sii-ventana` (sin consola); los errores quedan en `%APPDATA%\ControlSII\logs\ventana.log`. La primera vez se abre a la medida de la pantalla (1440 × 900 como mucho, sin pasar del 90 % del espacio que deja la barra de tareas, y maximizada en pantallas pequeñas); después, como la dejaste al cerrarla, si ese sitio sigue en alguna pantalla (`ventana/geometria.py`, en `%APPDATA%\ControlSII\ventana.json`). Sigue el modo claro u oscuro de Windows: los colores son variables CSS con un juego oscuro (`prefers-color-scheme`), con los de estado y los del gráfico validados para el fondo oscuro, y pywebview pone oscura la barra de título.
 - La conexión con la AEAT se hace con .NET (`src/controlsii/motor/descargar.ps1`), porque Python no puede usar certificados de Windows con clave no exportable: tarjetas, tokens o gestores centralizados.
   - **Libros registro**: los ZIP de «Exportación sin límite» de la sede, una petición por sociedad, libro y mes.
   - **Facturas de proveedores**: el servicio web SOAP `ConsultaLRFactInformadasProveedor`.

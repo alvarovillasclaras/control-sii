@@ -750,3 +750,28 @@ def test_el_instalador_ensena_la_actualizacion_en_una_ventana():
     m = re.search(r"\$IconoPng = '([A-Za-z0-9+/=]+)'", ps1)
     png = base64.b64decode(m.group(1))
     assert png.startswith(b'\x89PNG') and struct.unpack('>II', png[16:24]) == (64, 64)
+
+
+# ------------------------------------------------------------------ modo oscuro (el de Windows)
+def test_fondo_de_la_ventana_segun_el_modo_de_windows(monkeypatch):
+    import controlsii.ventana as V
+    monkeypatch.setattr(V, 'modo_oscuro', lambda: True)
+    assert V._fondo() == '#14171B'  # el --fondo oscuro de app.css: sin destello blanco al abrir
+    monkeypatch.setattr(V, 'modo_oscuro', lambda: False)
+    assert V._fondo() == '#F5F6F8'
+
+
+def test_el_modo_oscuro_cubre_todos_los_colores():
+    """Cada variable de color del modo claro tiene su valor oscuro, y fuera de las variables no queda ningún color suelto
+    (salvo el blanco del texto sobre el azul de los botones): un color nuevo escrito a mano rompería el modo oscuro."""
+    css = open(os.path.join(WEB, 'app.css'), encoding='utf-8').read()
+    corte = css.index('@media (prefers-color-scheme: dark)')
+    claro, oscuro = css[:corte], css[corte:]
+    variables = lambda txt: dict(re.findall(r'(--[a-z0-9-]+):\s*([^;]+);', txt))  # noqa: E731
+    es_color = lambda v: re.search(r'#[0-9A-Fa-f]{3,8}\b|rgba?\(|var\(--', v)  # noqa: E731
+    faltan = [k for k, v in variables(claro).items() if es_color(v) and k not in variables(oscuro)]
+    assert not faltan, faltan
+    reglas = re.sub(r':root\s*\{[^}]*\}', '', claro)
+    sueltos = [m.strip() for m in re.findall(r'[a-z-]+:\s*[^;{}]*?(?:#[0-9A-Fa-f]{3,8}\b|rgba?\([^)]*\))[^;{}]*', reglas)
+               if not re.fullmatch(r'color:\s*#fff', m.strip())]
+    assert not sueltos, sueltos

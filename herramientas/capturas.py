@@ -1,6 +1,6 @@
 """Capturas de la ventana para el README, con un grupo de sociedades inventado.
 
-    uv run python herramientas/capturas.py [pantalla ...] [--salida CARPETA]
+    uv run python herramientas/capturas.py [pantalla ...] [--salida CARPETA] [--oscuro]
 
 Monta en una carpeta temporal un grupo de ocho sociedades que no existen, con sus facturas del año. Sus NIF llevan el
 código de provincia 00, que Hacienda no asigna. Pide los datos de cada pantalla a la API real de la ventana
@@ -469,6 +469,10 @@ html, body { height: 100%; background: #E4E7EB; }
 .cerrar::before, .cerrar::after { left: 17px; top: 16px; width: 12px; height: 1px; transform: rotate(45deg); }
 .cerrar::after { transform: rotate(-45deg); }
 .marco .app { flex: 1 1 auto; height: auto; min-height: 0; }
+@media (prefers-color-scheme: dark) {
+  html, body { background: #0B0D10; }
+  .marco { box-shadow: 0 0 0 1px rgba(226, 232, 240, .12), 0 12px 32px rgba(0, 0, 0, .5); }
+}
 """
 
 JS = """// Pantallas de Control SII con datos inventados, para las capturas del README (herramientas/capturas.py)
@@ -578,13 +582,16 @@ def edge():
     sys.exit('No encuentro Microsoft Edge')
 
 
-def fotografiar(indice, pantallas, salida=SALIDA, ancho=1600, alto=1000, escala=1.5):
+def fotografiar(indice, pantallas, salida=SALIDA, ancho=1600, alto=1000, escala=1.5, oscuro=False):
+    """oscuro: con el modo oscuro (cada PNG con «-oscuro» en el nombre). Si no, en claro, aunque Windows esté en
+    oscuro: Edge lo sigue, y las del README son las claras."""
     os.makedirs(salida, exist_ok=True)
     url = 'file:///' + indice.replace('\\', '/')
     for p in pantallas:
-        destino = os.path.join(salida, p + '.png')
+        destino = os.path.join(salida, p + ('-oscuro' if oscuro else '') + '.png')
         subprocess.run([edge(), '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run',
                         '--disable-extensions', '--user-data-dir=' + os.path.join(DEMO, 'edge'),
+                        '--blink-settings=preferredColorScheme=%d' % (0 if oscuro else 1),  # 0 oscuro, 1 claro
                         '--force-device-scale-factor=%s' % escala, '--window-size=%d,%d' % (ancho, alto),
                         '--virtual-time-budget=4000', '--screenshot=' + destino, url + '?p=' + p],
                        capture_output=True, timeout=120)
@@ -595,9 +602,13 @@ def main():
     args = sys.argv[1:]
     salida = args[args.index('--salida') + 1] if '--salida' in args[:-1] else SALIDA
     pantallas = [p for p in args if p in PANTALLAS + EXTRAS] or PANTALLAS
+    oscuro = '--oscuro' in args
     try:
         grabado = grabar(datos())
-        fotografiar(pagina(grabado), pantallas, salida)
+        indice = pagina(grabado)
+        fotografiar(indice, pantallas, salida, oscuro=oscuro)
+        if not oscuro and pantallas == PANTALLAS:  # el README enseña también el inicio en modo oscuro
+            fotografiar(indice, ['inicio'], salida, oscuro=True)
     finally:
         borrar(DEMO)
 
