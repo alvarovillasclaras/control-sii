@@ -16,7 +16,8 @@ ICONO = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'icono.ico')  #
 # ventana con su acceso directo (al anclarla, se ancla el acceso directo).
 ID_APLICACION = 'ControlSII.App'
 MAX_REGISTRO = 1_000_000  # bytes del registro de la ventana antes de empezarlo de nuevo
-ESPERA_VENTANA = 120  # segundos que se espera a que la ventana llegue a verse (ver _vigilar)
+ESPERA_VENTANA = 60  # segundos que se espera a que la ventana llegue a verse (ver _vigilar); abrirla tarda unos pocos
+REINTENTO = 'CONTROLSII_REINTENTO_VENTANA'  # marca del proceso que abre _relanzar: ese ya no vuelve a intentarlo
 
 
 def _sin_consola():
@@ -61,11 +62,24 @@ def _identidad():
         pass
 
 
-def _vigilar(ventana, espera=ESPERA_VENTANA, salir=os._exit):
+def _relanzar():
+    """Abre la ventana otra vez en un proceso nuevo, marcado como reintento (REINTENTO), con el mismo Python sin consola
+    y la misma orden que «control-sii ventana». No espera: el proceso de ahora se cierra justo después."""
+    import subprocess
+    exe = os.path.join(os.path.dirname(sys.executable), 'pythonw.exe')
+    exe = exe if os.path.isfile(exe) else sys.executable
+    flags = getattr(subprocess, 'DETACHED_PROCESS', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
+    subprocess.Popen([exe, '-m', 'controlsii', 'ventana'], env=dict(os.environ, **{REINTENTO: '1'}),
+                     cwd=os.path.expanduser('~'), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, close_fds=True, creationflags=flags)
+
+
+def _vigilar(ventana, espera=ESPERA_VENTANA, salir=os._exit, relanzar=None, reintento=False):
     """Si la ventana no llega a verse, que el proceso no se quede invisible gastando procesador (y frenando la próxima
-    actualización, que espera a que se cierre): deja una nota en ventana.log y termina. Pasa si el navegador de
-    Windows (WebView2) se queda colgado al arrancar, por ejemplo mientras Windows instala algo; basta con volver a
-    abrir Control SII. Devuelve el hilo que vigila, o None si la ventana no avisa de cuándo se ve."""
+    actualización, que espera a que se cierre). Pasa si el navegador de Windows (WebView2) se queda colgado al
+    arrancar, por ejemplo mientras Windows instala algo o justo después de actualizar, y volver a abrirlo suele bastar:
+    la primera vez se abre otra (relanzar) y este proceso termina; si ya era el reintento, termina sin más. Lo apunta
+    en ventana.log. Devuelve el hilo que vigila, o None si la ventana no avisa de cuándo se ve."""
     mostrada = getattr(getattr(ventana, 'events', None), 'shown', None)
     if mostrada is None:
         return None
@@ -73,10 +87,18 @@ def _vigilar(ventana, espera=ESPERA_VENTANA, salir=os._exit):
     def vigilar():
         if mostrada.wait(espera):
             return
+        otra = False
+        if not reintento:
+            try:
+                (relanzar or _relanzar)()
+                otra = True
+            except Exception:  # noqa: BLE001 (si no se puede abrir otra, este se cierra igual)
+                pass
         try:
             sys.stderr.write('%s La ventana no ha llegado a abrirse en %d s (el navegador de Windows, WebView2, no ha '
-                             'respondido): se cierra Control SII para que no se quede en segundo plano.\n'
-                             % (datetime.now().strftime('%d/%m/%Y %H:%M:%S'), espera))
+                             'respondido): %s.\n' % (datetime.now().strftime('%d/%m/%Y %H:%M:%S'), espera,
+                                                     'se vuelve a abrir Control SII' if otra else
+                                                     'se cierra Control SII para que no se quede en segundo plano'))
             sys.stderr.flush()
         except Exception:  # noqa: BLE001 (sin registro, se cierra igual)
             pass
@@ -87,6 +109,7 @@ def _vigilar(ventana, espera=ESPERA_VENTANA, salir=os._exit):
 
 
 def ejecutar():
+    reintento = os.environ.pop(REINTENTO, '') == '1'  # quitada: lo que abra este proceso no la hereda
     _sin_consola()
     try:
         import webview
@@ -104,6 +127,6 @@ def ejecutar():
     api._ventana = ventana
     ventana.events.closing += api._cerrando
     ventana.events.closing += G.al_cerrar(ventana)
-    _vigilar(ventana)
+    _vigilar(ventana, reintento=reintento)
     webview.start(private_mode=True, icon=ICONO)
     return 0

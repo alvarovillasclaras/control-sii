@@ -629,8 +629,12 @@ def test_la_ventana_arranca_sin_consola(tmp_path, monkeypatch):
     monkeypatch.setattr(problema, 'carpeta_logs', lambda cfg=None: str(tmp_path / 'logs'))
     monkeypatch.setattr(sys, 'stdout', None)
     monkeypatch.setattr(sys, 'stderr', None)
+    vigilados = []
+    monkeypatch.setattr(V, '_vigilar', lambda ventana, **k: vigilados.append(k))
+    monkeypatch.setenv(V.REINTENTO, '1')  # abierta por _relanzar: lo sabe y no deja la marca a lo que abra después
     try:
         assert V.ejecutar() == 0
+        assert vigilados == [{'reintento': True}] and V.REINTENTO not in os.environ
         assert sys.stdout is not None and sys.stderr is not None
         print('esto no rompe nada')
         sys.stderr.write('un error va al registro\n')
@@ -648,24 +652,49 @@ def test_la_ventana_arranca_sin_consola(tmp_path, monkeypatch):
     assert arranques == [{'private_mode': True, 'icon': V.ICONO}] and os.path.isfile(V.ICONO)
 
 
-def test_si_la_ventana_no_llega_a_verse_se_cierra_el_proceso(monkeypatch):
-    """WebView2 puede quedarse colgado al arrancar: el proceso no se queda invisible (y frenando las actualizaciones)."""
+def test_si_la_ventana_no_llega_a_verse_se_vuelve_a_abrir_una_vez(monkeypatch):
+    """WebView2 puede quedarse colgado al arrancar: el proceso no se queda invisible (y frenando las actualizaciones).
+    La primera vez se abre otra ventana y este proceso termina; la del reintento, si tampoco llega, termina sin más."""
     import io
     import sys
     import threading
     import types
     import controlsii.ventana as V
-    salidas = []
+    salidas, relanzadas = [], []
+    nunca = lambda: types.SimpleNamespace(events=types.SimpleNamespace(shown=threading.Event()))  # noqa: E731
     monkeypatch.setattr(sys, 'stderr', io.StringIO())
-    nunca = types.SimpleNamespace(events=types.SimpleNamespace(shown=threading.Event()))
-    V._vigilar(nunca, espera=0.05, salir=salidas.append).join(5)
-    assert salidas == [3] and 'no ha llegado a abrirse en 0 s' in sys.stderr.getvalue()
+    V._vigilar(nunca(), espera=0.05, salir=salidas.append, relanzar=lambda: relanzadas.append(1)).join(5)
+    assert relanzadas == [1] and salidas == [3]
+    assert 'no ha llegado a abrirse en 0 s' in sys.stderr.getvalue() and 'se vuelve a abrir' in sys.stderr.getvalue()
+    monkeypatch.setattr(sys, 'stderr', io.StringIO())
+    V._vigilar(nunca(), espera=0.05, salir=salidas.append, relanzar=lambda: relanzadas.append(1), reintento=True).join(5)
+    assert relanzadas == [1] and salidas == [3, 3] and 'se cierra Control SII' in sys.stderr.getvalue()
+
+    def falla():
+        raise OSError('no se puede')
+    monkeypatch.setattr(sys, 'stderr', io.StringIO())
+    V._vigilar(nunca(), espera=0.05, salir=salidas.append, relanzar=falla).join(5)
+    assert salidas == [3, 3, 3] and 'se cierra Control SII' in sys.stderr.getvalue()  # sin otra, se cierra igual
     vista = threading.Event()
     vista.set()  # se ha visto a tiempo: no hace nada
-    V._vigilar(types.SimpleNamespace(events=types.SimpleNamespace(shown=vista)), espera=0.05, salir=salidas.append).join(5)
-    assert salidas == [3]
+    V._vigilar(types.SimpleNamespace(events=types.SimpleNamespace(shown=vista)), espera=0.05, salir=salidas.append,
+               relanzar=lambda: relanzadas.append(1)).join(5)
+    assert salidas == [3, 3, 3] and relanzadas == [1]
     assert V._vigilar(types.SimpleNamespace(events=types.SimpleNamespace())) is None  # sin ese aviso, no vigila
-    assert V.ESPERA_VENTANA == 120
+    assert V.ESPERA_VENTANA == 60
+
+
+def test_relanzar_abre_la_ventana_sin_consola_y_marcada(monkeypatch):
+    import subprocess
+    import sys
+    import controlsii.ventana as V
+    abiertos = []
+    monkeypatch.setattr(subprocess, 'Popen', lambda args, **k: abiertos.append((args, k)))
+    V._relanzar()
+    (args, k), = abiertos
+    assert args[1:] == ['-m', 'controlsii', 'ventana'] and os.path.dirname(args[0]) == os.path.dirname(sys.executable)
+    assert args[0].lower().endswith('pythonw.exe') or args[0] == sys.executable
+    assert k['env'][V.REINTENTO] == '1' and k['stdout'] == subprocess.DEVNULL and k['close_fds']
 
 
 def test_actualizar_desde_la_ventana(monkeypatch):
