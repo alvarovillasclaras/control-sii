@@ -257,7 +257,8 @@ def test_el_registro_de_la_ultima_descarga(tmp_path, monkeypatch):
     c, buf = _consola()
     monkeypatch.setattr(D.ui, 'consola', c)
     D.resumen({'sociedades': [], 'log': str(nuevo), 'duracion_segundos': 5}, cfg)
-    assert 'Registro' in buf.getvalue() and 'sii_2026-12-21_1753.log' in buf.getvalue().replace('\n', '')
+    plano = ''.join(buf.getvalue().split())  # una ruta larga (la de la CI) sigue en la línea de abajo, sangrada
+    assert 'Registro' in plano and 'sii_2026-12-21_1753.log' in plano
 
 
 def test_el_motivo_lleva_el_codigo_http():
