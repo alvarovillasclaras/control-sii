@@ -32,7 +32,8 @@ def _datos(tmp_path, cerrado='2026/03'):
         _fila(CAB_EMI, ID=UNO + '-E-1', Sociedad='EMPRESA UNO, S.L.', NIF_Titular=UNO, Ejercicio='2026', Periodo='01',
               Num_Factura='F-1', Fecha_Expedicion='2026-01-10', Fecha_Presentacion='2026-01-12 10:00:00',
               Contraparte_ID='A10000022', Contraparte_Nombre='Suministros Ruiz S.A.', Base_Total='100.0',
-              Cuota_Repercutida='21.0', Total_Factura='121.0', Estado='Correcta', Descripcion='=HYPERLINK("x")'),
+              Cuota_Repercutida='21.0', Total_Factura='121.0', Estado='Correcta', Estado_Cuadre='Contrastada',
+              Descripcion='=HYPERLINK("x")'),
         _fila(CAB_EMI, ID=UNO + '-E-2', Sociedad='EMPRESA UNO, S.L.', NIF_Titular=UNO, Ejercicio='2026', Periodo='03',
               Num_Factura='F-2', Fecha_Expedicion='2026-02-27', Fecha_Presentacion='2026-03-05 09:00:00',
               Contraparte_ID='B10000033', Contraparte_Nombre='Asesoría Lumen S.L.P.', Base_Total='200.0',
@@ -99,6 +100,7 @@ def test_excel_por_periodo(tmp_path):
     assert fila['Nº factura'].value == 'F-1'
     assert fila['Fecha expedición'].value.date() == date(2026, 1, 10)
     assert fila['Base imponible'].value == 100.0
+    assert (fila['Estado SII'].value, fila['Estado cuadre'].value) == ('Correcta', 'Contrastada')  # como en pantalla
     assert fila['Descripción'].value == '=HYPERLINK("x")' and fila['Descripción'].data_type == 's'  # texto, no fórmula
     assert str(ws.cell(9, cab.index('Base imponible') + 1).value).startswith('=SUBTOTAL(9,')  # fila de total
     assert ws.max_row == 9

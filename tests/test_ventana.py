@@ -367,7 +367,7 @@ def _consolidado(tmp_path):
     emi = [fila(CAB_EMI, ID='E1', Sociedad='EMPRESA UNO, S.L.', NIF_Titular='B00000001', Ejercicio='2026', Periodo='01',
                 Num_Factura='F-1', Num_Factura_Norm='F1', Fecha_Expedicion='2026-01-10', Contraparte_ID='B00000002',
                 Contraparte_Nombre='EMPRESA DOS, S.L.', Tipo_Factura='F1', Base_Total='100.0', Cuota_Repercutida='21.0',
-                Total_Factura='121.0', Estado='Correcta'),
+                Total_Factura='121.0', Estado='Correcta', Estado_Cuadre='Parcialmente contrastada'),
            fila(CAB_EMI, ID='E2', Sociedad='EMPRESA UNO, S.L.', NIF_Titular='B00000001', Ejercicio='2026', Periodo='02',
                 Num_Factura='F-2', Num_Factura_Norm='F2', Fecha_Expedicion='2026-02-10', Contraparte_ID='A10000022',
                 Contraparte_Nombre='Suministros Ruiz S.A.', Tipo_Factura='F1', Base_Total='50.0', Cuota_Repercutida='10.5',
@@ -393,6 +393,14 @@ def test_datos_descargados_con_filtros(tmp_path):
     f = r['filas'][0]
     assert (f['fecha'], f['num'], f['nombre'], f['estado'], f['clase']) == ('10/01/2026', 'F-1', 'EMPRESA DOS, S.L.', 'Correcta', 'p-ok')
     assert r['filas'][1]['estado'] == 'Anulada'
+    # el cuadre de la AEAT, corto en la tabla y con lo que quiere decir al pasar el ratón; sin dato, una raya
+    assert (f['cuadre'], f['clase_cuadre']) == ('Parcial', 'p-aviso')
+    assert f['titulo_cuadre'] == ('Parcialmente contrastada: el cliente o el proveedor la ha declarado, pero con algún '
+                                  'dato distinto')
+    assert (r['filas'][1]['cuadre'], r['filas'][1]['clase_cuadre']) == ('–', '')
+    assert A._cuadre('Contrastada')[:2] == ('Contrastada', 'p-ok') and A._cuadre('Otro estado')[:2] == ('Otro estado', 'p-espera')
+    js = open(os.path.join(WEB, 'app.js'), encoding='utf-8').read()
+    assert "'SII', 'Cuadre'" in js and 'x.titulo_cuadre' in js
     assert a.facturas({'libro': 'ambos', 'desde': '2026', 'hasta': '2026', 'busca': 'ruiz'})['total'] == 1
     assert a.facturas({'libro': 'ambos', 'desde': '2026', 'hasta': '2026', 'busca': 'F-1'})['total'] == 2  # nº de factura
     assert a.facturas({'libro': 'recibidas', 'nif': 'B00000001', 'desde': '2026', 'hasta': '2026'})['total'] == 0

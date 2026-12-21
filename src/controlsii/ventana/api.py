@@ -257,6 +257,25 @@ def _plano(markup):
 # las facturas salen del índice local (indice.py), no de leer los CSV enteros en memoria
 _ESTADOS_SII = {'correcta': ('Correcta', 'p-ok'), 'aceptadaconerrores': ('Con errores', 'p-aviso'),
                 'aceptada con errores': ('Con errores', 'p-aviso'), 'anulada': ('Anulada', 'p-gris')}
+# el cuadre que hace la AEAT con lo que ha declarado la otra parte (Estado Cuadre): (en la tabla, color, qué quiere decir)
+_CUADRES = {
+    'contrastada': ('Contrastada', 'p-ok', 'el cliente o el proveedor la ha declarado igual'),
+    'parcialmente contrastada': ('Parcial', 'p-aviso', 'el cliente o el proveedor la ha declarado, pero con algún dato '
+                                                       'distinto'),
+    'no contrastada': ('No contrastada', 'p-mal', 'el cliente o el proveedor no la ha declarado'),
+    'no contrastable': ('No contrastable', 'p-gris', 'la otra parte no lleva el SII (un particular, una empresa '
+                                                     'extranjera…), así que no se puede contrastar'),
+    'en proceso de contraste': ('En proceso', 'p-curso', 'la AEAT aún la está contrastando'),
+}
+
+
+def _cuadre(texto):
+    """(lo que se ve en la tabla, su color, el texto de la AEAT con lo que quiere decir) de un Estado Cuadre."""
+    t = (texto or '').strip()
+    if not t:
+        return '–', '', 'Sin dato de cuadre'
+    corto, clase, quiere = _CUADRES.get(t.lower(), (t, 'p-espera', ''))
+    return corto, clase, '%s: %s' % (t, quiere) if quiere else t
 
 
 def _fecha_txt(d):
@@ -672,10 +691,12 @@ class Api:
         filas = []
         for r in res['filas']:
             est, clase = _ESTADOS_SII.get(r['estado'].lower(), (r['estado'] or '-', 'p-gris'))
+            cuadre, clase_cuadre, titulo_cuadre = _cuadre(r['cuadre'])
             filas.append({'libro': 'Emitida' if r['libro'] == 'emitidas' else 'Recibida', 'sociedad': r['sociedad'],
                           'fecha': _fecha_txt(r['expedicion']), 'periodo': r['periodo_txt'], 'num': r['num'],
                           'nombre': r['nombre'], 'nif': r['nif'], 'base': r['base'], 'cuota': r['cuota'],
-                          'total': r['total'], 'estado': est, 'clase': clase})
+                          'total': r['total'], 'estado': est, 'clase': clase, 'cuadre': cuadre,
+                          'clase_cuadre': clase_cuadre, 'titulo_cuadre': titulo_cuadre})
         return {'ok': True, 'total': res['total'], 'filas': filas, 'anuladas': res['anuladas'], 'suma': res['suma']}
 
     def estadisticas(self, filtro):

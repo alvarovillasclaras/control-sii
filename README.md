@@ -99,7 +99,7 @@ Haz doble clic en **Control SII**, en el escritorio. Se abre una ventana normal 
 | **Descargar de Hacienda** | descarga lo pendiente de todas las sociedades o solo de las que elijas, con una barra que avanza mes a mes y el tiempo que lleva; ves cada sociedad pasar de «Descargando» a «Correcta», «Con avisos» o «Fuera del SII», con sus facturas |
 | **Comparar con mi contabilidad** | el resultado de la última comparación (barra por tipo, filtros y lista de facturas para revisar); desde ahí se vuelve a comparar |
 | **Cruce intragrupo** | lo que cada sociedad emitió a otra del grupo frente a lo que la otra tiene recibido |
-| **Datos descargados** | las facturas del SII con filtros y buscador; «Exportar a Excel» saca lo filtrado con su hoja de procedencia (auditorías, inspecciones) |
+| **Datos descargados** | las facturas del SII con filtros y buscador, con su estado en la AEAT y su cuadre (si el cliente o el proveedor la ha declarado igual); «Exportar a Excel» saca lo filtrado con su hoja de procedencia (auditorías, inspecciones) |
 | **Sociedades y certificados** | el certificado de cada sociedad, cómo fue su última descarga y hasta qué mes está cerrada |
 | **Volver a configurar** | el asistente por pasos: carpeta, desde cuándo, sociedades, descarga automática; nada se guarda hasta el último paso. También sirve para unirse a la carpeta de tu equipo |
 
@@ -169,7 +169,7 @@ El Excel (`3. Informes\Cruce intragrupo <desde> a <hasta>.xlsx`) trae la diferen
 
 ### Datos descargados y Excel por periodos
 
-<p align="center"><img src="docs/capturas/datos.png" alt="Datos descargados: las facturas emitidas del año con sus filtros, el total y el estado de cada una en el SII" width="100%"></p>
+<p align="center"><img src="docs/capturas/datos.png" alt="Datos descargados: las facturas emitidas del año con sus filtros, el total, el estado de cada una en el SII y su cuadre" width="100%"></p>
 
 Cuando te piden las facturas de unas fechas concretas (una auditoría, una inspección), entra en **Datos descargados**:
 
@@ -177,6 +177,8 @@ Cuando te piden las facturas de unas fechas concretas (una auditoría, una inspe
 2. La fecha por la que filtrar: el **periodo de liquidación** (el ejercicio y mes con que se declaró en el SII; es la opción por defecto), la **fecha de expedición** o la **fecha de registro en el SII** (para revisar plazos).
 3. Desde y hasta: un mes (`2026/03`), un día (`15/03/2026`) o un año (`2026`). El buscador encuentra un número de factura, un NIF o parte de un nombre.
 4. Pulsa **Exportar a Excel**, si quieres con el desglose por tipo de IVA.
+
+De cada factura ves su estado en la AEAT (correcta, con errores o anulada) y su **cuadre**, el que hace la AEAT con lo que ha declarado la otra parte: contrastada (el cliente o el proveedor la ha declarado igual), parcial (con algún dato distinto), no contrastada (no la ha declarado), no contrastable (la otra parte no lleva el SII) o en proceso. El Excel lleva las dos columnas.
 
 El Excel queda en `3. Informes` con una hoja **Procedencia** (qué se pidió, de qué descarga salen los datos y qué puede faltar, por ejemplo meses aún sin cerrar), un **resumen** por sociedad y una hoja por libro con una fila por factura, filtros y totales. Usa lo ya descargado: no consulta a Hacienda.
 

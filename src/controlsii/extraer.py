@@ -46,7 +46,8 @@ COLUMNAS = {
         ('Base_Total', 'Base imponible', 'e', 14), ('Base_Exenta', 'Base exenta', 'e', 13),
         ('Base_No_Sujeta', 'No sujeta', 'e', 13), ('Cuota_Repercutida', 'Cuota repercutida', 'e', 14),
         ('Cuota_Recargo', 'Recargo equiv.', 'e', 12), ('Total_Factura', 'Total factura', 'e', 14),
-        ('Estado', 'Estado SII', 't', 12), ('Descripcion', 'Descripción', 't', 40),
+        ('Estado', 'Estado SII', 't', 12), ('Estado_Cuadre', 'Estado cuadre', 't', 22),
+        ('Descripcion', 'Descripción', 't', 40),
     ],
     'recibidas': [
         ('Sociedad', 'Sociedad', 't', 28), ('NIF_Titular', 'NIF sociedad', 't', 12),
@@ -60,7 +61,8 @@ COLUMNAS = {
         ('Base_Total', 'Base imponible', 'e', 14), ('Cuota_Soportada', 'Cuota soportada', 'e', 14),
         ('Cuota_ISP', 'Cuota ISP', 'e', 12), ('Cuota_Recargo', 'Recargo equiv.', 'e', 12),
         ('Cuota_Deducible', 'Cuota deducible', 'e', 14), ('Total_Factura', 'Total factura', 'e', 14),
-        ('Estado', 'Estado SII', 't', 12), ('Descripcion', 'Descripción', 't', 40),
+        ('Estado', 'Estado SII', 't', 12), ('Estado_Cuadre', 'Estado cuadre', 't', 22),
+        ('Descripcion', 'Descripción', 't', 40),
     ],
 }
 COLUMNAS_IVA = {

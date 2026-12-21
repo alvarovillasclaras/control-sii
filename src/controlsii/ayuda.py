@@ -171,6 +171,10 @@ def guia(cfg):
                            '**Buscar**: por número de factura, NIF o nombre.']),
                 ('p', 'Arriba tienes el total de facturas, base, IVA y total; las anuladas no suman. En pantalla se ven las '
                       '500 primeras.'),
+                ('p', 'En la tabla, **SII** es el estado de cada factura en la AEAT (correcta, con errores o anulada) y '
+                      '**Cuadre**, si el cliente o el proveedor la ha declarado igual: contrastada, parcial (con algún dato '
+                      'distinto), no contrastada, no contrastable (la otra parte no lleva el SII) o en proceso. Al pasar '
+                      'el ratón por el cuadre se ve qué quiere decir. El Excel lleva las dos columnas.'),
                 ('p', '**Exportar a Excel** saca todas las filtradas, si quieres con el desglose por tipo de IVA, y una hoja '
                       'de procedencia: qué se pidió, de qué descarga sale cada dato y qué puede faltar.')],
                 ir=['datos', 'vista']),

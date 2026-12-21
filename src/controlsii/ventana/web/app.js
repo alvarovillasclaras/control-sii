@@ -614,7 +614,7 @@ function vistaDatos() {
         ? 'Se ven las ' + r.filas.length + ' primeras; el Excel lleva todas, con ' + lleva : 'El Excel lleva ' + lleva }),
       ...estado.davisos.map((a) => el('div', { class: 'nota' }, punto('p-aviso'), a))));
     if (r.filas.length) {
-      const cab = [...(ambos ? ['Libro'] : []), 'Fecha', 'Factura', f.libro === 'emitidas' ? 'Cliente' : f.libro === 'recibidas' ? 'Proveedor' : 'Cliente o proveedor', ...(todas ? ['Sociedad'] : []), 'Base', 'IVA', 'Total', 'SII'];
+      const cab = [...(ambos ? ['Libro'] : []), 'Fecha', 'Factura', f.libro === 'emitidas' ? 'Cliente' : f.libro === 'recibidas' ? 'Proveedor' : 'Cliente o proveedor', ...(todas ? ['Sociedad'] : []), 'Base', 'IVA', 'Total', 'SII', 'Cuadre'];
       const derecha = new Set(['Base', 'IVA', 'Total']);
       partes.push(el('div', { class: 'desliza' }, el('table', { class: 'tabla' },
         el('thead', {}, el('tr', {}, ...cab.map((h) => el('th', { text: h, style: derecha.has(h) ? 'text-align: right' : '' })))),
@@ -626,7 +626,11 @@ function vistaDatos() {
           ...(todas ? [el('td', { style: 'color: var(--texto-2)', text: x.sociedad })] : []),
           el('td', { class: 'num', text: eur(x.base) }), el('td', { class: 'num', style: 'color: var(--texto-2)', text: eur(x.cuota) }),
           el('td', { class: 'num', style: 'font-weight: 500', text: eur(x.total) }),
-          el('td', {}, el('span', { class: 'estado' }, punto(x.clase), x.estado))))))));
+          el('td', {}, el('span', { class: 'estado' }, punto(x.clase), x.estado)),
+          // el cuadre de la AEAT con lo que ha declarado la otra parte; al pasar el ratón, qué quiere decir
+          el('td', { title: x.titulo_cuadre }, x.clase_cuadre
+            ? el('span', { class: 'estado' }, punto(x.clase_cuadre), x.cuadre)
+            : el('span', { style: 'color: var(--texto-2)', text: x.cuadre }))))))));
     } else {
       partes.push(el('div', { class: 'tarjeta', text: 'Ninguna factura con esos filtros.' }));
     }

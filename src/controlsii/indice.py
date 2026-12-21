@@ -281,12 +281,13 @@ def facturas(dir_cons, libros, nif, por, desde, hasta, busca='', limite=500):
             'THEN cuota END), TOTAL(CASE WHEN anulada = 0 THEN total END) FROM %s WHERE %s' % (tabla, w), args).fetchone()
         # primero cuáles y después su detalle, solo de esas
         filas = db.execute(
-            'SELECT libro, sociedad, expedicion, periodo_txt, num, nombre, nif, base, cuota, total, estado FROM facturas '
-            'WHERE rowid IN (SELECT rowid FROM %s WHERE %s %s LIMIT ?) %s' % (tabla, w, orden, orden),
+            'SELECT libro, sociedad, expedicion, periodo_txt, num, nombre, nif, base, cuota, total, estado, cuadre '
+            'FROM facturas WHERE rowid IN (SELECT rowid FROM %s WHERE %s %s LIMIT ?) %s' % (tabla, w, orden, orden),
             args + [limite]).fetchall()
     finally:
         db.close()
-    claves = ('libro', 'sociedad', 'expedicion', 'periodo_txt', 'num', 'nombre', 'nif', 'base', 'cuota', 'total', 'estado')
+    claves = ('libro', 'sociedad', 'expedicion', 'periodo_txt', 'num', 'nombre', 'nif', 'base', 'cuota', 'total', 'estado',
+              'cuadre')
     filas = [dict(zip(claves, f)) for f in filas]
     for f in filas:
         f['expedicion'] = _fecha(f['expedicion'])
