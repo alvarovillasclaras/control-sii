@@ -291,6 +291,8 @@ def _ultima_descarga(cfg):
     socs = res.get('sociedades') or []
     fecha = str(res.get('fecha') or '')
     cuando = f'{fecha[8:10]}/{fecha[5:7]}/{fecha[:4]} {fecha[11:16]}'
+    if res.get('detenida'):
+        return f'{cuando}  [red]✗ detenida[/] [grey62]· sin conexión segura con la AEAT ·[/] {descarga.recuento(socs)}'
     if res.get('error_general'):
         return f'{cuando}  [red]✗ no se hizo[/] [grey62]· {res["error_general"][:70]}[/]'
     return f'{cuando}  [grey62]·[/] {descarga.recuento(socs)}'

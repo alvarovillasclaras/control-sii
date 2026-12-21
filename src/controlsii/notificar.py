@@ -27,6 +27,9 @@ def resumen(res_descarga, cruce):
     malas, lineas = [], []
     if res_descarga is None:
         malas.append('La descarga no ha terminado bien: no hay resumen.')
+    elif res_descarga.get('detenida'):
+        from controlsii import descarga as D
+        malas.append('Descarga detenida: no se abre la conexión segura con la AEAT. ' + D.consejo_conexion(res_descarga))
     elif res_descarga.get('error_general'):
         malas.append('La descarga no se ha hecho: ' + str(res_descarga['error_general'])[:120])
     else:

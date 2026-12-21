@@ -15,7 +15,8 @@
        el control de descargas y los CSV de CONSOLIDADO.
   Al final regenera CONSOLIDADO\SII_Consolidado.xlsx y deja un resumen en logs\ultimo_resultado.json.
 
-  Este fichero no lleva tildes a proposito (Windows PowerShell 5.1 las lee mal sin BOM).
+  Va en UTF-8 con BOM: sin el, Windows PowerShell 5.1 lee mal lo que no es ASCII. El registro va sin tildes; los
+  textos que salen en pantalla las llevan.
 
 .EXAMPLE
   .\descargar.ps1                      # todas las sociedades, periodos pendientes + ultimo mes cerrado
@@ -30,6 +31,7 @@ param(
   [int]$MesesProveedores = -1,
   [int]$EsperaCertificadosMin = -1,
   [int]$IntervaloCertificadosMin = 10,
+  [int]$EsperaFirmaSeg = 120,
   [switch]$Todo,
   [string]$Python = 'python',
   [string]$Hoy,
@@ -59,6 +61,17 @@ if (-not $Base) { $Base = Resolve-RutaCfg $Cfg.rutas.descargas_aeat }
 $Base = (Resolve-Path -LiteralPath $Base).Path
 $Sede = 'https://www1.agenciatributaria.gob.es/wlpl/SSII-FACT/'
 $SedeWs = 'https://www1.agenciatributaria.gob.es/wlpl/SSII-FACT/ws/fr/SiiFactFRV1SOAP'
+# Solo para los tests: una AEAT falsa en este mismo ordenador (nunca otra direccion) y un certificado de prueba en un
+# .pfx, que se carga en memoria sin pasar por el almacen de Windows.
+$CertPrueba = $null
+if ($env:CONTROLSII_SEDE_PRUEBA -match '^https://(127\.0\.0\.1|localhost):\d{1,5}/$') {
+  $Sede = $env:CONTROLSII_SEDE_PRUEBA
+  $SedeWs = $Sede + 'ws'
+  if ($env:CONTROLSII_CERT_PRUEBA) {
+    $CertPrueba = New-Object Security.Cryptography.X509Certificates.X509Certificate2($env:CONTROLSII_CERT_PRUEBA, '',
+      [Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet)
+  }
+}
 $Sello = Get-Date -Format 'yyyy-MM-dd_HHmm'
 $Raiz = Join-Path $env:LOCALAPPDATA 'ControlSII\trabajo'
 $Work = Join-Path $Raiz $Sello
@@ -67,6 +80,8 @@ $Logs = if ($Cfg.rutas.logs) { Resolve-RutaCfg $Cfg.rutas.logs } else { Join-Pat
 New-Item -ItemType Directory -Force -Path $Work, $Out, $Logs | Out-Null
 $LogFile = Join-Path $Logs "sii_$Sello.log"
 $Inicio = Get-Date
+$FalloTls = $false        # la ultima consulta del censo no pudo abrir la conexion segura (TLS) con la AEAT
+$FirmaPendiente = $false  # una firma de prueba se quedo esperando (Test-Firma)
 
 function Send-Evento([string]$tipo, $datos) {
   if (-not $Eventos) { return }
@@ -127,6 +142,7 @@ function Get-Certificado([string]$n) {
   # Certificado vigente, con clave privada, cuyo titular es la entidad con ese NIF. Si hay varios, primero los que
   # Windows da por buenos y, entre ellos, el que mas tarde caduca: asi uno de prueba que dure mas no gana al de verdad.
   # Si ninguno lo es, se usa igual (como antes) y el registro lo avisa: la AEAT dira si lo acepta.
+  if ($CertPrueba) { return $CertPrueba }
   $ahora = Get-Date
   Get-ChildItem Cert:\CurrentUser\My |
     Where-Object { $s = $_.Subject; (@($PatronesCert | Where-Object { $s -match $_.Replace('{nif}', [regex]::Escape($n)) }).Count -gt 0) -and $_.HasPrivateKey -and $_.NotAfter -gt $ahora -and $_.NotBefore -le $ahora } |
@@ -204,6 +220,7 @@ function Get-Informadas($cert, [string]$n, [string]$nombre, [string]$ej, [string
         '<sii:FechaExpedicionFacturaEmisor>' + (& $esc $idf.SelectSingleNode("*[local-name()='FechaExpedicionFacturaEmisor']").InnerText) + '</sii:FechaExpedicionFacturaEmisor></sii:ClavePaginacion>'
     } catch {
       if (Test-Path $destino) { Remove-Item $destino -Force -ErrorAction SilentlyContinue }
+      if (Test-FalloTls $_.Exception) { $script:FalloTls = $true }
       return ("{0}/{1}: {2}" -f $ej, $per, $_.Exception.GetBaseException().Message)
     }
   }
@@ -213,6 +230,8 @@ function Get-Informadas($cert, [string]$n, [string]$nombre, [string]$ej, [string
 function Test-CensoSii($cert, [string]$n, [string]$nombre, [string]$dir) {
   # Una sola consulta (facturas de proveedores del mes actual) para saber si la sociedad esta en el censo
   # del SII. La AEAT contesta con el codigo 4133 si no lo esta. Devuelve $true, $false o $null (no se sabe).
+  # Si la conexion segura no se abre, deja $FalloTls a $true.
+  $script:FalloTls = $false
   $m = if ($Hoy) { [datetime]::ParseExact($Hoy, 'yyyy-MM-dd', $null) } else { Get-Date }
   $e = Get-Informadas $cert $n $nombre $m.ToString('yyyy') $m.ToString('MM') $dir
   Get-ChildItem -Path $dir -Filter 'P_*.xml' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
@@ -269,6 +288,97 @@ function Get-Libro($cert, [string]$n, [string]$libro, [string]$ej, [string]$per,
     $res.msg = $_.Exception.GetBaseException().Message
   }
   return $res
+}
+
+function Test-FalloTls($ex) {
+  # $true si no se ha podido abrir la conexion segura (TLS) con la AEAT. Lo normal es que la clave del certificado no
+  # haya podido firmar. Un fallo de la AEAT (pagina de error, servicio caido) llega como respuesta y no cuenta.
+  for ($e = $ex; $e; $e = $e.InnerException) {
+    if ($e -is [Net.WebException] -and $e.Status -eq [Net.WebExceptionStatus]::SecureChannelFailure) { return $true }
+    if ($e -is [Security.Authentication.AuthenticationException]) { return $true }
+  }
+  return $false
+}
+
+function Test-Firma($cert, [int]$segundos = 120) {
+  # Firma de prueba con la clave del certificado. Las conexiones la usan sin poder preguntar nada; una firma como la
+  # de cualquier programa si puede: si la clave esta en un gestor centralizado con la sesion caducada, el gestor puede
+  # pedir que se inicie sesion. Va en otro hilo para no esperar mas de $segundos.
+  # Devuelve resultado ('ok', 'fallo' o 'sin respuesta'), el proveedor que guarda la clave y el error.
+  $r = [ordered]@{ resultado = 'fallo'; proveedor = ''; msg = '' }
+  try {
+    $rs = [Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace()
+    $rs.ApartmentState = [Threading.ApartmentState]::STA  # por si el gestor abre una ventana
+    $rs.Open()
+    $ps = [PowerShell]::Create()
+    $ps.Runspace = $rs
+    [void]$ps.AddScript({
+      param($c)
+      $o = @{ ok = $false; proveedor = ''; msg = '' }
+      try {
+        $datos = [Text.Encoding]::ASCII.GetBytes('Control SII')
+        $sha = [Security.Cryptography.HashAlgorithmName]::SHA256
+        $k = [Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($c)
+        if ($k) {
+          if ($k -is [Security.Cryptography.RSACng]) { $o.proveedor = $k.Key.Provider.Provider }
+          elseif ($k -is [Security.Cryptography.RSACryptoServiceProvider]) { $o.proveedor = $k.CspKeyContainerInfo.ProviderName }
+          [void]$k.SignData($datos, $sha, [Security.Cryptography.RSASignaturePadding]::Pkcs1)
+        } else {
+          $k = [Security.Cryptography.X509Certificates.ECDsaCertificateExtensions]::GetECDsaPrivateKey($c)
+          if (-not $k) { throw 'el certificado no tiene clave privada' }
+          if ($k -is [Security.Cryptography.ECDsaCng]) { $o.proveedor = $k.Key.Provider.Provider }
+          [void]$k.SignData($datos, $sha)
+        }
+        $o.ok = $true
+      } catch { $o.msg = $_.Exception.GetBaseException().Message }
+      $o
+    }).AddArgument($cert)
+    $espera = $ps.BeginInvoke()
+    if ($espera.AsyncWaitHandle.WaitOne([Math]::Max($segundos, 0) * 1000)) {
+      $o = @($ps.EndInvoke($espera)) | Select-Object -First 1
+      if ($o) {
+        $r.proveedor = [string]$o.proveedor
+        if ($o.ok) { $r.resultado = 'ok' } else { $r.msg = [string]$o.msg }
+      }
+      $ps.Dispose(); $rs.Dispose()
+    } else {
+      # sigue esperando (quiza una ventana para iniciar sesion): se deja ahi y acaba con el proceso
+      $r.resultado = 'sin respuesta'
+      $r.msg = "no ha contestado en $segundos s"
+      $script:FirmaPendiente = $true
+    }
+  } catch { $r.msg = $_.Exception.GetBaseException().Message }
+  return $r
+}
+
+function Get-DetalleTls($cert, [string]$url = $SedeWs) {
+  # Las peticiones solo dicen "no se puede crear un canal seguro". Abriendo la conexion a mano, Windows da su codigo
+  # de error, que queda en el registro para saber que ha pasado.
+  $u = [uri]$url
+  $tcp = $null; $ssl = $null
+  try {
+    $tcp = New-Object Net.Sockets.TcpClient
+    $intento = $tcp.BeginConnect($u.Host, $u.Port, $null, $null)
+    if (-not $intento.AsyncWaitHandle.WaitOne(15000)) { return 'no se puede conectar con la AEAT (15 s)' }
+    $tcp.EndConnect($intento)
+    $tcp.ReceiveTimeout = 30000; $tcp.SendTimeout = 30000
+    $certs = New-Object Security.Cryptography.X509Certificates.X509CertificateCollection
+    [void]$certs.Add($cert)
+    $ssl = New-Object Net.Security.SslStream($tcp.GetStream(), $false)
+    $ssl.AuthenticateAsClient($u.Host, $certs, [Security.Authentication.SslProtocols]::Tls12, $false)
+    if ($ssl.IsMutuallyAuthenticated) { return 'ahora la conexion segura se abre bien' }
+    return 'la conexion se abre, pero sin el certificado (Windows no ha podido usar su clave)'
+  } catch {
+    $m = @()
+    for ($e = $_.Exception; $e; $e = $e.InnerException) {
+      if ($e -is [ComponentModel.Win32Exception]) { $m += ('0x{0:X8} {1}' -f $e.NativeErrorCode, $e.Message.Trim()) }
+    }
+    if (-not $m) { $m = @($_.Exception.GetBaseException().Message) }
+    return ($m -join ' | ')
+  } finally {
+    if ($ssl) { $ssl.Dispose() }
+    if ($tcp) { $tcp.Close() }
+  }
 }
 
 # ---------------------------------------------------------------------------------------------------
@@ -329,6 +439,7 @@ try {
   }
 
   $iSoc = 0
+  $seguidas = 0  # sociedades seguidas sin poder abrir la conexion segura con la AEAT
   foreach ($soc in $socs) {
     $iSoc++
     Send-Evento 'sociedad' @{ i = $iSoc; n = $socs.Count; nif = $soc.nif; nombre = $soc.sociedad; periodos = @($soc.periodos).Count }
@@ -349,10 +460,47 @@ try {
     $dsoc = Join-Path $Work ($soc.carpeta -replace '[^A-Za-z0-9]+', '_')
     New-Item -ItemType Directory -Force -Path $dsoc | Out-Null
 
-    # 1a. antes de nada, una consulta para saber si la sociedad esta en el censo del SII
+    # 1a. antes de nada, una consulta para saber si la sociedad esta en el censo del SII. Es tambien la primera
+    # conexion con su certificado: si la conexion segura no se abre, no se sigue con el resto de sus consultas.
     Send-Evento 'fase' @{ nif = $soc.nif; fase = 'censo' }
     $censo = Test-CensoSii $cert $soc.nif $soc.sociedad $dsoc
+    if ($FalloTls) {
+      if (-not $resumen.Contains('firma')) {
+        # La primera vez, una firma de prueba con la clave: si la guarda un gestor centralizado con la sesion
+        # caducada, puede pedir que se inicie sesion. Despues se repite la consulta.
+        Write-Log ("   No se abre la conexion segura con la AEAT con este certificado. Firma de prueba con su clave (hasta {0} s)" -f $EsperaFirmaSeg)
+        Send-Evento 'fase' @{ nif = $soc.nif; fase = 'firma' }
+        $f = Test-Firma $cert $EsperaFirmaSeg
+        $resumen.firma = [ordered]@{ nif = $soc.nif; resultado = $f.resultado; proveedor = $f.proveedor; msg = $f.msg }
+        Write-Log ("   Firma de prueba: {0}{1}{2}" -f $f.resultado, $(if ($f.proveedor) { '. Clave en: ' + $f.proveedor } else { '' }), $(if ($f.msg) { '. ' + $f.msg } else { '' }))
+        Send-Evento 'fase' @{ nif = $soc.nif; fase = 'censo' }
+      } else { Start-Sleep -Seconds 3 }
+      $censo = Test-CensoSii $cert $soc.nif $soc.sociedad $dsoc
+    }
     [void][Net.ServicePointManager]::FindServicePoint([uri]$SedeWs).CloseConnectionGroup("SII-$($soc.nif)")
+    if ($FalloTls) {
+      $detalle = Get-DetalleTls $cert
+      $item.estado = 'SIN CONEXION'
+      $item.errores += "No se abre la conexión segura con la AEAT con su certificado. Detalle de Windows: $detalle"
+      Write-Log ("   SIN CONEXION: no se abre la conexion segura con la AEAT con este certificado. Detalle de Windows: {0}" -f $detalle)
+      Send-Evento 'fin_sociedad' @{ nif = $soc.nif; estado = $item.estado; registros = 0; errores = 1 }
+      $resumen.errores++; $resumen.sociedades += $item
+      $seguidas++
+      if ($seguidas -ge 2 -and $iSoc -lt $socs.Count) {
+        # dos seguidas: es algo general (el gestor de certificados, la AEAT o la red) y las demas fallarian igual
+        $resto = @($socs | Select-Object -Skip $iSoc)
+        foreach ($s in $resto) {
+          $resumen.sociedades += [ordered]@{ nif = $s.nif; carpeta = $s.carpeta; sociedad = $s.sociedad; estado = 'NO DESCARGADA'; periodos = @(); errores = @(); no_copiados = @(); proveedores = $null }
+        }
+        $resumen.detenida = [ordered]@{ seguidas = $seguidas; restantes = $resto.Count }
+        $faltan = if ($resto.Count -eq 1) { 'con la que faltaba' } else { "con las $($resto.Count) que faltaban" }
+        $resumen.error_general = ('Descarga detenida: no se abre la conexión segura con la AEAT ({0} sociedades seguidas), así que no se ha seguido {1}; sus periodos siguen pendientes.' -f $seguidas, $faltan)
+        Write-Log ("DESCARGA DETENIDA: {0} sociedades seguidas sin conexion segura con la AEAT. Quedan sin descargar: {1}" -f $seguidas, $resto.Count)
+        break
+      }
+      continue
+    }
+    $seguidas = 0
     if ($censo -eq $false) {
       if (Test-ConHistorico $soc.nif) {
         Write-Log ("{0}: la AEAT dice que no esta en el censo del SII (baja?). Tiene meses ya descargados: se revisan los pendientes" -f $soc.carpeta)
@@ -490,4 +638,6 @@ finally {
   Get-ChildItem $Logs -Filter 'sii_*.log' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-180) } | Remove-Item -Force -ErrorAction SilentlyContinue
 }
 if ($resumen.errores -gt 0) { $salida = 1 }
+# una firma de prueba que se quedo esperando (p. ej. una ventana para iniciar sesion) no debe dejar el proceso vivo
+if ($FirmaPendiente) { [Environment]::Exit($salida) }
 exit $salida

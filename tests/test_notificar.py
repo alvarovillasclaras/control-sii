@@ -47,6 +47,16 @@ def test_preferencia(monkeypatch):
     assert vistos[-1][2] is None  # el informe no existe: no se ofrece abrirlo
 
 
+def test_descarga_detenida_sin_conexion():
+    res = {'error_general': 'Descarga detenida: ...', 'detenida': {'seguidas': 2, 'restantes': 12},
+           'firma': {'resultado': 'sin respuesta', 'proveedor': 'Gestor Central KSP'},
+           'sociedades': [{'sociedad': 'A', 'estado': 'SIN CONEXION'}, {'sociedad': 'B', 'estado': 'SIN CONEXION'}]}
+    t, lineas, inc = N.resumen(res, None)
+    assert inc and len(lineas) == 1
+    assert lineas[0].startswith('Descarga detenida: no se abre la conexión segura con la AEAT. La clave del certificado '
+                                'está en «Gestor Central KSP», que no ha contestado')
+
+
 def test_sociedad_fuera_del_sii_no_es_incidencia():
     res = {'sociedades': OK['sociedades'] + [{'sociedad': 'EMPRESA C', 'estado': 'NO ESTA EN EL SII'}]}
     t, lineas, inc = N.resumen(res, None)

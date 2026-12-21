@@ -11,7 +11,8 @@ from controlsii.sistema import POWERSHELL, TASKKILL
 
 MOTOR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'motor')
 
-FASES = {'censo': 'comprobando que está en el SII', 'guardando': 'guardando los ficheros'}
+FASES = {'censo': 'comprobando que está en el SII', 'guardando': 'guardando los ficheros',
+         'firma': 'probando la firma del certificado (si pide iniciar sesión, hazlo)'}
 
 
 def _dur(seg):
@@ -83,6 +84,8 @@ def linea_fin(e, nombre, segundos):
     est = e.get('estado')
     if est == 'SIN CERTIFICADO':
         return f'[red]✗[/] {nombre}  [red]sin certificado[/]'
+    if est == 'SIN CONEXION':
+        return f'[red]✗[/] {nombre}  [red]sin conexión con la AEAT[/]'
     if est == 'NO ESTA EN EL SII':
         return f'[grey50]–[/] {nombre}  [grey62]fuera del SII: no se descarga[/]'
     reg = int(e.get('registros') or 0)
@@ -252,9 +255,30 @@ ESTADOS = {  # estado del motor -> (marca, color, texto); el mismo nombre en tod
     'CON ERRORES': ('⚠', 'yellow', 'con avisos'),
     'ERROR': ('✗', 'red', 'con error'),
     'SIN CERTIFICADO': ('✗', 'red', 'sin certificado'),
+    'SIN CONEXION': ('✗', 'red', 'sin conexión'),
+    'NO DESCARGADA': ('–', 'grey50', 'sin descargar'),  # la descarga se detuvo antes de llegar a ella
 }
 PLURALES = {'correcta': 'correctas', 'con avisos': 'con avisos', 'fuera del SII': 'fuera del SII',
-            'con error': 'con error', 'sin certificado': 'sin certificado'}
+            'con error': 'con error', 'sin certificado': 'sin certificado', 'sin conexión': 'sin conexión',
+            'sin descargar': 'sin descargar'}
+
+
+def consejo_conexion(res):
+    """Qué hacer cuando no se abre la conexión segura con la AEAT, según la firma de prueba que hace el motor con la
+    clave del certificado (res['firma']: resultado 'ok', 'fallo' o 'sin respuesta', y el proveedor que la guarda)."""
+    f = (res or {}).get('firma') or {}
+    donde = '«%s»' % f['proveedor'] if f.get('proveedor') else 'el programa que guarda tus certificados'
+    if f.get('resultado') == 'ok':
+        return ('La clave del certificado firma bien, así que el fallo parece de la AEAT o de la red: '
+                'vuelve a lanzar la descarga dentro de un rato.')
+    if f.get('resultado') == 'sin respuesta':
+        return (f'La clave del certificado está en {donde}, que no ha contestado: puede que esté esperando a que '
+                'inicies sesión. Hazlo y vuelve a lanzar la descarga.')
+    if f.get('resultado') == 'fallo':
+        return (f'La clave del certificado está en {donde} y no ha podido firmar. Si es un gestor de certificados, '
+                'ábrelo, comprueba que tienes la sesión iniciada y vuelve a lanzar la descarga.')
+    return ('Si usas un gestor de certificados, ábrelo, comprueba que tienes la sesión iniciada y vuelve a lanzar '
+            'la descarga.')
 
 
 def _n(x):
@@ -286,7 +310,9 @@ def resumen(res, cfg):
         return
     if res.get('error_general'):
         ui.error(ui.escape(str(res['error_general'])))
-        if 'certificado' in res['error_general'].lower():
+        if res.get('detenida'):
+            ui.info(ui.escape(consejo_conexion(res)))
+        elif 'certificado' in res['error_general'].lower():
             ui.info('Si usas un gestor de certificados, ábrelo y vuelve a lanzar la descarga.')
     socs = res.get('sociedades', [])
     filas = []
@@ -314,6 +340,9 @@ def resumen(res, cfg):
     if fuera:
         ui.info('«Fuera del SII»: la AEAT no la tiene dada de alta, así que no se descarga. '
                 'Si no va a estarlo, quítala en «Volver a configurar»')
+    if not res.get('detenida') and any(s.get('estado') == 'SIN CONEXION' for s in socs):
+        ui.info(ui.escape('«Sin conexión»: no se ha podido abrir la conexión segura con la AEAT con su certificado. '
+                          + consejo_conexion(res)))
     if res.get('consolidado') and res['consolidado'] not in ('OK', 'Sin cambios'):
         ui.aviso(ui.escape(str(res['consolidado'])))
     ui.consola.print()

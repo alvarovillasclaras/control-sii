@@ -122,6 +122,8 @@ def guia(cfg):
                        ['Con avisos', 'se ha descargado, pero algún mes dio error o un Excel estaba abierto'],
                        ['Fuera del SII', 'la AEAT dice que no está dada de alta en el SII, así que no se descarga'],
                        ['Sin certificado', 'no hay en Windows un certificado vigente de esa sociedad'],
+                       ['Sin conexión', 'no se ha podido abrir la conexión segura con la AEAT con su certificado'],
+                       ['Sin descargar', 'la descarga se detuvo antes de llegar a ella: queda pendiente para la siguiente'],
                        ['Con error', 'no se ha podido terminar: el resultado de abajo dice por qué'],
                        ['Sin terminar', 'la descarga se cortó mientras iba por ella'])], ir=['descargar', 'vista']),
             _tema('comparar', 'Comparar con mi contabilidad', 'Cruza el SII con tu libro de IVA y te dice qué revisar', [
@@ -236,6 +238,13 @@ def guia(cfg):
                 ('h', 'Sin certificado'),
                 ('p', 'El certificado de esa sociedad no está en Windows o ha caducado. Si usas un gestor de certificados que '
                       'los publica solo mientras está abierto, ábrelo antes de descargar.'),
+                ('h', 'Sin conexión'),
+                ('p', 'No se ha podido abrir la conexión segura con la AEAT con el certificado de esa sociedad. Casi siempre '
+                      'es que su clave no ha podido firmar: por ejemplo, la guarda un gestor de certificados con la sesión '
+                      'caducada. Control SII prueba entonces a firmar con ella (el gestor puede pedirte que inicies sesión) y '
+                      'repite la consulta una vez. Si falla con dos sociedades seguidas, para la descarga en vez de seguir '
+                      'con las demás, que quedan pendientes. Abre el gestor, comprueba que tienes la sesión iniciada y '
+                      'vuelve a descargar.'),
                 ('h', 'No está en el SII'),
                 ('p', 'La AEAT contesta que esa sociedad no está dada de alta en el SII y queda como fuera del SII, sin '
                       'descargar (solo cuesta una consulta). No es un error: si no va a estarlo, quítala en «Volver a '

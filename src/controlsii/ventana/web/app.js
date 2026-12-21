@@ -95,6 +95,7 @@ const TITULOS = {
 const ESTADOS = {  // estado del motor -> [texto, clase del punto]
   'OK': ['Correcta', 'p-ok'], 'NO ESTA EN EL SII': ['Fuera del SII', 'p-gris'], 'CON ERRORES': ['Con avisos', 'p-aviso'],
   'ERROR': ['Con error', 'p-mal'], 'SIN CERTIFICADO': ['Sin certificado', 'p-mal'],
+  'SIN CONEXION': ['Sin conexión', 'p-mal'], 'NO DESCARGADA': ['Sin descargar', 'p-gris'],
   'SIN TERMINAR': ['Sin terminar', 'p-aviso'],  // la descarga se cortó mientras iba por ella
 };
 const TIPOS_COMP = [  // [clave del resumen, texto, clase]

@@ -277,6 +277,15 @@ El certificado de esa sociedad no está en este ordenador o ha caducado. Si usas
 </details>
 
 <details>
+<summary><b>Dice «sin conexión» o «descarga detenida»</b></summary>
+
+No se ha podido abrir la conexión segura con la AEAT con el certificado de esa sociedad. Casi siempre es que su clave no ha podido firmar: por ejemplo, la guarda un gestor de certificados con la sesión caducada. Control SII prueba entonces a firmar con ella (el gestor puede pedirte que inicies sesión) y repite la consulta una vez. Si falla con dos sociedades seguidas, para la descarga en vez de seguir con las demás, que quedan pendientes para la siguiente.
+
+Abre el gestor, comprueba que tienes la sesión iniciada y vuelve a descargar. El resultado dice dónde está la clave y si ha firmado, y el registro guarda el código de error de Windows.
+
+</details>
+
+<details>
 <summary><b>Una sociedad cambió de NIF (por ejemplo, de S.L. a S.A.)</b></summary>
 
 La AEAT da los libros antiguos al NIF de hoy, pero cada factura conserva el NIF de entonces. Hasta que Control SII sabe cuál era, rechaza esos meses: el registro dice «registros de otro titular». Añade el NIF anterior en `%APPDATA%\ControlSII\config.json`, con el de hoy delante:
@@ -343,6 +352,13 @@ En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-s
 - La conexión con la AEAT se hace con .NET (`src/controlsii/motor/descargar.ps1`), porque Python no puede usar certificados de Windows con clave no exportable: tarjetas, tokens o gestores centralizados.
   - **Libros registro**: los ZIP de «Exportación sin límite» de la sede, una petición por sociedad, libro y mes.
   - **Facturas de proveedores**: el servicio web SOAP `ConsultaLRFactInformadasProveedor`.
+  - **Si la conexión segura no se abre**, casi siempre porque la clave del certificado no ha podido firmar:
+    - el motor pide una firma de prueba con la clave, en otro hilo y como mucho 2 minutos, porque una firma normal sí puede hacer que un gestor centralizado pida iniciar sesión y la conexión no;
+    - después repite una vez la consulta del censo;
+    - con dos sociedades seguidas sin conexión, deja la descarga detenida (`detenida` y `error_general` en `ultimo_resultado.json`);
+    - el registro guarda el código de Windows del fallo, que se obtiene abriendo la conexión con `SslStream`.
+
+    Los tests lo prueban contra una AEAT falsa en `127.0.0.1` (`CONTROLSII_SEDE_PRUEBA`, que no admite otra dirección) con un certificado que solo vive en memoria (`CONTROLSII_CERT_PRUEBA`).
 - **Comparación**: `src/controlsii/libros.py` lee el libro (detecta la fila de títulos, los formatos de número y fecha españoles y las columnas por sinónimos; suma varias columnas de base o cuota y agrupa las líneas de una misma factura). Los formatos aprendidos se guardan en `%APPDATA%\ControlSII\perfiles_libros.json`. `src/controlsii/cruce.py` empareja por sociedad, nº de factura normalizado y, en recibidas, NIF del proveedor.
 - **Estadísticas**: `src/controlsii/estadisticas.py` las calcula del consolidado, con las mismas reglas de plazo que el Excel del consolidado y los festivos nacionales (más los que añadas).
 - **Muchas facturas**: los CSV del consolidado son los datos de verdad, lo que se comparte y lo que abre Excel.
