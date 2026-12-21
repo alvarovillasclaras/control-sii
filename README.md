@@ -263,6 +263,15 @@ Elige **Enviar un problema** en el menú. Te pide que cuentes qué ha pasado y p
 </details>
 
 <details>
+<summary><b>Dice «con avisos» o «con error»</b></summary>
+
+Debajo del resultado, cada sociedad que no ha salido correcta dice qué ha pasado y qué hacer. Por ejemplo, un mes que la AEAT no ha devuelto porque no contestaba a tiempo: se queda como estaba y la siguiente descarga lo vuelve a pedir. O un Excel que no se ha podido sustituir porque estaba abierto: se pone al día en la siguiente. Las sociedades a las que les ha pasado lo mismo salen juntas.
+
+El detalle técnico de cada aviso está en el registro de la descarga: en la ventana, **Abrir el registro**, debajo del resultado; en la consola, su ruta sale al final.
+
+</details>
+
+<details>
 <summary><b>Dice «no está en el SII»</b></summary>
 
 La AEAT contesta que esa sociedad no está dada de alta en el SII, así que no se descarga (solo cuesta una consulta). Si no va a estarlo, quítala en «Volver a configurar».
@@ -301,7 +310,7 @@ En la siguiente descarga entran esos meses, guardados con el NIF de hoy, y el cr
 <details>
 <summary><b>Un Excel no se ha actualizado</b></summary>
 
-Estaba abierto durante la descarga. Ciérralo; se actualizará en la siguiente.
+Estaba abierto, o lo tenía otro programa, durante la descarga. Ciérralo; se actualizará en la siguiente.
 
 </details>
 
@@ -359,6 +368,7 @@ En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-s
     - el registro guarda el código de Windows del fallo, que se obtiene abriendo la conexión con `SslStream`.
 
     Los tests lo prueban contra una AEAT falsa en `127.0.0.1` (`CONTROLSII_SEDE_PRUEBA`, que no admite otra dirección) con un certificado que solo vive en memoria (`CONTROLSII_CERT_PRUEBA`).
+  - **Los avisos**: el motor los deja en `ultimo_resultado.json` (`errores` y `no_copiados` de cada sociedad), y el resultado los cuenta en claro, agrupados por causa y con qué hacer (`descarga.explicar`); las sociedades con los mismos avisos salen juntas. Si la AEAT contesta con una página de error, el motivo lleva delante el código HTTP. El texto técnico queda en el registro de la descarga (`logs\sii_….log`), que la ventana abre con «Abrir el registro».
 - **Comparación**: `src/controlsii/libros.py` lee el libro (detecta la fila de títulos, los formatos de número y fecha españoles y las columnas por sinónimos; suma varias columnas de base o cuota y agrupa las líneas de una misma factura). Los formatos aprendidos se guardan en `%APPDATA%\ControlSII\perfiles_libros.json`. `src/controlsii/cruce.py` empareja por sociedad, nº de factura normalizado y, en recibidas, NIF del proveedor.
 - **Estadísticas**: `src/controlsii/estadisticas.py` las calcula del consolidado, con las mismas reglas de plazo que el Excel del consolidado y los festivos nacionales (más los que añadas).
 - **Muchas facturas**: los CSV del consolidado son los datos de verdad, lo que se comparte y lo que abre Excel.
@@ -389,7 +399,7 @@ En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-s
 ### Desarrollo
 
 - **Tests**: `uv run --group dev pytest` (con datos inventados; la CI los pasa en Windows con Python 3.10, 3.12 y 3.13). `tests/formatos_erp.py` reproduce el libro de IVA tal como lo exportan 14 programas y variantes, con la fuente de cada formato.
-- **Capturas de este README**: `uv run python herramientas/capturas.py` monta un grupo de sociedades inventado (con NIF de código de provincia 00, que Hacienda no asigna), pide los datos de cada pantalla a la API real de la ventana y la fotografía con Edge sin abrirla. La de «Comparar» sale de una comparación de verdad, con el libro de IVA de cada sociedad en el formato de un programa contable distinto, y la de «Descargar», de los mismos avisos que manda la descarga de verdad. `descarga-elegir`, `descarga-espera`, `descarga-excel`, `descarga-fin` y `descarga-inicio` sacan, solo si se piden, el resto de momentos de una descarga para revisarlos; `problema`, `problema-salir`, `ayuda` y `ayuda-carpetas`, la primera pregunta de «Enviar un problema», qué pasa al salir de ella y la ayuda. El icono sale de `herramientas/hacer_icono.py`. Ninguna de las dos usa librerías externas.
+- **Capturas de este README**: `uv run python herramientas/capturas.py` monta un grupo de sociedades inventado (con NIF de código de provincia 00, que Hacienda no asigna), pide los datos de cada pantalla a la API real de la ventana y la fotografía con Edge sin abrirla. La de «Comparar» sale de una comparación de verdad, con el libro de IVA de cada sociedad en el formato de un programa contable distinto, y la de «Descargar», de los mismos avisos que manda la descarga de verdad. `descarga-elegir`, `descarga-espera`, `descarga-excel`, `descarga-fin`, `descarga-resultado` (bajando hasta el resultado y sus botones) y `descarga-inicio` sacan, solo si se piden, el resto de momentos de una descarga para revisarlos; `problema`, `problema-salir`, `ayuda` y `ayuda-carpetas`, la primera pregunta de «Enviar un problema», qué pasa al salir de ella y la ayuda. El icono sale de `herramientas/hacer_icono.py`. Ninguna de las dos usa librerías externas.
 - **Comandos**: `control-sii [configurar | descargar [--nif ...] [--todo] | cruzar | intragrupo --desde ... | extraer --desde ... | problema | actualizar | certificados | programar | estado | abrir | desinstalar]`.
 
 ---

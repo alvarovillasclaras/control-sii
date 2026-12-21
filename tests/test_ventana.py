@@ -804,3 +804,23 @@ def test_el_modo_oscuro_cubre_todos_los_colores():
     sueltos = [m.strip() for m in re.findall(r'[a-z-]+:\s*[^;{}]*?(?:#[0-9A-Fa-f]{3,8}\b|rgba?\([^)]*\))[^;{}]*', reglas)
                if not re.fullmatch(r'color:\s*#fff', m.strip())]
     assert not sueltos, sueltos
+
+
+def test_abrir_el_registro_de_la_ultima_descarga(tmp_path):
+    """El botón «Abrir el registro» del resultado: solo un sii_*.log de la carpeta de registros de este ordenador,
+    aunque el resultado diga otra ruta (aquí no se abre nada: CONTROLSII_SIN_VENTANAS)."""
+    cfg = C.nueva()
+    cfg['carpeta_datos'] = str(tmp_path / 'datos')
+    _, cfg['rutas'] = C.preparar_carpeta(cfg['carpeta_datos'])
+    logs = tmp_path / 'logs'
+    cfg['rutas']['logs'] = str(logs)
+    C.guardar(cfg)
+    a = A.Api()
+    assert a.abrir_registro() == {'ok': False, 'mensaje': 'No encuentro el registro de la última descarga.'}
+    logs.mkdir()
+    (logs / 'sii_2026-12-21_1753.log').write_text('registro', encoding='utf-8')
+    (logs / 'ultimo_resultado.json').write_text(json.dumps({'log': r'C:\Windows\System32\sii_2026-12-21_1753.log'}),
+                                                encoding='utf-8')
+    assert a.abrir_registro() == {'ok': True, 'ruta': str(logs / 'sii_2026-12-21_1753.log')}
+    js = open(os.path.join(WEB, 'app.js'), encoding='utf-8').read()
+    assert 'abrir_registro()' in js and "'Abrir el registro'" in js

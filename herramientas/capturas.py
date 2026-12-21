@@ -53,7 +53,8 @@ PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'intrag
 # que descargaba antes cuando otro ha tomado el relevo, qué sociedades descargar, la descarga esperando los
 # certificados, creando el Excel consolidado del final, terminada o vista desde el Inicio, y la primera pregunta de
 # «Enviar un problema»
-EXTRAS = ['descargando', 'relevo', 'descarga-elegir', 'descarga-espera', 'descarga-excel', 'descarga-fin', 'descarga-inicio',
+EXTRAS = ['descargando', 'relevo', 'descarga-elegir', 'descarga-espera', 'descarga-excel', 'descarga-fin', 'descarga-resultado',
+          'descarga-inicio',
           'problema', 'problema-salir', 'ayuda', 'ayuda-carpetas']
 HOY = date.today()
 CERRADO = (HOY.replace(day=1) - timedelta(days=1 if HOY.day >= 16 else 32)).replace(day=1)  # último mes cerrado
@@ -234,6 +235,9 @@ def datos():
     res = {'fecha': '%sT09:00:41' % (HOY - timedelta(days=2)).isoformat(), 'error_general': '',
            'sociedades': [{'sociedad': nom, 'nif': nif, 'estado': estados.get(nif, 'OK'),
                            'registros': 0 if fmt is None else rnd.randint(60, 240)} for nom, nif, fmt in GRUPO]}
+    # el aviso de la que va con avisos, para que el resultado de «descarga-fin» lo cuente como lo cuenta de verdad
+    res['sociedades'][5]['errores'] = ['Facturas emitidas %d/%02d: Se excedió el tiempo de espera de la operación'
+                                       % (CERRADO.year, CERRADO.month)]
     with open(os.path.join(cfg['rutas']['logs'], 'ultimo_resultado.json'), 'w', encoding='utf-8') as f:
         json.dump(res, f, ensure_ascii=False, indent=2)
     hoy = HOY - timedelta(days=2)  # la última comparación, la de la descarga de hace dos días
@@ -380,15 +384,16 @@ def eventos(resumen):
     """Descargas simuladas con los eventos que manda el motor, contados como en la ventana (api.Avance). «descargar»,
     la del README: cuatro sociedades hechas (una fuera del SII) y la quinta bajando las recibidas del último mes
     cerrado. Para revisar: «descarga-espera» (sin certificados en Windows), «descarga-excel» (el Excel consolidado del
-    final), «descarga-fin» (terminada, con el resumen que se le pasa) y «descarga-inicio» (la de «descargar», vista
-    desde el Inicio)."""
+    final), «descarga-fin» (terminada, con el resumen que se le pasa), «descarga-resultado» (la misma, bajando hasta
+    ese resumen y sus botones) y «descarga-inicio» (la de «descargar», vista desde el Inicio)."""
     n = len(GRUPO)
     inicio = [{'tipo': 'inicio', 'sociedades': n}]
     hechas = (_sociedad(1, n, 0, segundos=41, registros=74) + _sociedad(2, n, 1, segundos=68, registros=236)
               + _sociedad(3, n, 2, segundos=73, registros=251) + _sociedad(4, n, 7, 'NO ESTA EN EL SII', segundos=3))
     a_medias = inicio + hechas + _sociedad(5, n, 3, segundos=22, parar=1)
     resto = (_sociedad(5, n, 3, segundos=64, registros=188) + _sociedad(6, n, 4, segundos=57, registros=143)
-             + _sociedad(7, n, 5, segundos=49, registros=97) + _sociedad(8, n, 6, segundos=38, registros=61))
+             + _sociedad(7, n, 5, 'CON ERRORES', segundos=49, registros=97)
+             + _sociedad(8, n, 6, segundos=38, registros=61))
     excel = inicio + hechas + resto + [{'tipo': 'consolidado'}, {'pausa': 9}]
     espera = inicio + [{'tipo': 'espera', 'minutos': 10, 'hasta': '09:40'}, {'pausa': 64}]
 
@@ -398,7 +403,7 @@ def eventos(resumen):
     # el aviso del final lo manda la API, no el motor; y el título de la ventana vuelve a ser el de siempre
     fin = contados(excel) + [{'tipo': 'fin_descarga', 'ok': True, 'html': resumen, 'titulo': A.TITULO}]
     return {'descargar': contados(a_medias), 'descarga-inicio': contados(a_medias), 'descarga-excel': contados(excel),
-            'descarga-espera': contados(espera), 'descarga-fin': fin}
+            'descarga-espera': contados(espera), 'descarga-fin': fin, 'descarga-resultado': fin}
 
 
 def primera_pregunta(clave):
@@ -430,12 +435,15 @@ def grabar(cfg):
     a = A.Api()
     o = a.opciones_datos()
     intra = ('%d/01' % ANIO, '%d/%02d' % (ANIO, CERRADO.month - 2))  # hasta donde están cerradas todas (Agro va atrasada)
+    # el resumen de la descarga enseña la carpeta de las descargas: en la captura, la de Ana
+    vista = dict(cfg, rutas=dict(cfg['rutas'], descargas_aeat=cfg['rutas']['descargas_aeat'].replace(
+        DEMO, r'C:\Users\ana\Documents')))
     grabado = {'inicio': a.inicio(), 'opciones': o, 'comparacion': a.comparacion(), 'sociedades': a.sociedades(),
                'facturas': a.facturas({'libro': 'emitidas', 'nif': '', 'por': 'periodo', 'desde': o['desde'],
                                        'hasta': o['hasta'], 'busca': ''}, 500),
                'estadisticas': a.estadisticas({'nif': '', 'desde': o['desde'], 'hasta': o['hasta']}),
                'intragrupo': a.intragrupo(*intra), 'intra': intra,
-               'eventos': eventos(A.pintado(lambda: D.resumen(A._estado_ultima(cfg), cfg))),
+               'eventos': eventos(A.pintado(lambda: D.resumen(A._estado_ultima(cfg), vista))),
                'problema': primera_pregunta('problema'),
                # la ayuda trae las carpetas de este ordenador: en la captura, las de Ana (como CARPETA_LUIS)
                'ayuda': json.loads(json.dumps(a.ayuda(), ensure_ascii=False).replace(
@@ -546,6 +554,9 @@ setTimeout(async () => {
     const ultimo = DEMO.eventos[PANTALLA].filter((e) => e.titulo).pop();  // el título que pondría Python
     if (ultimo) document.querySelector('.titulo-ventana span').textContent = ultimo.titulo;
     if (PANTALLA === 'descarga-inicio') await ir('inicio', 'vista');
+    if (PANTALLA === 'descarga-resultado') {  // Edge fotografía desde arriba: se baja hasta el resumen
+      setTimeout(() => { const m = document.getElementById('contenido'); m.scrollTop = m.scrollHeight; }, 300);
+    }
     return;
   }
   await ir(PANTALLA, 'vista');

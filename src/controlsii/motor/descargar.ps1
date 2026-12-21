@@ -583,7 +583,8 @@ try {
     $pref = 'SII_' + ((($soc.carpeta -replace '^\s*\d+\.\s*', '') -replace '[^A-Za-z0-9]+', '_').Trim('_'))
     $inf = Read-Json (Join-Path $Out "informe_$pref.json")
     $item.periodos = @($inf.periodos)
-    $item.errores = @($inf.errores | ForEach-Object { "{0} {1}: {2}" -f $_.libro, $_.periodo, $_.error })
+    # se suman a los que ya tenga (proveedores, censo): con = se perdian y la sociedad salia con avisos sin decir por que
+    $item.errores += @($inf.errores | ForEach-Object { "{0} {1}: {2}" -f $_.libro, $_.periodo, $_.error })
     $item.no_copiados = @($inf.no_copiados | ForEach-Object { "{0} ({1})" -f $_.fichero, $_.error })
     foreach ($p in $item.periodos) {
       $cambio = ''

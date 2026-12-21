@@ -1,6 +1,7 @@
 """Descarga de la AEAT: lanza el motor (motor/descargar.ps1) y resume el resultado."""
 import json
 import os
+import re
 import subprocess
 import sys
 from datetime import date
@@ -281,6 +282,193 @@ def consejo_conexion(res):
             'la descarga.')
 
 
+# ------------------------------------------------------------------ los avisos, en claro
+# Los avisos de cada sociedad son los textos que escribe descargar.ps1 en ultimo_resultado.json (s['errores'] y
+# s['no_copiados']). Aquí se dicen con palabras de cualquiera y con qué hacer; el texto técnico sigue en el registro.
+_RE_MES = re.compile(r'^Facturas (recibidas|emitidas) (\d{4}/\d{2}): ?(.*)$', re.S | re.I)
+_RE_PROV_MES = re.compile(r'^(\d{4})/(\d{2}): ?(.*)$', re.S)
+_RE_PROV_FICHERO = re.compile(r'^P_(\d{4})_(\d{2})_[^:]*: ?(.*)$', re.S)
+_RE_NO_COPIADO = re.compile(r'^(.*?\.(?:xlsx|csv|json)) \((.*)\)$', re.S | re.I)
+_RE_EN_USO = re.compile(r'WinError (?:5|32)\b|acceso denegado|access is denied|otro proceso|another process', re.I)
+_RE_LOG = re.compile(r'^sii_[0-9_-]+\.log$')
+_PASAJERO = 'suele ser pasajero: vuelve a descargar dentro de un rato'
+_ENVIAR = 'si se repite, usa «Enviar un problema»'
+_CAUSAS = [  # (patrón del texto técnico, qué ha pasado, qué hacer, si falló al leer lo bajado); vale el primero que encaje
+    # el código HTTP que pone sii_actualizar.motivo_descarga, antes que nada: es lo que de verdad ha contestado la AEAT
+    (r'^http 5\d\d', 'la AEAT ha dado un error en su servidor', _PASAJERO, False),
+    (r'^http 40[13]\b', 'la AEAT no ha aceptado el certificado para esta consulta',
+     'comprueba que el certificado es de la sociedad o de alguien apoderado para el SII', False),
+    (r'^http 429\b', 'la AEAT ha pedido que se espere: demasiadas consultas seguidas',
+     'espera un rato antes de volver a descargar', False),
+    (r'canal seguro|\bssl\b|\btls\b|secure channel', 'no se ha podido abrir la conexión segura con la AEAT',
+     'vuelve a descargar dentro de un rato; si se repite, abre tu gestor de certificados y comprueba la sesión', False),
+    (r'tiempo de espera|timed out|timeout|time-out', 'la AEAT ha tardado demasiado en contestar', _PASAJERO, False),
+    (r'resolver el nombre|could not be resolved|no such host', 'no se ha encontrado la sede de la AEAT',
+     'comprueba la conexión a internet y vuelve a descargar', False),
+    (r'conectar con el servidor|conexi[oó]n ya que|unable to connect|could be made|conexi[oó]n subyacente|'
+     r'underlying connection|forzado la interrupci|forcibly closed|terminado la conexi|connection was closed',
+     'se ha cortado la conexión con la AEAT', _PASAJERO, False),
+    (r'registros de otro titular o periodo', 'trae registros de otra sociedad o de otro mes',
+     'si la sociedad cambió de NIF (por ejemplo, de S.L. a S.A.), añade el anterior en la configuración, como explica '
+     'la guía', True),
+    (r'\bzip\b', 'el fichero estaba dañado', 'vuelve a descargar; ' + _ENVIAR, True),
+    (r'is not in list', 'el fichero viene con otras columnas', 'usa «Enviar un problema»', True),
+    (r'50 paginas', 'en ese mes hay más facturas de las que la AEAT da de una vez', 'usa «Enviar un problema»', False),
+]
+
+
+def _causa(texto):
+    """(qué ha pasado, qué hacer, si falló al leer, texto técnico): el texto, solo si no se sabe qué quiere decir."""
+    for patron, que, hacer, al_leer in _CAUSAS:
+        if re.search(patron, texto, re.I):
+            return que, hacer, al_leer, None
+    return None, None, False, _corto(texto)
+
+
+def _mayuscula(t):
+    return t[:1].upper() + t[1:]
+
+
+def _corto(texto, n=160):
+    t = ' '.join(str(texto).split())
+    return t if len(t) <= n else t[:n - 1].rstrip() + '…'
+
+
+def _lista(cosas, maximo=6):
+    """'a', 'a y b', 'a, b y c'; con más de «maximo», las primeras y 'y N más'."""
+    cosas = list(cosas)
+    if len(cosas) > maximo:
+        cosas = cosas[:maximo - 1] + ['%d más' % (len(cosas) - maximo + 1)]
+    return cosas[0] if len(cosas) == 1 else ', '.join(cosas[:-1]) + ' y ' + cosas[-1]
+
+
+def _libros(meses):
+    """[('recibidas', '2026/11'), ('emitidas', '2026/11')] -> 'recibidas de 2026/11 y las emitidas de 2026/11'."""
+    por = {}
+    for libro, per in meses:
+        por.setdefault(libro, []).append(per)
+    orden = sorted(por, key=lambda libro: libro != 'recibidas')  # las recibidas primero, como las pide el motor
+    return ' y las '.join('%s de %s' % (libro, _lista(sorted(set(por[libro])))) for libro in orden)
+
+
+def _por_que(causa, otro='vuelve a descargar más tarde y, ' + _ENVIAR):
+    """El final de una frase de explicar(): el motivo (': qué ha pasado.', o ' (texto técnico).' si no se sabe qué
+    quiere decir) y qué hacer (con un motivo desconocido, «otro»)."""
+    que, hacer, _, tecnico = causa
+    if que:
+        return ': %s.' % que, hacer
+    return ' ([grey62]%s[/]).' % ui.escape(tecnico), otro
+
+
+def explicar(s):
+    """Qué le ha pasado a una sociedad (s, una del resultado del motor), en frases para cualquiera y con qué hacer:
+    sus avisos agrupados por tipo y causa, y los ficheros que no se han podido sustituir. Lista de frases con marcado
+    de Rich, vacía si no hay nada que contar."""
+    if s.get('estado') == 'NO ESTA EN EL SII':
+        return ['La AEAT no la tiene dada de alta en el SII, así que no se descarga. Si no va a estarlo, quítala en '
+                '«Volver a configurar».']
+    antes, bajar, leer, prov, despues = [], {}, {}, {}, []
+    for e in (str(x) for x in s.get('errores') or []):
+        m = _RE_MES.match(e)
+        if m:
+            causa = _causa(m.group(3))
+            (leer if causa[2] else bajar).setdefault(causa, []).append((m.group(1).lower(), m.group(2)))
+        elif e.startswith('Proveedores: '):
+            t = e[len('Proveedores: '):]
+            m = _RE_PROV_MES.match(t) or _RE_PROV_FICHERO.match(t)  # «2026/11: …» o «P_2026_11_….xml: …»
+            mes, t = ('%s/%s' % m.groups()[:2], m.group(3)) if m else (None, t)
+            prov.setdefault(_causa(t), []).append(mes)
+        elif e.startswith('La AEAT dice que no está en el censo del SII'):
+            antes.append('La AEAT dice que ya no está en el censo del SII (¿se ha dado de baja?). Se han pedido sus '
+                         'libros, pero no las facturas de sus proveedores.')
+        elif e.startswith('No hay certificado vigente'):
+            antes.append('No hay en Windows un certificado vigente suyo con la clave privada. Si usas un gestor de '
+                         'certificados, ábrelo antes de descargar.')
+        elif e.startswith('sii_actualizar.py aplicar ha fallado'):
+            lineas = [x for x in e.split(':', 1)[-1].splitlines() if x.strip()]
+            tecnico = ' ([grey62]%s[/])' % ui.escape(_corto(lineas[-1])) if lineas else ''
+            despues.append('No se ha podido guardar lo descargado, así que sus ficheros siguen como estaban%s. %s.'
+                           % (tecnico, _mayuscula(_ENVIAR)))
+        else:  # «Sin conexión» (ya en claro, con el código de Windows) y lo que no se conozca: tal cual
+            despues.append(ui.escape(e))
+    frases = list(antes)
+    for causa, meses in bajar.items():
+        por_que, hacer = _por_que(causa)
+        frases.append('No se han podido bajar las facturas %s%s Se quedan como estaban. %s.'
+                      % (_libros(meses), por_que, _mayuscula(hacer)))
+    for causa, meses in leer.items():
+        por_que, hacer = _por_que(causa, _ENVIAR)
+        frases.append('Lo que ha devuelto la AEAT de las facturas %s no se ha guardado%s %s.'
+                      % (_libros(meses), por_que, _mayuscula(hacer)))
+    for causa, meses in prov.items():
+        por_que, hacer = _por_que(causa, _ENVIAR)
+        en = [x for x in meses if x]
+        frases.append('No se han podido leer las facturas que le han declarado sus proveedores%s%s Se conserva lo que '
+                      'ya había. %s.' % (' en ' + _lista(sorted(set(en))) if en else '', por_que, _mayuscula(hacer)))
+    frases += despues
+    en_uso, otros = [], []
+    for e in (str(x) for x in s.get('no_copiados') or []):
+        m = _RE_NO_COPIADO.match(e)
+        fichero, error = m.groups() if m else (e, '')
+        nombre = re.split(r'[\\/]', fichero)[-1]
+        if _RE_EN_USO.search(error):
+            en_uso.append(nombre)
+        else:
+            otros.append((nombre, error))
+    if en_uso:
+        frases.append(('No se ha podido sustituir %s: estaba abierto o en uso. Ciérralo; se pondrá al día en la '
+                       'siguiente descarga.' if len(en_uso) == 1 else
+                       'No se han podido sustituir %s: estaban abiertos o en uso. Ciérralos; se pondrán al día en la '
+                       'siguiente descarga.') % ui.escape(_lista(en_uso)))
+    for nombre, error in otros:
+        frases.append('No se ha podido sustituir %s%s. Se pondrá al día en la siguiente descarga; %s.' % (
+            ui.escape(nombre), ' ([grey62]%s[/])' % ui.escape(_corto(error)) if error else '', _ENVIAR))
+    return frases
+
+
+def explicar_consolidado(texto):
+    """El aviso del consolidado (res['consolidado'] del motor, cuando no es 'OK' ni 'Sin cambios'), en claro."""
+    t = str(texto or '')
+    m = re.match(r'^No se ha podido copiar (.*) \(abierto\?\)', t, re.S)
+    if m:
+        n = [x.strip() for x in m.group(1).split(',') if x.strip()]
+        return (('No se ha podido sustituir %s: estaba abierto o en uso. Ciérralo; se pondrá al día en la siguiente '
+                 'descarga.' if len(n) == 1 else
+                 'No se han podido sustituir %s: estaban abiertos o en uso. Ciérralos; se pondrán al día en la '
+                 'siguiente descarga.') % ui.escape(_lista(n)))
+    m = re.match(r'^Los CSV estan al dia, pero SII_Consolidado\.xlsx ha fallado: (.*)$', t, re.S)
+    if m:
+        return ('Los CSV del consolidado están al día, pero SII_Consolidado.xlsx no se ha podido escribir '
+                '([grey62]%s[/]); %s.' % (ui.escape(_corto(m.group(1))), _ENVIAR))
+    if t.startswith('ERROR:'):
+        lineas = [x for x in t[len('ERROR:'):].splitlines() if x.strip()]
+        return ('No se ha podido hacer el consolidado%s. Los ficheros de cada sociedad sí están al día; %s.'
+                % (' ([grey62]%s[/])' % ui.escape(_corto(lineas[-1])) if lineas else '', _ENVIAR))
+    return ui.escape(t)
+
+
+def registro_ultimo(cfg, res=None, exacto=False):
+    """El registro de la última descarga de este ordenador (logs\\sii_….log), o None. Solo un sii_*.log de su carpeta
+    de registros, nunca otra ruta. Con exacto, solo el que nombra el resultado; si no, también el más reciente."""
+    carpeta = os.path.dirname(ruta_resultado({'rutas': (cfg or {}).get('rutas') or {}}))
+    if res is None:
+        try:
+            with open(os.path.join(carpeta, 'ultimo_resultado.json'), encoding='utf-8-sig') as f:
+                res = json.load(f)
+        except (OSError, ValueError):
+            res = {}
+    nombre = re.split(r'[\\/]', str((res or {}).get('log') or ''))[-1]
+    if _RE_LOG.match(nombre) and os.path.isfile(os.path.join(carpeta, nombre)):
+        return os.path.join(carpeta, nombre)
+    if exacto:
+        return None
+    try:
+        logs = [f for f in os.listdir(carpeta) if _RE_LOG.match(f)]
+    except OSError:
+        return None
+    return os.path.join(carpeta, max(logs, key=lambda f: os.path.getmtime(os.path.join(carpeta, f)))) if logs else None
+
+
 def _n(x):
     return f'{int(x):,}'.replace(',', '.')
 
@@ -329,24 +517,38 @@ def resumen(res, cfg):
         ui.consola.print()
         ui.texto(f'{len(socs)} {"sociedad" if len(socs) == 1 else "sociedades"}  [grey62]·[/]  {recuento(socs)}'
                  f'  [grey62]·[/]  {_n(total)} facturas')
-    con_avisos = [s for s in socs if s.get('errores') and s.get('estado') != 'SIN CERTIFICADO']
-    if con_avisos:
+    grupos = {}  # las mismas frases -> las sociedades a las que les ha pasado (si falla la AEAT, suelen ser todas)
+    for s in socs:
+        frases = explicar(s)
+        if frases:
+            grupos.setdefault(tuple(frases), []).append(s)
+    if grupos:
         ui.consola.print()
-    for s in con_avisos:
-        e = s['errores']
-        ui.aviso(f'{ui.escape(str(s.get("sociedad") or s.get("nif")).rstrip("."))}: {len(e)} '
-                 f'{"aviso" if len(e) == 1 else "avisos"} [grey62]· por ejemplo: {ui.escape(str(e[0]))}[/]')
-    fuera = [s.get('sociedad') or s.get('nif') for s in socs if s.get('estado') == 'NO ESTA EN EL SII']
-    if fuera:
-        ui.info('«Fuera del SII»: la AEAT no la tiene dada de alta, así que no se descarga. '
-                'Si no va a estarlo, quítala en «Volver a configurar»')
+    for frases, ss in grupos.items():
+        nombres = [str(x.get('sociedad') or x.get('nif')) for x in ss]
+        quien = 'Las %d sociedades' % len(ss) if len(ss) == len(socs) > 1 else _lista(nombres, len(nombres))
+        if all(x.get('estado') == 'NO ESTA EN EL SII' for x in ss):
+            marca = 'nada'  # no es un error
+        elif any(x.get('estado') in ('ERROR', 'SIN CONEXION', 'SIN CERTIFICADO') for x in ss):
+            marca = 'error'
+        else:
+            marca = 'aviso'
+        ui.marca(marca, ui.escape(quien), tal_cual=True)  # «S.L.» con su punto
+        for f in frases:
+            ui.marca('nada', f, sangria=4)
+    generales = []  # lo que no es de una sociedad, separado de lo que sí
     if not res.get('detenida') and any(s.get('estado') == 'SIN CONEXION' for s in socs):
-        ui.info(ui.escape('«Sin conexión»: no se ha podido abrir la conexión segura con la AEAT con su certificado. '
-                          + consejo_conexion(res)))
+        generales.append(lambda: ui.info(ui.escape('«Sin conexión»: no se ha podido abrir la conexión segura con la AEAT '
+                                                   'con su certificado. ' + consejo_conexion(res))))
     if res.get('consolidado') and res['consolidado'] not in ('OK', 'Sin cambios'):
-        ui.aviso(ui.escape(str(res['consolidado'])))
+        generales.append(lambda: ui.aviso(explicar_consolidado(res['consolidado'])))
+    if generales and grupos:
+        ui.consola.print()
+    for pintar in generales:
+        pintar()
     ui.consola.print()
-    dur = int(res.get('duracion_segundos') or 0)
-    log = os.path.basename(str(res.get('log') or ''))
-    ui.campos([('Ficheros', cfg['rutas']['descargas_aeat']),
-               ('Duración', _dur(dur) + (f'  [grey62]· detalle en el log {log}[/]' if log else ''))])
+    pares = [('Ficheros', cfg['rutas']['descargas_aeat']), ('Duración', _dur(int(res.get('duracion_segundos') or 0)))]
+    registro = registro_ultimo(cfg, res, exacto=True)
+    if registro:  # el detalle técnico de cada aviso; en la ventana, también el botón «Abrir el registro»
+        pares.append(('Registro', ui.escape(registro)))
+    ui.campos(pares)

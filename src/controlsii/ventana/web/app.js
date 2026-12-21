@@ -525,12 +525,19 @@ function vistaDescarga() {
     partes.push(el('pre', { class: 'pagina' }, html(d.html)));
     partes.push(el('div', { class: 'botones', style: 'margin-top: 16px' },
       el('button', { class: 'btn2', onclick: () => ir('datos', 'vista') }, 'Ver los datos'),
-      el('button', { class: 'btn2', onclick: () => ir('comparar', 'vista') }, 'Comparar con mi contabilidad')));
+      el('button', { class: 'btn2', onclick: () => ir('comparar', 'vista') }, 'Comparar con mi contabilidad'),
+      el('button', { class: 'btn2', onclick: abrirRegistro }, 'Abrir el registro')));
   }
   if (!d.corriendo && !d.fin && !d.orden.length) {
     partes.push(el('div', { class: 'tarjeta', text: 'Se descarga lo que falte de cada sociedad configurada: la primera vez de cada sociedad tarda unos minutos; después, solo los meses pendientes.' }));
   }
   return el('div', {}, ...partes);
+}
+
+// el detalle técnico de cada aviso del resultado: el registro de la descarga, con el programa de Windows para los .log
+async function abrirRegistro() {
+  const r = await api().abrir_registro();
+  cs.aviso(r.ok ? 'Abierto el registro de la descarga' : r.mensaje);
 }
 
 // ------------------------------------------------------------------ datos descargados

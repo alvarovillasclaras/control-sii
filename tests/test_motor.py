@@ -45,6 +45,14 @@ def test_el_motor_va_con_bom():
     assert open(MOTOR, 'rb').read(3) == b'\xef\xbb\xbf'
 
 
+def test_los_avisos_de_los_libros_se_suman_a_los_que_ya_hay():
+    """Los avisos de los libros de una sociedad se suman a los que ya tenga (proveedores, censo). Con «=» se perdían, y
+    la sociedad salía «con avisos» sin decir por qué."""
+    with open(MOTOR, encoding='utf-8-sig') as f:
+        texto = f.read()
+    assert '$item.errores += @($inf.errores' in texto and '$item.errores = @(' not in texto
+
+
 def test_reconoce_el_fallo_de_la_conexion_segura():
     salida, err = _funciones(
         "$tls = New-Object Net.WebException('x', [Net.WebExceptionStatus]::SecureChannelFailure);"

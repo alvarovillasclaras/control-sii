@@ -1,5 +1,6 @@
 """Progreso de la descarga y ayuda: se pintan sin errores y dicen lo que tienen que decir."""
 import io
+import os
 
 from rich.console import Console
 
@@ -148,3 +149,120 @@ def test_comando_ayuda_registrado(monkeypatch):
     with pytest.raises(SystemExit) as e:
         cli.main(['ayuda'])
     assert e.value.code == 0
+
+
+# ------------------------------------------------------------------ los avisos, en claro
+TLS = 'Anulada la solicitud: No se puede crear un canal seguro SSL/TLS.'
+EN_USO = r"01. UNO\SII_UNO_Libros_Registro.xlsx ([WinError 5] Acceso denegado: 'C:\\Users\\ana\\x.tmp' -> 'C:\\Users\\ana\\y')"
+
+
+def _texto(frases):
+    c, buf = _consola()
+    for f in frases:
+        c.print(D.ui._m(f))
+    return ' '.join(buf.getvalue().split())
+
+
+def test_cada_aviso_en_claro():
+    """Cada aviso que deja el motor se cuenta con palabras de cualquiera y con qué hacer, agrupado por tipo y causa;
+    el texto técnico sigue en el registro (y aquí, solo si no se sabe qué quiere decir)."""
+    t = _texto(D.explicar({'errores': [
+        'Facturas recibidas 2026/11: Se excedió el tiempo de espera de la operación',
+        'Facturas emitidas 2026/11: Se excedió el tiempo de espera de la operación',
+        'Facturas emitidas 2026/12: HTTP 503: Servicio no disponible (mantenimiento SSL)',
+        'Facturas recibidas 2026/12: HTTP 403: Forbidden',
+        'Proveedores: 2026/09: Se ha forzado la interrupción de una conexión existente por el host remoto',
+        'Facturas recibidas 2017/07: la descarga trae 3 registros de otro titular o periodo (p. ej. B00000009 2017/07)',
+        'La AEAT dice que no está en el censo del SII (¿se ha dado de baja?)'], 'no_copiados': [EN_USO]}))
+    assert ('No se han podido bajar las facturas recibidas de 2026/11 y las emitidas de 2026/11: la AEAT ha tardado '
+            'demasiado en contestar. Se quedan como estaban. Suele ser pasajero') in t
+    assert 'las facturas emitidas de 2026/12: la AEAT ha dado un error en su servidor' in t  # el código manda
+    assert 'las facturas recibidas de 2026/12: la AEAT no ha aceptado el certificado para esta consulta' in t
+    assert ('No se han podido leer las facturas que le han declarado sus proveedores en 2026/09: se ha cortado la '
+            'conexión con la AEAT. Se conserva lo que ya había.') in t
+    assert ('Lo que ha devuelto la AEAT de las facturas recibidas de 2017/07 no se ha guardado: trae registros de otra '
+            'sociedad o de otro mes. Si la sociedad cambió de NIF') in t
+    assert 'La AEAT dice que ya no está en el censo del SII' in t
+    assert ('No se ha podido sustituir SII_UNO_Libros_Registro.xlsx: estaba abierto o en uso. Ciérralo; se pondrá al '
+            'día en la siguiente descarga.') in t
+    assert 'WinError' not in t and 'Users' not in t and 'excedió' not in t  # lo técnico, en el registro
+
+
+def test_avisos_sin_traduccion_y_ficheros():
+    assert D.explicar({'errores': [], 'no_copiados': []}) == [] and D.explicar({}) == []
+    t = _texto(D.explicar({'errores': ['Facturas emitidas 2026/12: Respuesta [rara] que no se conoce',
+                                       'sii_actualizar.py aplicar ha fallado: Traceback (most recent call last):\n'
+                                       '  File "x", line 1\nValueError: algo raro',
+                                       'No hay certificado vigente con clave privada para B00000001 en el almacen'],
+                           'no_copiados': [EN_USO.replace('UNO_Libros_Registro.xlsx', 'DOS.xlsx'),
+                                           r'00. CONSOLIDADO\SII_Sociedades.csv ([WinError 32] lo tiene otro proceso)',
+                                           r'x\SII_TRES.xlsx ([WinError 3] No se encuentra la ruta)']}))
+    assert ('No se han podido bajar las facturas emitidas de 2026/12 (Respuesta [rara] que no se conoce). Se quedan '
+            'como estaban. Vuelve a descargar más tarde y, si se repite, usa «Enviar un problema».') in t
+    assert 'No se ha podido guardar lo descargado, así que sus ficheros siguen como estaban (ValueError: algo raro)' in t
+    assert 'No hay en Windows un certificado vigente suyo con la clave privada' in t and 'B00000001' not in t
+    assert 'No se han podido sustituir SII_DOS.xlsx y SII_Sociedades.csv: estaban abiertos o en uso. Ciérralos' in t
+    assert 'No se ha podido sustituir SII_TRES.xlsx ([WinError 3] No se encuentra la ruta)' in t
+
+
+def test_resumen_explica_lo_que_no_se_ha_podido_sustituir(monkeypatch):
+    """La sociedad que solo tiene un fichero sin sustituir también dice por qué: antes salía «con avisos» sin más."""
+    c, buf = _consola()
+    monkeypatch.setattr(D.ui, 'consola', c)
+    res = {'sociedades': [{'sociedad': 'EMPRESA UNO, S.L.', 'estado': 'CON ERRORES', 'periodos': [{'registros': 9}],
+                           'errores': [], 'no_copiados': [EN_USO]},
+                          {'sociedad': 'EMPRESA DOS, S.L.', 'estado': 'OK', 'periodos': [{'registros': 4}]}],
+           'consolidado': 'No se ha podido copiar SII_Consolidado.xlsx (abierto?). Queda en C:\\trabajo\\out'}
+    D.resumen(res, {'rutas': {'descargas_aeat': 'X'}})
+    texto = ' '.join(buf.getvalue().split())
+    assert '⚠ EMPRESA UNO, S.L. – No se ha podido sustituir SII_UNO_Libros_Registro.xlsx' in texto  # «S.L.», con punto
+    assert 'EMPRESA DOS, S.L. –' not in texto  # la correcta no tiene nada que contar
+    assert 'No se ha podido sustituir SII_Consolidado.xlsx: estaba abierto o en uso' in texto and 'trabajo' not in texto
+
+
+def test_resumen_junta_las_sociedades_con_los_mismos_avisos(monkeypatch):
+    """Cuando falla la AEAT, falla para todas: el mismo aviso se cuenta una vez, no una por sociedad."""
+    avisos = ['Facturas recibidas 2026/11: ' + TLS, 'Facturas emitidas 2026/11: ' + TLS]
+    socs = [{'sociedad': n, 'estado': 'CON ERRORES', 'periodos': [], 'errores': list(avisos)} for n in ('UNO', 'DOS', 'TRES')]
+    for todas, esperado in ((socs, 'Las 3 sociedades'), (socs[:2] + [{'sociedad': 'TRES', 'estado': 'OK'}], 'UNO y DOS')):
+        c, buf = _consola()
+        monkeypatch.setattr(D.ui, 'consola', c)
+        D.resumen({'sociedades': todas}, {'rutas': {'descargas_aeat': 'X'}})
+        texto = ' '.join(buf.getvalue().split())
+        assert texto.count('no se ha podido abrir la conexión segura con la AEAT') == 1 and '⚠ ' + esperado in texto
+
+
+def test_el_consolidado_en_claro():
+    assert D.explicar_consolidado('No se ha podido copiar SII_Facturas_Recibidas.csv, SII_Consolidado.xlsx (abierto?). '
+                                  'Queda en C:\\x').startswith('No se han podido sustituir SII_Facturas_Recibidas.csv y '
+                                                               'SII_Consolidado.xlsx: estaban abiertos o en uso')
+    assert 'no se ha podido escribir' in D.explicar_consolidado('Los CSV estan al dia, pero SII_Consolidado.xlsx ha '
+                                                                'fallado: disco lleno')
+    assert D.explicar_consolidado('ERROR: Traceback\nOSError: sin sitio').startswith('No se ha podido hacer el '
+                                                                                     'consolidado ([grey62]OSError')
+
+
+def test_el_registro_de_la_ultima_descarga(tmp_path, monkeypatch):
+    """Solo un sii_*.log de la carpeta de registros, aunque el resultado diga otra ruta; y el resultado lo nombra."""
+    cfg = {'rutas': {'logs': str(tmp_path), 'descargas_aeat': 'X'}}
+    assert D.registro_ultimo(cfg) is None
+    viejo, nuevo = tmp_path / 'sii_2026-12-20_0900.log', tmp_path / 'sii_2026-12-21_1753.log'
+    for f, t in ((viejo, 1000), (nuevo, 2000)):
+        f.write_text('registro', encoding='utf-8')
+        os.utime(f, (t, t))
+    (tmp_path / 'otro.log').write_text('x', encoding='utf-8')
+    assert D.registro_ultimo(cfg, {'log': r'C:\otra\carpeta\sii_2026-12-20_0900.log'}) == str(viejo)
+    assert D.registro_ultimo(cfg, {'log': r'..\..\Windows\win.ini'}) == str(nuevo)  # el más reciente
+    assert D.registro_ultimo(cfg, {'log': r'..\..\Windows\win.ini'}, exacto=True) is None
+    c, buf = _consola()
+    monkeypatch.setattr(D.ui, 'consola', c)
+    D.resumen({'sociedades': [], 'log': str(nuevo), 'duracion_segundos': 5}, cfg)
+    assert 'Registro' in buf.getvalue() and 'sii_2026-12-21_1753.log' in buf.getvalue().replace('\n', '')
+
+
+def test_el_motivo_lleva_el_codigo_http():
+    import sii_actualizar as SA
+    assert SA.motivo_descarga({'status': 503, 'msg': ' Servicio \n no disponible '}) == 'HTTP 503: Servicio no disponible'
+    assert SA.motivo_descarga({'status': 404}) == 'HTTP 404'
+    assert SA.motivo_descarga({'status': 0, 'msg': TLS}) == TLS
+    assert SA.motivo_descarga({'status': 200, 'msg': ''}) == 'la AEAT no ha devuelto nada'

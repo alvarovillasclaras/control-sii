@@ -165,6 +165,19 @@ def resumen_sociedad(ctl_nif, libro):
     return cerrado, repetir, (max(fechas).strftime('%d/%m/%Y') if fechas else '')
 
 
+def motivo_descarga(res):
+    """Por qué no se ha podido bajar un libro (un resultado de descargar.ps1), con el código HTTP delante si la AEAT
+    ha contestado con un error («HTTP 503: …»): su página de error no dice si el fallo es suyo o del certificado."""
+    msg = ' '.join(str(res.get('msg') or '').split())
+    try:
+        status = int(res.get('status') or 0)
+    except (TypeError, ValueError):
+        status = 0
+    if status and status != 200:
+        return 'HTTP %d: %s' % (status, msg) if msg else 'HTTP %d' % status
+    return msg or 'la AEAT no ha devuelto nada'
+
+
 def leer_conclusiones(path_xlsx, path_txt):
     if path_txt:
         with open(path_txt, encoding='utf-8') as f:
@@ -212,8 +225,9 @@ def cmd_aplicar(args):
         c = idx[(libro, nif, y, p)]
         antes = c[6]
         if not res.get('ok'):
-            c[8] = 'Error en la descarga del %s: %s' % (hoy_txt, (res.get('msg') or '')[:150])
-            informe['errores'].append({'libro': libro, 'periodo': '%d/%02d' % (y, p), 'error': res.get('msg')})
+            motivo = motivo_descarga(res)
+            c[8] = 'Error en la descarga del %s: %s' % (hoy_txt, motivo[:150])
+            informe['errores'].append({'libro': libro, 'periodo': '%d/%02d' % (y, p), 'error': motivo})
             continue
         try:
             cab_l = cab_r if libro == LIBRO_R else cab_e

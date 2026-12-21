@@ -125,7 +125,13 @@ def guia(cfg):
                        ['Sin conexión', 'no se ha podido abrir la conexión segura con la AEAT con su certificado'],
                        ['Sin descargar', 'la descarga se detuvo antes de llegar a ella: queda pendiente para la siguiente'],
                        ['Con error', 'no se ha podido terminar: el resultado de abajo dice por qué'],
-                       ['Sin terminar', 'la descarga se cortó mientras iba por ella'])], ir=['descargar', 'vista']),
+                       ['Sin terminar', 'la descarga se cortó mientras iba por ella']),
+                ('h', 'Si algo no ha ido bien'),
+                ('p', 'Debajo del resultado, cada sociedad que no ha salido correcta dice qué ha pasado y qué hacer: un mes '
+                      'que la AEAT no ha devuelto, las facturas de proveedores que no se han podido leer, un Excel que no se '
+                      'ha podido sustituir porque estaba abierto… Las sociedades a las que les ha pasado lo mismo salen '
+                      'juntas. El detalle técnico de cada aviso está en el registro de la descarga: «Abrir el registro», '
+                      'debajo del resultado.')], ir=['descargar', 'vista']),
             _tema('comparar', 'Comparar con mi contabilidad', 'Cruza el SII con tu libro de IVA y te dice qué revisar', [
                 ('h', 'El libro de IVA'),
                 ('p', 'Exporta el libro de IVA de tu programa contable (Excel `.xlsx` o `.xls`, o CSV) y déjalo en `%s`: '
@@ -249,8 +255,13 @@ def guia(cfg):
                 ('p', 'La AEAT contesta que esa sociedad no está dada de alta en el SII y queda como fuera del SII, sin '
                       'descargar (solo cuesta una consulta). No es un error: si no va a estarlo, quítala en «Volver a '
                       'configurar».'),
+                ('h', 'Un mes no se ha bajado'),
+                ('p', 'La AEAT no lo ha devuelto: no contestaba a tiempo, ha dado un error o se ha cortado la conexión. No '
+                      'se pierde nada: el mes se queda como estaba y, si estaba pendiente, la siguiente descarga lo vuelve '
+                      'a pedir. El resultado dice el motivo y qué hacer.'),
                 ('h', 'Un Excel no se ha actualizado'),
-                ('p', 'Estaba abierto durante la descarga. Ciérralo: se actualizará en la siguiente.'),
+                ('p', 'Estaba abierto, o lo tenía otro programa, durante la descarga. Ciérralo: se actualizará en la '
+                      'siguiente.'),
                 ('h', 'No reconoce mi libro de IVA'),
                 ('p', 'Tiene que tener una fila de títulos con, al menos, número de factura, fecha, NIF, base y cuota. Vale el '
                       '`.xls` antiguo y el `.xlsx` con un libro en cada hoja. Si las columnas se detectaron mal, al comparar '

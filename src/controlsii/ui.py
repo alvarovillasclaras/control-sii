@@ -115,13 +115,14 @@ def paso(n, total, texto):
     pintar(consola)
 
 
-def marca(tipo, texto, sangria=2):
-    """Una línea con su marca de estado en una columna fija; si no cabe, sigue alineada con el texto."""
+def marca(tipo, texto, sangria=2, tal_cual=False):
+    """Una línea con su marca de estado en una columna fija; si no cabe, sigue alineada con el texto. Con tal_cual, sin
+    quitar el punto final (un nombre como «EMPRESA, S.L.»)."""
     simbolo, color = MARCAS[tipo]
     g = Table.grid(padding=(0, 1))
     g.add_column(width=1, style=color, no_wrap=True)
     g.add_column(ratio=1)
-    g.add_row(simbolo, _m(_sin_punto(texto)))
+    g.add_row(simbolo, _m(texto if tal_cual else _sin_punto(texto)))
     consola.print(Padding(g, (0, 0, 0, sangria)))
 
 

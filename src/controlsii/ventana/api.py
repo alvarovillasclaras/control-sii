@@ -566,6 +566,18 @@ class Api:
             return True
         return bool(d and os.path.isdir(d))
 
+    def abrir_registro(self):
+        """El registro de la última descarga (logs\\sii_….log), con el programa que Windows tenga para los .log. Solo un
+        sii_*.log de la carpeta de registros de este ordenador (descarga.registro_ultimo), nunca otra ruta."""
+        from controlsii import descarga as D
+        cfg = C.cargar()
+        ruta = D.registro_ultimo(cfg) if cfg else None
+        if not ruta:
+            return {'ok': False, 'mensaje': 'No encuentro el registro de la última descarga.'}
+        if not os.environ.get('CONTROLSII_SIN_VENTANAS'):
+            os.startfile(ruta)
+        return {'ok': True, 'ruta': ruta}
+
     # ---- descarga
     def descargar(self, nifs=None):
         """Descarga lo pendiente de todas las sociedades o, con nifs, solo de esas (como «descargar --nif»)."""
