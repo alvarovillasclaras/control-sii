@@ -147,3 +147,30 @@ def test_libro_grande_sin_recorrer_la_hoja_en_cada_fila(monkeypatch, tmp_path):
         veces.append(cuenta['n'])
         wb.save(tmp_path / ('libro_%d.xlsx' % nr))  # un libro en flujo hay que guardarlo (o cerrarlo) siempre
     assert veces[0] == veces[1] and veces[1] < 1000, veces
+
+
+def test_el_libro_se_puede_sustituir_justo_despues_de_leer_sus_conclusiones(tmp_path):
+    """La descarga lee la hoja Conclusiones del libro que ya hay y, después, publicar() lo sustituye por el nuevo. En
+    modo read_only, openpyxl deja el fichero abierto hasta wb.close(), y Windows no deja sustituir un fichero abierto:
+    el 21/12/2026 varias sociedades se quedaron sin su libro nuevo («Acceso denegado»), según si Python había
+    soltado ya el suyo o no. Con el recolector parado no hay casualidad: lo tiene que soltar leer_conclusiones."""
+    import gc
+    import shutil
+    import sii_actualizar as SA
+    con, sin = tmp_path / 'con_conclusiones.xlsx', tmp_path / 'sin_conclusiones.xlsx'
+    wb, _, _ = _libro(30, 20)
+    wb.save(con)
+    otro = openpyxl.Workbook()
+    otro.active.title = 'Datos'
+    otro.save(sin)
+    for ruta, esperado in ((con, True), (sin, False)):
+        nuevo = tmp_path / ('~$%s.tmp' % ruta.name)
+        shutil.copyfile(ruta, nuevo)
+        gc.disable()
+        try:
+            leidas = SA.leer_conclusiones(str(ruta), None)
+            os.replace(nuevo, ruta)  # lo que hace publicar(): con el libro abierto, PermissionError en Windows
+        finally:
+            gc.enable()
+        assert bool(leidas and leidas[0]) is esperado, (ruta.name, leidas)
+        assert not nuevo.exists()

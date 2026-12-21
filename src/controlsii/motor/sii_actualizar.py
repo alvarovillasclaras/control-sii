@@ -171,9 +171,15 @@ def leer_conclusiones(path_xlsx, path_txt):
             return [l.rstrip('\n') for l in f]
     if path_xlsx and os.path.exists(path_xlsx):
         import openpyxl
+        # en modo read_only el fichero sigue abierto hasta wb.close(), y es el mismo libro que publicar() sustituye
+        # después: abierto, Windows no deja sustituirlo («Acceso denegado») hasta que Python lo suelte, si lo suelta
         wb = openpyxl.load_workbook(path_xlsx, read_only=True)
-        if 'Conclusiones' in wb.sheetnames:
-            return [(r[0] if r and r[0] is not None else '') for r in wb['Conclusiones'].iter_rows(values_only=True)]
+        try:
+            if 'Conclusiones' in wb.sheetnames:
+                filas = wb['Conclusiones'].iter_rows(values_only=True)
+                return [(r[0] if r and r[0] is not None else '') for r in filas]
+        finally:
+            wb.close()
     return None
 
 
