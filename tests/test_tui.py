@@ -29,6 +29,16 @@ def _texto(app, sel):
     return str(app.query_one(sel).render())
 
 
+async def _esperar(pilot, cond, pausa=0.1, veces=200):
+    """Espera «pausa» y, si hace falta, hasta que se cumpla: con el ordenador cargado, la pantalla tarda más en pintarse."""
+    await pilot.pause(pausa)
+    for _ in range(veces):
+        if cond():
+            return
+        await pilot.pause(0.05)
+    raise AssertionError('la pantalla no ha llegado al estado esperado')
+
+
 def test_inicio_y_ayuda(tmp_path, monkeypatch):
     _config(tmp_path)
     monkeypatch.setattr(P, 'estado', lambda: None)
@@ -36,12 +46,10 @@ def test_inicio_y_ayuda(tmp_path, monkeypatch):
     async def prueba():
         app = tui.ControlSII()
         async with app.run_test(size=(120, 36)) as pilot:
-            await pilot.pause(0.2)
-            assert 'Descarga automática' in _texto(app, '#inicio-txt')
+            await _esperar(pilot, lambda: 'Descarga automática' in _texto(app, '#inicio-txt'))
             app.action_ir('ayuda')
-            await pilot.pause(0.2)
+            await _esperar(pilot, lambda: 'Qué hace Control SII' in _texto(app, '#tema'))
             assert app.query_one('#paneles').current == 'ayuda'
-            assert 'Qué hace Control SII' in _texto(app, '#tema')
             assert 'Álvaro Villasclaras · licencia MIT' in _texto(app, '#tema')
             await pilot.press('escape', 'q')
     asyncio.run(prueba())
@@ -72,15 +80,11 @@ def test_descarga_en_su_sitio(tmp_path, monkeypatch):
     async def prueba():
         app = tui.ControlSII()
         async with app.run_test(size=(120, 36)) as pilot:
-            await pilot.pause(0.2)
+            await _esperar(pilot, lambda: app.focused is app.query_one('#opciones'))
             app.action_ir('descargar')
-            await pilot.pause(0.1)
+            await _esperar(pilot, lambda: type(app.focused).__name__ == 'Button')
             await pilot.click('#desc-ir')
-            for _ in range(40):
-                await pilot.pause(0.05)
-                if not app.descargando:
-                    break
-            assert not app.descargando
+            await _esperar(pilot, lambda: not app.descargando and '1 correcta' in _texto(app, '#desc-res'))
             lineas = _texto(app, '#desc-lineas')
             assert 'EMPRESA UNO, S.L.' in lineas and 'fuera del SII' in lineas
             resultado = _texto(app, '#desc-res')
@@ -108,18 +112,13 @@ def test_flechas_en_la_barra_de_abajo(tmp_path, monkeypatch):
     async def prueba():
         app = tui.ControlSII()
         async with app.run_test(size=(120, 36)) as pilot:
-            await pilot.pause(0.2)
-            assert app.focused is app.query_one('#opciones')
-            barra = _barra(app)
-            assert '↑ ↓ Moverse' in barra and 'Intro Abrir' in barra and 'q Salir' in barra
+            menu = app.query_one('#opciones')
+            await _esperar(pilot, lambda: app.focused is menu and '↑ ↓ Moverse' in _barra(app))
+            assert 'Intro Abrir' in _barra(app) and 'q Salir' in _barra(app)
             app.action_ir('descargar')  # el foco pasa al botón «Descargar ahora»
-            await pilot.pause(0.2)
-            assert type(app.focused).__name__ == 'Button'
-            assert '↑ ↓ Menú' in _barra(app)
+            await _esperar(pilot, lambda: type(app.focused).__name__ == 'Button' and '↑ ↓ Menú' in _barra(app))
             await pilot.press('down')  # las flechas vuelven al menú y se mueven en él
-            await pilot.pause(0.1)
-            assert app.focused is app.query_one('#opciones')
-            assert app.query_one('#opciones').highlighted_option.id == 'comparar'
+            await _esperar(pilot, lambda: app.focused is menu and menu.highlighted_option.id == 'comparar')
             await pilot.press('escape', 'q')
     asyncio.run(prueba())
 
@@ -134,24 +133,20 @@ def test_las_flechas_siguen_al_volver_a_la_ventana(tmp_path, monkeypatch):
     async def prueba():
         app = tui.ControlSII()
         async with app.run_test(size=(120, 36)) as pilot:
-            await pilot.pause(0.2)
             menu, temas = app.query_one('#opciones'), app.query_one('#temas')
+            await _esperar(pilot, lambda: app.focused is menu)
             for panel, lista, clic in [('inicio', menu, (80, 20)), ('ayuda', temas, (100, 20))]:
                 if panel == 'ayuda':
                     app.action_ir('ayuda')
-                    await pilot.pause(0.2)
-                assert app.focused is lista
+                await _esperar(pilot, lambda: app.focused is lista and lista.highlighted is not None)
                 antes = lista.highlighted
                 app.post_message(events.AppBlur())
-                await pilot.pause(0.1)
-                assert app.focused is None  # así lo deja Textual al salir de la ventana
+                await _esperar(pilot, lambda: app.focused is None)  # así lo deja Textual al salir de la ventana
                 app.post_message(events.AppFocus())  # vuelve a la ventana con un clic en el contenido
                 await pilot.click(offset=clic)  # (el pilot entrega el clic directo a la pantalla)
-                await pilot.pause(0.1)
-                assert app.focused is lista
+                await _esperar(pilot, lambda: app.focused is lista)
                 await pilot.press('down')
-                await pilot.pause(0.1)
-                assert lista.highlighted == antes + 1
+                await _esperar(pilot, lambda: lista.highlighted == antes + 1)
             assert menu.highlighted_option.id == 'ayuda'
             await pilot.press('escape', 'q')
     asyncio.run(prueba())
@@ -165,22 +160,15 @@ def test_un_clic_en_el_formulario_no_quita_el_foco_al_campo(tmp_path, monkeypatc
     async def prueba():
         app = tui.ControlSII()
         async with app.run_test(size=(120, 36)) as pilot:
-            await pilot.pause(0.2)
+            await _esperar(pilot, lambda: app.focused is app.query_one('#opciones'))
             app.action_ir('programar')
-            for _ in range(100):
-                await pilot.pause(0.02)
-                if type(app.focused).__name__ == 'Input':
-                    break
+            await _esperar(pilot, lambda: type(app.focused).__name__ == 'Input')
             campo = app.focused
-            assert type(campo).__name__ == 'Input'
             await pilot.click(offset=(80, 2))  # en el texto del formulario
             await pilot.pause(0.1)
             assert app.focused is campo
             await pilot.press('escape')
-            for _ in range(100):
-                await pilot.pause(0.02)
-                if app.formulario is None:
-                    break
+            await _esperar(pilot, lambda: app.formulario is None)
             await pilot.press('q')
     asyncio.run(prueba())
 
@@ -195,28 +183,18 @@ def test_cada_opcion_del_menu_tiene_su_ficha(tmp_path, monkeypatch):
     async def prueba():
         app = tui.ControlSII()
         async with app.run_test(size=(120, 36)) as pilot:
-            await pilot.pause(0.2)
             menu = app.query_one('#opciones')
-            vistas = []
-            for _ in range(len(textos)):
-                await pilot.pause(0.1)
-                clave = menu.highlighted_option.id
-                panel = app.query_one('#paneles').current
-                if clave in tui.PANELES:
-                    assert panel == clave
-                else:
-                    assert panel == 'accion'
-                    assert textos[clave] in _texto(app, '#accion-txt')
-                vistas.append(clave)
+            for clave in textos:  # en el orden del menú
+                panel = clave if clave in tui.PANELES else 'accion'
+                await _esperar(pilot, lambda: menu.highlighted_option is not None and menu.highlighted_option.id == clave
+                               and app.query_one('#paneles').current == panel
+                               and (panel == clave or textos[clave] in _texto(app, '#accion-txt')))
                 await pilot.press('down')
-            assert vistas == list(textos)
             menu.highlighted = menu.get_option_index('programar')
-            await pilot.pause(0.1)
-            assert 'solo cuando la lances tú' in _texto(app, '#accion-txt')
+            await _esperar(pilot, lambda: 'solo cuando la lances tú' in _texto(app, '#accion-txt'))
             menu.highlighted = menu.get_option_index('comparar')
-            await pilot.pause(0.1)
-            ficha = _texto(app, '#accion-txt')
-            assert '0 ficheros' in ficha and 'ninguno todavía' in ficha
+            await _esperar(pilot, lambda: '0 ficheros' in _texto(app, '#accion-txt'))
+            assert 'ninguno todavía' in _texto(app, '#accion-txt')
             await pilot.press('escape', 'q')
     asyncio.run(prueba())
 
