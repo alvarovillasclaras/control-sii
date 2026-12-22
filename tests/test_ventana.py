@@ -205,16 +205,31 @@ def test_la_ayuda_de_la_ventana():
     json.dumps(d)
     temas = [t for g in d['grupos'] for t in g['temas']]
     assert len(temas) >= 15 and len({t['clave'] for t in temas}) == len(temas) and temas[0]['titulo'] == 'Qué hace Control SII'
+    assert [g['parte'] for g in d['grupos']] == sorted((g['parte'] for g in d['grupos']))  # primero el programa, luego el SII
     js = open(os.path.join(WEB, 'app.js'), encoding='utf-8').read()
+
+    def bien(tipo, c):
+        assert tipo in {'p', 'h', 'nota', 'lista', 'pasos', 'tabla', 'preguntas', 'enlaces'}, tipo
+        if tipo == 'preguntas':
+            for q in c:
+                assert q['pregunta'] and q['citas']
+                for x in q['respuesta']:
+                    bien(*x)
+            return
+        textos = ([c] if isinstance(c, str) else [x for f in c['filas'] for x in f] if tipo == 'tabla' else
+                  [x for e in c for x in e[1:]] if tipo == 'enlaces' else c)
+        for s in textos:
+            assert s.count('**') % 2 == 0 and s.count('`') % 2 == 0 and s.count('[[') == s.count(']]'), s
+        if tipo == 'tabla':
+            assert {len(f) for f in c['filas']} == {len(c['columnas'])}, c['columnas']
     for t in temas:
         assert t['titulo'] and t['resumen'] and t['bloques'], t['clave']
         if t['ir']:
             assert t['ir'][0] == 'carpeta' or re.search(r'\n  %s: \[' % t['ir'][0], js), t['ir']  # está en TITULOS
         for tipo, c in t['bloques']:
-            assert tipo in {'p', 'h', 'nota', 'lista', 'pasos', 'tabla'}, tipo
-            textos = [c] if isinstance(c, str) else c if isinstance(c, list) else [x for f in c['filas'] for x in f]
-            for s in textos:
-                assert s.count('**') % 2 == 0 and s.count('`') % 2 == 0 and s.count('[[') == s.count(']]'), s
+            bien(tipo, c)
+    # los enlaces de otras pantallas a un tema del SII («Qué dice la AEAT de los plazos») llevan a uno que existe
+    assert set(re.findall(r"enlaceSii\('([^']+)'", js)) <= {t['clave'] for t in temas}
 
 
 def test_cancelar_un_flujo(monkeypatch):

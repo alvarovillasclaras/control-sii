@@ -67,6 +67,8 @@ const ICONOS = {
   configurar: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4',
   ayuda: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h.01',
   problema: 'M4 5h16v11H8l-4 4zM12 8v3M12 13.5h.01',
+  abrir: 'm6 9 6 6 6-6',
+  fuera: 'M8 6h10v10M18 6 6 18',
 };
 // [clave, texto, tipo]: vista (pantalla propia), flujo (preguntas), texto (solo lectura), accion
 const MENU = [
@@ -88,7 +90,7 @@ const TITULOS = {
   sociedades: ['Sociedades y certificados', 'Qué certificado usa cada sociedad, hasta cuándo vale y cómo fue su última descarga'],
   programar: ['Descarga automática', 'Que la descarga se haga sola, sin abrir el programa'],
   configurar: ['Volver a configurar', 'La carpeta, las sociedades y si este ordenador descarga o solo consulta'],
-  ayuda: ['Ayuda', 'Cómo funciona cada pantalla, con las carpetas de este ordenador'],
+  ayuda: ['Ayuda', 'Cómo funciona el programa y qué dice la AEAT del SII'],
   problema: ['Enviar un problema', 'Prepara un correo con un informe del fallo, para que lo envíes tú'],
   extraer: ['Excel por periodos', 'Las facturas del SII que te pidan'],
 };
@@ -122,7 +124,8 @@ const estado = {
   ultimo: null,
   socs: null,
   est: { f: null, r: null, cargando: false },  // estadísticas
-  ayuda: { g: null, tema: 'que-hace', busca: '' },  // grupos de temas (ayuda.guia), el tema abierto y lo buscado
+  // grupos de temas (ayuda.guia), la parte que se ve, el tema abierto en cada una, las preguntas desplegadas y lo buscado
+  ayuda: { g: null, parte: 'programa', tema: { programa: 'que-hace', sii: 'sii-quien' }, abiertas: new Set(), busca: '' },
   conf: null,  // asistente: {paso, datos, info, cand, nuevo, guardando, hecho}
   nueva: null, nuevaOculta: false,  // versión nueva en GitHub
 };
@@ -1057,7 +1060,7 @@ function tarjetaPlazos(r, todas) {
     el('div', { class: 'cab-tarjeta' }, el('strong', { text: titulo }), el('span', { class: 'm', text: pct(x.pct_en_plazo) + ' en plazo' })),
     segmentos(partes(x)), listaPartes(partes(x).filter(([n], i) => n || i < 2)),
     x.fuera ? el('div', { class: 'nota', text: 'Importe de las de fuera de plazo: ' + eur(x.importe_fuera) }) : null);
-  const bloques = [el('h2', { text: 'Plazos de envío' }),
+  const bloques = [el('div', { class: 'cab-tarjeta' }, el('h2', { text: 'Plazos de envío' }), enlaceSii('sii-plazos', 'Qué dice la AEAT de los plazos')),
     el('p', { class: 'nota', text: 'Emitidas: 4 días hábiles desde la expedición, u 8 si las expide un tercero o el destinatario. Recibidas: 4 desde el registro contable. Unas y otras, antes del día 16 del mes siguiente. Rectificativas: 4 días, las expida quien las expida. En 2017 eran 8 para todas.' }),
     el('div', { class: 'dos-col' }, libro('Emitidas', p.emitidas), libro('Recibidas', p.recibidas))];
   if (todas && p.sociedades.length > 1) {
@@ -1117,7 +1120,7 @@ function tarjetaEstado(r) {
   const bloque = (titulo, partes) => el('div', { class: 'pila-8' }, el('strong', { text: titulo }), segmentos(partes), listaPartes(partes));
   const estados = (xs) => xs.map((x) => [x.facturas, x.estado, CLASE_ESTADO[x.clave] || 'p-espera']);
   const cuadres = (xs) => xs.map((x) => [x.facturas, x.cuadre, CLASE_CUADRE[x.cuadre] || 'p-espera']);
-  return el('section', { class: 'tarjeta pila', 'aria-label': 'Estado en la AEAT y cuadre' }, el('h2', { text: 'Estado en la AEAT y cuadre' }),
+  return el('section', { class: 'tarjeta pila', 'aria-label': 'Estado en la AEAT y cuadre' }, el('div', { class: 'cab-tarjeta' }, el('h2', { text: 'Estado en la AEAT y cuadre' }), enlaceSii('sii-cuadre', 'Qué quiere decir cada cuadre')),
     el('p', { class: 'nota', text: 'El cuadre lo hace la AEAT: «contrastada» quiere decir que el cliente o el proveedor también la ha declarado igual en el SII.' }),
     el('div', { class: 'dos-col' }, bloque('Emitidas', estados(est.emitidas)), bloque('Recibidas', estados(est.recibidas))),
     el('div', { class: 'dos-col' }, bloque('Emitidas · cuadre con los clientes', cuadres(est.cuadre.emitidas)),
@@ -1735,10 +1738,21 @@ async function prepararAyuda() {
 }
 
 const sinTildes = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-function textoTema(t) {
-  const partes = [t.titulo, t.resumen];
-  for (const [, c] of t.bloques) partes.push(typeof c === 'string' ? c : Array.isArray(c) ? c.join(' ') : c.filas.flat().join(' '));
-  return sinTildes(partes.join(' ').replace(/\*\*|`|\[\[|\]\]/g, ''));
+// lo que se lee en unos bloques, para buscar en ello (sin las claves de las páginas de la AEAT)
+const textoBloques = (bloques) => bloques.map(([tipo, c]) => typeof c === 'string' ? c
+  : tipo === 'preguntas' ? c.map(textoPregunta).join(' ') : tipo === 'enlaces' ? c.map(([, ...textos]) => textos.join(' ')).join(' ')
+    : Array.isArray(c) ? c.join(' ') : c.filas.flat().join(' ')).join(' ');
+const textoPregunta = (q) => q.pregunta + ' ' + textoBloques(q.respuesta);
+
+// un tema con lo que se busca, o null si no lo tiene: todas las palabras, en cualquier orden. De los que son preguntas
+// quedan solo las que lo dicen (el título del tema también cuenta: «plazos importación»)
+function hallarEnTema(t, palabras) {
+  const dice = (texto) => { const s = sinTildes(texto.replace(/\*\*|`|\[\[|\]\]/g, '')); return palabras.every((p) => s.includes(p)); };
+  const preguntas = t.bloques.find(([tipo]) => tipo === 'preguntas');
+  if (!preguntas) return dice([t.titulo, t.resumen, textoBloques(t.bloques)].join(' ')) ? t : null;
+  const halladas = preguntas[1].filter((q) => dice(t.titulo + ' ' + textoPregunta(q)))
+    .map((q) => ({ ...q, hallada: dice(textoPregunta(q)) || !dice(t.titulo) }));  // si basta con el título, plegada
+  return halladas.length ? { ...t, de: preguntas[1].length, bloques: t.bloques.map((b) => (b === preguntas ? ['preguntas', halladas] : b)) } : null;
 }
 
 function marcas(texto) {
@@ -1748,20 +1762,47 @@ function marcas(texto) {
         : p.startsWith('[[') && p.endsWith(']]') ? el('kbd', { text: p.slice(2, -2) }) : document.createTextNode(p));
 }
 
-function articuloAyuda(t) {
-  if (!t) return [el('h2', { text: 'Nada con esas palabras' }), el('p', { class: 'ayuda-resumen', text: 'Prueba con otras, o borra la búsqueda para ver todos los temas.' })];
-  const partes = [el('h2', { class: 'ayuda-titulo', text: t.titulo }), el('p', { class: 'ayuda-resumen', text: t.resumen })];
-  for (const [tipo, c] of t.bloques) {
-    if (tipo === 'h') partes.push(el('h3', {}, ...marcas(c)));
-    else if (tipo === 'p') partes.push(el('p', {}, ...marcas(c)));
-    else if (tipo === 'nota') partes.push(el('div', { class: 'ayuda-nota' }, ...marcas(c)));
-    else if (tipo === 'lista') partes.push(el('ul', {}, ...c.map((x) => el('li', {}, ...marcas(x)))));
-    else if (tipo === 'pasos') partes.push(el('ol', {}, ...c.map((x) => el('li', {}, ...marcas(x)))));
-    else if (tipo === 'tabla') {
-      partes.push(el('table', { class: 'tabla ayuda-tabla' },
+// desde otra pantalla, la ayuda abierta por un tema del SII
+const enlaceSii = (tema, texto) => el('button', { class: 'enlace', onclick: () => {
+  Object.assign(estado.ayuda, { parte: 'sii', busca: '' }); estado.ayuda.tema.sii = tema; ir('ayuda', 'vista');
+} }, texto);
+
+// una página de la AEAT, en el navegador: se pide por su clave y la dirección la pone Python (faq_sii.url)
+const enlaceAeat = (clave, texto) => el('button', { class: 'enlace enlace-aeat', onclick: () => api().abrir_aeat(clave) }, texto, svg(ICONOS.fuera, 13));
+
+// una pregunta sobre el SII: se despliega con su respuesta y el enlace a la oficial. Las que se buscan, ya desplegadas
+function preguntaAyuda(t, q) {
+  const a = estado.ayuda, clave = t.clave + '|' + q.pregunta, buscando = !!t.de;
+  return el('details', { open: buscando ? q.hallada : a.abiertas.has(clave),
+    ontoggle: (ev) => { if (!buscando) a.abiertas[ev.target.open ? 'add' : 'delete'](clave); } },
+  el('summary', {}, el('span', { text: q.pregunta }), svg(ICONOS.abrir)),
+  el('div', { class: 'faq-respuesta' }, ...bloquesAyuda(t, q.respuesta), enlaceAeat(q.citas[0], 'Ver en la AEAT')));
+}
+
+function bloquesAyuda(t, bloques) {
+  return bloques.map(([tipo, c]) => {
+    if (tipo === 'h') return el('h3', {}, ...marcas(c));
+    if (tipo === 'nota') return el('div', { class: 'ayuda-nota' }, ...marcas(c));
+    if (tipo === 'lista') return el('ul', {}, ...c.map((x) => el('li', {}, ...marcas(x))));
+    if (tipo === 'pasos') return el('ol', {}, ...c.map((x) => el('li', {}, ...marcas(x))));
+    if (tipo === 'preguntas') return el('div', { class: 'faq' }, ...c.map((q) => preguntaAyuda(t, q)));
+    if (tipo === 'enlaces') return el('div', { class: 'ayuda-enlaces' }, ...c.map(([clave, titulo, nota]) => el('div', {}, enlaceAeat(clave, titulo), nota ? el('div', { class: 'nota', text: nota }) : null)));
+    if (tipo === 'tabla') {
+      return el('div', { class: 'desliza ayuda-tabla' }, el('table', { class: 'tabla' + (c.columnas.length > 2 ? ' ancha' : '') },
         el('thead', {}, el('tr', {}, ...c.columnas.map((h) => el('th', { text: h })))),
         el('tbody', {}, ...c.filas.map((f) => el('tr', {}, ...f.map((x, i) => el('td', { class: i === 0 ? 'ayuda-clave' : null }, ...marcas(x))))))));
     }
+    return el('p', {}, ...marcas(c));
+  });
+}
+
+function articuloAyuda(t) {
+  if (!t) return [el('h2', { text: 'Nada con esas palabras' }), el('p', { class: 'ayuda-resumen', text: 'Prueba con otras, o borra la búsqueda para ver todos los temas.' })];
+  const partes = [el('h2', { class: 'ayuda-titulo', text: t.titulo }), el('p', { class: 'ayuda-resumen', text: t.resumen }), ...bloquesAyuda(t, t.bloques)];
+  const halladas = t.de ? t.bloques.find(([tipo]) => tipo === 'preguntas')[1].length : 0;
+  if (halladas < t.de) {  // la búsqueda ha dejado fuera otras preguntas del tema
+    partes.splice(2, 0, el('div', { class: 'faq-halladas' }, halladas === 1 ? '1 de las ' + t.de + ' preguntas tiene' : halladas + ' de las ' + t.de + ' preguntas tienen', ' lo que buscas. ',
+      el('button', { class: 'enlace', onclick: () => { const a = estado.ayuda; a.busca = ''; a.parte = t.parte; a.tema[t.parte] = t.clave; pintar(); } }, 'Ver todas')));
   }
   if (t.ir) {
     const [clave, tipo] = t.ir;
@@ -1771,32 +1812,45 @@ function articuloAyuda(t) {
   return partes;
 }
 
-// la lista y el tema se rehacen en su sitio: al escribir en el buscador, el cuadro no pierde el foco
-function rellenarAyuda(lista = $('#ayuda-lista'), caja = $('#ayuda-tema')) {
+// las partes, la lista de temas y el tema se rehacen en su sitio: al escribir en el buscador, el cuadro no pierde el foco.
+// Se ve una parte, el programa o el SII; al buscar, los temas de las dos
+const PARTES_AYUDA = [['programa', 'El programa'], ['sii', 'El SII']];
+function rellenarAyuda(raiz = $('.ayuda')) {
   const a = estado.ayuda;
-  if (!a.g || !lista || !caja) return;
-  const q = sinTildes(a.busca.trim());
-  const grupos = a.g.map((g) => ({ grupo: g.grupo, temas: g.temas.filter((t) => !q || textoTema(t).includes(q)) })).filter((g) => g.temas.length);
+  if (!a.g || !raiz) return;
+  const [partes, lista, caja, web] = ['#ayuda-partes', '#ayuda-lista', '#ayuda-tema', '.ayuda-web'].map((s) => raiz.querySelector(s));
+  const palabras = sinTildes(a.busca).split(/\s+/).filter(Boolean), buscando = palabras.length > 0;
+  const grupos = a.g.filter((g) => buscando || g.parte === a.parte).map((g) => ({ grupo: g.grupo,
+    temas: g.temas.map((t) => (buscando ? hallarEnTema(t, palabras) : t)).filter(Boolean).map((t) => ({ ...t, parte: g.parte })) })).filter((g) => g.temas.length);
   const visibles = grupos.flatMap((g) => g.temas);
-  const actual = visibles.find((t) => t.clave === a.tema) || visibles[0] || null;
+  const actual = visibles.find((t) => t.clave === a.tema[a.parte]) || visibles[0] || null;
+  const conFoco = [partes, lista].find((n) => n.contains(document.activeElement));  // con el teclado: el foco sigue en lo elegido
+  const elegir = (parte, tema) => { a.parte = parte; if (tema) a.tema[parte] = tema; rellenarAyuda(); $('#contenido').scrollTop = 0; };
+  partes.replaceChildren(buscando ? el('span', { class: 'nota', text: visibles.length === 1 ? '1 tema con esas palabras' : visibles.length ? visibles.length + ' temas con esas palabras' : 'Ningún tema con esas palabras' })
+    : el('div', { class: 'segmentado', role: 'group', 'aria-label': 'Sobre qué' }, ...PARTES_AYUDA.map(([p, texto]) =>
+      el('button', { class: 'seg', 'aria-pressed': String(p === a.parte), onclick: () => elegir(p) }, texto))));
   lista.replaceChildren(...grupos.flatMap((g) => [el('div', { class: 'ayuda-grupo', text: g.grupo }),
     ...g.temas.map((t) => el('button', { class: 'opcion', 'aria-current': actual && t.clave === actual.clave ? 'page' : 'false',
-      onclick: () => { a.tema = t.clave; rellenarAyuda(); $('#contenido').scrollTop = 0; } }, t.titulo))]));
+      onclick: () => elegir(t.parte, t.clave) }, t.titulo))]));
+  web.hidden = !buscando && a.parte !== 'programa';
   caja.replaceChildren(...articuloAyuda(actual));
+  const vuelve = conFoco && conFoco.querySelector('[aria-pressed="true"], [aria-current="page"]');
+  if (vuelve) vuelve.focus();
 }
 
 function vistaAyuda() {
   const a = estado.ayuda;
   if (!a.g) return cargando('Abriendo la ayuda…');
-  const busca = el('input', { class: 'campo', type: 'search', value: a.busca, placeholder: 'Buscar en la ayuda', 'aria-label': 'Buscar en la ayuda',
-    oninput: (ev) => { a.busca = ev.target.value; rellenarAyuda(); } });
-  const lista = el('nav', { class: 'ayuda-temas', id: 'ayuda-lista', 'aria-label': 'Temas de la ayuda' });
-  const caja = el('article', { class: 'tarjeta ayuda-tema', id: 'ayuda-tema' });
-  rellenarAyuda(lista, caja);
-  return el('div', { class: 'ayuda' },
-    el('div', { class: 'ayuda-lado' }, busca, lista,
+  const raiz = el('div', { class: 'ayuda' },
+    el('div', { class: 'ayuda-lado' },
+      el('input', { class: 'campo', type: 'search', value: a.busca, placeholder: 'Buscar en toda la ayuda', 'aria-label': 'Buscar en toda la ayuda',
+        oninput: (ev) => { a.busca = ev.target.value; rellenarAyuda(); } }),
+      el('div', { id: 'ayuda-partes', 'aria-live': 'polite' }),
+      el('nav', { class: 'ayuda-temas', id: 'ayuda-lista', 'aria-label': 'Temas de la ayuda' }),
       el('button', { class: 'enlace ayuda-web', onclick: () => api().abrir_guia() }, 'La guía completa, en internet')),
-    caja);
+    el('article', { class: 'tarjeta ayuda-tema', id: 'ayuda-tema' }));
+  rellenarAyuda(raiz);
+  return raiz;
 }
 
 // ------------------------------------------------------------------ teclado y arranque

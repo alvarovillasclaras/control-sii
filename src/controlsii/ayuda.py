@@ -1,8 +1,10 @@
 """Ayuda dentro del programa: temas cortos, en lenguaje llano, con las rutas reales de este ordenador.
 
 Un solo contenido (guia) para las dos pantallas: la ventana lo pinta con su propio estilo y la consola lo convierte en
-texto (temas). Cada tema son bloques: párrafos ('p'), subtítulos ('h'), listas ('lista'), pasos numerados ('pasos'),
-notas destacadas ('nota') y tablas pequeñas ('tabla'). Dentro del texto: **negrita**, `ruta o cifra` y [[tecla]].
+texto (temas). Tiene dos partes: cómo funciona el programa, aquí, y qué dice la AEAT del SII, en faq_sii. Cada tema son
+bloques: párrafos ('p'), subtítulos ('h'), listas ('lista'), pasos numerados ('pasos'), notas destacadas ('nota'), tablas
+pequeñas ('tabla'), preguntas con su respuesta ('preguntas') y páginas de la AEAT ('enlaces'). Dentro del texto:
+**negrita**, `ruta o cifra` y [[tecla]].
 """
 import os
 import re
@@ -14,7 +16,7 @@ from rich.text import Text
 
 from controlsii import __version__
 from controlsii import config as C
-from controlsii import ui
+from controlsii import faq_sii, ui
 
 GUIA = 'https://github.com/alvarovillasclaras/control-sii#readme'
 
@@ -42,9 +44,9 @@ def _tabla(columnas, *filas):
 
 
 def guia(cfg):
-    """La ayuda entera, por grupos y temas."""
+    """La ayuda entera, por grupos y temas; 'parte' dice si el grupo es del programa o del SII."""
     r = _rutas(cfg)
-    return [
+    programa = [
         {'grupo': 'Empezar', 'temas': [
             _tema('que-hace', 'Qué hace Control SII',
                   'Descarga de Hacienda lo que el SII tiene de tus sociedades y lo compara con tu contabilidad', [
@@ -349,6 +351,7 @@ def guia(cfg):
                 ('p', 'Irte a otra opción del menú con una pregunta sin contestar también la cancela.')]),
         ]},
     ]
+    return [dict(g, parte='programa') for g in programa] + faq_sii.grupos()
 
 
 # ------------------------------------------------------------------ la consola: el mismo contenido, en texto
@@ -367,9 +370,9 @@ def _rich(texto):
     return ''.join(out)
 
 
-def _texto(tema):
+def _lineas(bloques):
     lineas = []
-    for tipo, c in tema['bloques']:
+    for tipo, c in bloques:
         if tipo == 'h':
             lineas += ['', '[bold]%s[/]' % _rich(c)]
         elif tipo == 'p':
@@ -381,7 +384,24 @@ def _texto(tema):
         elif tipo == 'pasos':
             lineas += ['  %d. %s' % (i, _rich(x)) for i, x in enumerate(c, 1)]
         elif tipo == 'tabla':
-            lineas += ['  • [bold]%s[/]: %s' % (_rich(f[0]), ' · '.join(_rich(x) for x in f[1:])) for f in c['filas']]
+            # con más de dos columnas, el título de cada una: «Emitida: días, 4 desde…»
+            pon = ['%s: ' % t.lower() if len(c['columnas']) > 2 else '' for t in c['columnas'][1:]]
+            lineas += ['  • [bold]%s[/]: %s' % (_rich(f[0]), ' · '.join(t + _rich(x) for t, x in zip(pon, f[1:]) if x))
+                       for f in c['filas']]
+        elif tipo == 'preguntas':
+            for q in c:
+                lineas += ['', '[bold]%s[/]' % _rich(q['pregunta'])] + _lineas(q['respuesta'])
+        elif tipo == 'enlaces':
+            for clave, titulo, nota in c:
+                lineas += ['  • [bold]%s[/]%s' % (_rich(titulo), ': ' + _rich(nota) if nota else ''), '    ' + faq_sii.url(clave)]
+    return lineas
+
+
+def _texto(tema):
+    lineas = _lineas(tema['bloques'])
+    apartados = sorted({c.split(':')[0] for tipo, x in tema['bloques'] if tipo == 'preguntas' for q in x for c in q['citas']})
+    if apartados:
+        lineas += ['', 'Las respuestas completas, en la AEAT:'] + ['  ' + faq_sii.url(n) for n in apartados]
     return '\n'.join(lineas).strip('\n')
 
 
@@ -396,10 +416,13 @@ def mostrar(cfg=None):
     lista = temas(cfg)
     while True:
         ui.titulo('Ayuda', 'Elige un tema, o 0 para volver')
-        ui.texto()
-        for i, (t, _) in enumerate(lista, 1):
-            ui.texto(f'  [bold]{i}[/]  {t}')
-        ui.texto()
+        i = 0
+        for g in guia(cfg):
+            ui.texto(f'\n[grey62]{g["grupo"]}[/]')
+            for t in g['temas']:
+                i += 1
+                ui.texto(f'  [bold]{i:>2}[/]  {t["titulo"]}')
+        ui.texto(f'\n  [bold]{len(lista):>2}[/]  {lista[-1][0]}\n')
         r = ui.preguntar('Tema (0 para volver)', '0')
         if not r.isdigit() or not 0 <= int(r) <= len(lista):
             ui.error(f'Escribe un número del 0 al {len(lista)}.')
@@ -428,6 +451,8 @@ def _cuerpo(cuerpo):
             g.add_column(ratio=1)
             g.add_row(m.group(2), Text.from_markup(m.group(3)))
             ui.consola.print(Padding(g, (0, 2, 0, 2 + len(m.group(1)))))
+        elif linea.lstrip().startswith('https://'):  # sin partir: así se puede pulsar o copiar entera
+            ui.consola.print(Text(linea, style='link ' + linea.strip()), soft_wrap=True)
         else:
             sang = len(linea) - len(linea.lstrip(' '))
             ui.consola.print(Padding(Text.from_markup(linea.strip()), (0, 2, 0, 2 + sang)) if linea.strip() else '')

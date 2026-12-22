@@ -48,13 +48,16 @@ E.quien = lambda: {'pc': 'PC-FISCAL', 'usuario': 'Ana'}  # quien descarga, inven
 E.documentos = lambda: os.path.join(DEMO, 'luis', 'Documentos')
 CARPETA_LUIS = r'C:\Users\luis\Arbea\Fiscal - Documentos\Control SII'  # la que se ve en pantalla
 SALIDA = os.path.join(RAIZ, 'docs', 'capturas')
-PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'intragrupo', 'sociedades', 'equipo', 'unirse']
+PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'intragrupo', 'sociedades', 'ayuda-sii', 'equipo',
+             'unirse']
 # solo si se piden (para revisar avisos, no van al README): el de consulta mientras descarga el otro ordenador, el
 # que descargaba antes cuando otro ha tomado el relevo, qué sociedades descargar, la descarga esperando los
 # certificados, creando el Excel consolidado del final, terminada o vista desde el Inicio, el resto del Inicio, el
-# resultado de la última descarga, y la primera pregunta de «Enviar un problema»
+# resultado de la última descarga, la primera pregunta de «Enviar un problema», la ayuda del programa, una búsqueda en
+# toda la ayuda y las facturas ya revisadas
 EXTRAS = ['descargando', 'relevo', 'inicio-abajo', 'descarga-ultima', 'descarga-elegir', 'descarga-espera', 'descarga-excel',
-          'descarga-fin', 'descarga-resultado', 'descarga-inicio', 'problema', 'problema-salir', 'ayuda', 'ayuda-carpetas']
+          'descarga-fin', 'descarga-resultado', 'descarga-inicio', 'problema', 'problema-salir', 'ayuda', 'ayuda-carpetas',
+          'ayuda-buscar', 'comparar-revisadas']
 HOY = date.today()
 CERRADO = (HOY.replace(day=1) - timedelta(days=1 if HOY.day >= 16 else 32)).replace(day=1)  # último mes cerrado
 MESES = list(range(1, CERRADO.month + 1)) if CERRADO.year == HOY.year else list(range(1, 13))
@@ -520,7 +523,7 @@ window.pywebview = { api: {
   },
   sociedades: () => copia(PANTALLA === 'equipo' ? DEMO.sociedades_equipo : DEMO.sociedades),
   descargar: () => copia({ ok: true }), revisar_equipo: () => copia(DEMO.revisar),
-  ayuda: () => copia(DEMO.ayuda), abrir_guia: () => copia(true), cancelar: () => copia(true),
+  ayuda: () => copia(DEMO.ayuda), abrir_guia: () => copia(true), abrir_aeat: () => copia(true), cancelar: () => copia(true),
   config_actual: () => copia({ configurado: false, carpeta: DEMO.revisar.carpeta, modo: 'consulta', desde: '2017/07',
     programacion: { frecuencia: 'manual', dia: 0, hora: '09:00' }, aviso: 'siempre',
     dias: ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'] }),
@@ -555,10 +558,13 @@ setTimeout(async () => {
     if (PANTALLA === 'problema-salir') await ir('inicio', 'vista');  // irse sin contestar: se cancela solo
     return;
   }
-  if (PANTALLA === 'ayuda' || PANTALLA === 'ayuda-carpetas') {  // un tema con subtítulos, listas y una tabla; y las carpetas
+  if (PANTALLA.startsWith('ayuda')) {  // un tema con subtítulos, listas y una tabla; las carpetas; lo del SII; y una búsqueda
     await ir('ayuda', 'vista');
     await prepararAyuda();
-    estado.ayuda.tema = PANTALLA === 'ayuda' ? 'descargar' : 'carpetas';
+    const a = estado.ayuda;
+    if (PANTALLA === 'ayuda-sii') { a.parte = 'sii'; a.tema.sii = 'sii-plazos'; a.abiertas.add('sii-plazos|¿Cuántos días hay?'); }
+    else if (PANTALLA === 'ayuda-buscar') a.busca = 'plazo importación';
+    else a.tema.programa = PANTALLA === 'ayuda' ? 'descargar' : 'carpetas';
     pintar();
     return;
   }

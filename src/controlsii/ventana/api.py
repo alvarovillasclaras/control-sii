@@ -650,6 +650,16 @@ class Api:
             webbrowser.open(ayuda.GUIA)
         return True
 
+    def abrir_aeat(self, clave):
+        """Una página de la AEAT en el navegador. La ventana dice cuál con su clave («calculadora», o una pregunta como
+        «2:f28c6c3d02bc9510»), nunca con una dirección."""
+        from controlsii import faq_sii
+        direccion = faq_sii.url(clave)
+        if direccion and not os.environ.get('CONTROLSII_SIN_VENTANAS'):
+            import webbrowser
+            webbrowser.open(direccion)
+        return bool(direccion)
+
     def abrir_carpeta(self):
         cfg = C.cargar()
         d = (cfg or {}).get('carpeta_datos') or ''

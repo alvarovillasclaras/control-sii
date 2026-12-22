@@ -956,11 +956,17 @@ class ControlSII(App):
     # ------------------------------------------------------------------ ayuda
     def _pintar_temas(self):
         from controlsii import ayuda
-        self._temas = ayuda.temas(C.cargar())
+        cfg = C.cargar()
+        self._temas = ayuda.temas(cfg)
+        opciones, n = [], 0
+        for g in ayuda.guia(cfg):  # el nombre de cada grupo, que no se puede elegir, y sus temas
+            opciones.append(Option(Text(g['grupo'], style='#8a8a8a'), disabled=True))
+            opciones += [Option(t['titulo'], id=str(n + i)) for i, t in enumerate(g['temas'])]
+            n += len(g['temas'])
         temas = self.query_one('#temas', OptionList)
         temas.clear_options()
-        temas.add_options([Option(t, id=str(i)) for i, (t, _) in enumerate(self._temas)])
-        temas.highlighted = 0
+        temas.add_options(opciones + [None, Option(self._temas[n][0], id=str(n))])
+        temas.highlighted = 1
         self._pintar_tema(0)
 
     def _pintar_tema(self, i):
@@ -996,7 +1002,8 @@ class ControlSII(App):
         elif actual == 'accion':
             self._mostrar(self._accion)
         elif actual == 'ayuda' and hasattr(self, '_temas'):
-            self._pintar_tema(self.query_one('#temas', OptionList).highlighted or 0)
+            tema = self.query_one('#temas', OptionList).highlighted_option
+            self._pintar_tema(int(tema.id) if tema and tema.id else 0)
 
 
 def ejecutar():

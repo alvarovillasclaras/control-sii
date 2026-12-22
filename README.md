@@ -34,7 +34,7 @@ Lo deja todo en Excel, por sociedad y consolidado, y lo actualiza solo, cada sem
 
 Y si le das **el libro de IVA de tu programa contable** (cualquiera: basta un Excel o CSV exportado), lo compara con el SII y te dice qué facturas **no se han enviado**, cuáles se enviaron **con otro importe** y qué facturas de proveedores **no tienes contabilizadas**.
 
-En la ventana tienes además **estadísticas según el SII**: el IVA de cada mes y sociedad para cuadrar el 303 o el 322, los plazos de envío con la posible sanción, tus principales clientes y proveedores, y qué parte de las facturas ha contrastado ya la otra parte.
+En la ventana tienes además **estadísticas según el SII**: el IVA de cada mes y sociedad para cuadrar el 303 o el 322, los plazos de envío con la posible sanción, tus principales clientes y proveedores, y qué parte de las facturas ha contrastado ya la otra parte. Y en la ayuda, **las dudas más habituales sobre el SII**, resumidas de las preguntas frecuentes de la AEAT.
 
 > Solo consulta: no presenta, no envía y no modifica nada en Hacienda.
 
@@ -102,8 +102,9 @@ Haz doble clic en **Control SII**, en el escritorio. Se abre una ventana normal 
 | **Datos descargados** | las facturas del SII con filtros y buscador, con su estado en la AEAT y su cuadre (si el cliente o el proveedor la ha declarado igual); «Exportar a Excel» saca lo filtrado con su hoja de procedencia (auditorías, inspecciones) |
 | **Sociedades y certificados** | el certificado de cada sociedad, cómo fue su última descarga y hasta qué mes está cerrada |
 | **Volver a configurar** | el asistente por pasos: carpeta, desde cuándo, sociedades, descarga automática; nada se guarda hasta el último paso. También sirve para unirse a la carpeta de tu equipo |
+| **Ayuda** | cómo funciona cada pantalla, con las carpetas de tu ordenador, y qué dice la AEAT del SII: plazos, correcciones, tipos de factura… Con buscador y el enlace a cada respuesta oficial |
 
-Las opciones que hacen preguntas (por ejemplo, qué columna del libro de IVA es cada dato) las hacen dentro de la ventana, con su respuesta propuesta ya puesta. Esc cancela. En **Ayuda** tienes explicado cada paso con las carpetas de tu ordenador.
+Las opciones que hacen preguntas (por ejemplo, qué columna del libro de IVA es cada dato) las hacen dentro de la ventana, con su respuesta propuesta ya puesta. Esc cancela.
 
 Al abrirse, mira si hay una versión nueva. Si la hay, la ofrece arriba y, al actualizar, una ventanita enseña el progreso y Control SII se vuelve a abrir solo con la versión nueva.
 
@@ -206,6 +207,14 @@ La posible sanción es orientativa: un 0,5 % del importe de cada factura llevada
 <p align="center"><img src="docs/capturas/sociedades.png" alt="Sociedades y certificados: el certificado de cada sociedad, uno que caduca en 24 días y otro que falta" width="100%"></p>
 
 Para cada sociedad, el certificado que usa y hasta cuándo vale (avisa cuando le quedan 30 días o menos), cómo fue su última descarga y hasta qué mes tiene cerradas las emitidas y las recibidas.
+
+### Dudas sobre el SII
+
+<p align="center"><img src="docs/capturas/ayuda-sii.png" alt="La ayuda sobre el SII: a la izquierda, los temas; en «Plazos de envío», la tabla con los días que hay para enviar cada factura y el enlace a la respuesta de la AEAT" width="100%"></p>
+
+En **Ayuda**, la parte «El SII» responde a más de cien preguntas, ordenadas por temas y con buscador: quién está en el SII, qué plazo tiene cada factura, cómo se corrige un envío o una factura, qué quiere decir el cuadre con clientes y proveedores, y cómo se registran los tickets, las rectificativas, las importaciones, los alquileres o las ventas en consigna.
+
+Son un resumen de las [preguntas frecuentes de la Agencia Tributaria](https://sede.agenciatributaria.gob.es/Sede/impuestos-tasas/iva/iva-libros-registro-iva-traves-aeat/preguntas-frecuentes.html), escrito para Control SII. Cada tema dice de qué apartados sale y cuándo los actualizó la AEAT, y cada respuesta enlaza con la oficial, que tiene todo el detalle y los ejemplos. No es un texto oficial: si algo no coincide, vale lo que dice la AEAT.
 
 ### Trabajar en equipo
 
@@ -421,7 +430,8 @@ En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-s
 ### Desarrollo
 
 - **Tests**: `uv run --group dev pytest` (con datos inventados; la CI los pasa en Windows con Python 3.10, 3.12 y 3.13). `tests/formatos_erp.py` reproduce el libro de IVA tal como lo exportan 14 programas y variantes, con la fuente de cada formato.
-- **Capturas de este README**: `uv run python herramientas/capturas.py` monta un grupo de sociedades inventado (con NIF de código de provincia 00, que Hacienda no asigna), pide los datos de cada pantalla a la API real de la ventana y la fotografía con Edge sin abrirla. La de «Comparar» sale de una comparación de verdad, con el libro de IVA de cada sociedad en el formato de un programa contable distinto, y la de «Descargar», de los mismos avisos que manda la descarga de verdad. `descarga-elegir`, `descarga-espera`, `descarga-excel`, `descarga-fin`, `descarga-resultado` (bajando hasta el resultado y sus botones) y `descarga-inicio` sacan, solo si se piden, el resto de momentos de una descarga para revisarlos; `inicio-abajo` y `descarga-ultima`, el resto del Inicio y el resultado de la última descarga; `problema`, `problema-salir`, `ayuda` y `ayuda-carpetas`, la primera pregunta de «Enviar un problema», qué pasa al salir de ella y la ayuda. El icono sale de `herramientas/hacer_icono.py`. Ninguna de las dos usa librerías externas.
+- **Capturas de este README**: `uv run python herramientas/capturas.py` monta un grupo de sociedades inventado (con NIF de código de provincia 00, que Hacienda no asigna), pide los datos de cada pantalla a la API real de la ventana y la fotografía con Edge sin abrirla. La de «Comparar» sale de una comparación de verdad, con el libro de IVA de cada sociedad en el formato de un programa contable distinto, y la de «Descargar», de los mismos avisos que manda la descarga de verdad. `descarga-elegir`, `descarga-espera`, `descarga-excel`, `descarga-fin`, `descarga-resultado` (bajando hasta el resultado y sus botones) y `descarga-inicio` sacan, solo si se piden, el resto de momentos de una descarga para revisarlos; `inicio-abajo` y `descarga-ultima`, el resto del Inicio y el resultado de la última descarga; `problema`, `problema-salir`, `ayuda` y `ayuda-carpetas`, la primera pregunta de «Enviar un problema», qué pasa al salir de ella y la ayuda del programa; `ayuda-buscar`, una búsqueda en la ayuda, y `comparar-revisadas`, las facturas ya revisadas. El icono sale de `herramientas/hacer_icono.py`. Ninguna de las dos usa librerías externas.
+- **Preguntas del SII**: `src/controlsii/faq_sii.py`, cada una con el identificador de las oficiales de las que sale. `uv run python herramientas/faq_aeat.py` baja las páginas de la AEAT y dice cuáles han cambiado, son nuevas o ya no están desde el último repaso, y qué respuestas nuestras salen de ellas; con `--guardar` queda como repasado. De la AEAT solo se guarda una huella de cada pregunta, no su texto.
 - **Comandos**: `control-sii [configurar | descargar [--nif ...] [--todo] | cruzar | intragrupo --desde ... | extraer --desde ... | problema | actualizar | certificados | programar | estado | abrir | desinstalar]`.
 
 ---

@@ -187,14 +187,20 @@ button.casilla:hover { outline: 2px solid var(--tinta); outline-offset: 1px; }
 .varios { max-height: 360px; overflow-y: auto; }
 .varios td:first-child { width: 40px; }
 
-/* ayuda: los temas a la izquierda (con su buscador) y el tema como un artículo, con la letra de la ventana */
+/* ayuda: los temas a la izquierda (con su buscador) y el tema como un artículo, con la letra de la ventana; las preguntas
+   sobre el SII se despliegan */
 .ayuda { display: grid; grid-template-columns: 264px minmax(0, 1fr); gap: 32px; align-items: start; }
 .ayuda-lado { position: sticky; top: 0; display: flex; flex-direction: column; gap: 12px; }
 .ayuda-lado .campo { width: 100%; }
+#ayuda-partes { display: flex; align-items: center; min-height: 36px; }
+#ayuda-partes .segmentado { flex: 1; }
+#ayuda-partes .seg { flex: 1; justify-content: center; }
+#ayuda-partes .nota { padding: 0 12px; }
 .ayuda-temas { display: flex; flex-direction: column; gap: 2px; }
 .ayuda-temas .opcion { height: auto; min-height: 36px; padding: 8px 12px; line-height: 20px; white-space: normal; }
 .ayuda-grupo { font-size: 12px; line-height: 16px; color: var(--texto-3); padding: 12px 12px 4px; }
 .ayuda-web { align-self: flex-start; margin: 4px 12px 0; }
+.ayuda-web[hidden] { display: none; }
 .ayuda-tema { max-width: 840px; padding: 28px 32px 32px; }
 .ayuda-tema h2 { font-size: 20px; line-height: 28px; }
 .ayuda-resumen { margin: 4px 0 20px; color: var(--texto-2); }
@@ -205,9 +211,30 @@ button.casilla:hover { outline: 2px solid var(--tinta); outline-offset: 1px; }
 .ayuda-tema strong { font-weight: 600; }
 .ayuda-nota { margin: 16px 0; padding: 12px 16px; border-radius: 8px; background: var(--realce); line-height: 22px; }
 .ayuda-tabla { margin: 4px 0 16px; }
+.ayuda-tabla code { overflow-wrap: anywhere; }
 .ayuda-tabla td { line-height: 20px; }
 .ayuda-clave { width: 1%; white-space: nowrap; font-weight: 500; }
 .ayuda-ir { margin-top: 24px; }
+@media (max-width: 1160px) {
+  .ayuda { grid-template-columns: 224px minmax(0, 1fr); gap: 24px; }
+  .ayuda-tema { padding: 24px 24px 28px; }
+  .ayuda-tema .faq-respuesta { padding-right: 0; }
+  .ayuda-tabla th, .ayuda-tabla td { padding-left: 12px; padding-right: 12px; }
+  .ayuda-tabla .ancha .ayuda-clave { white-space: normal; }
+}
+.faq { margin: 0 0 24px; border-top: 1px solid var(--linea); }
+.faq details { border-bottom: 1px solid var(--linea); }
+.faq summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; font-weight: 500;
+  line-height: 20px; cursor: pointer; list-style: none; }
+.faq summary:hover { color: var(--tinta-texto); }
+.faq summary:focus-visible { outline: 2px solid var(--tinta); outline-offset: 2px; border-radius: 4px; }
+.faq summary svg { flex: none; color: var(--texto-3); transition: transform 150ms var(--curva); }
+.faq details[open] > summary svg { transform: rotate(180deg); }
+.faq-respuesta { padding: 0 32px 16px 0; }
+.faq-halladas { margin: 0 0 16px; color: var(--texto-2); }
+.enlace-aeat { display: inline-flex; align-items: center; gap: 6px; }
+.ayuda-enlaces { display: flex; flex-direction: column; gap: 12px; margin: 0 0 16px; }
+.ayuda-enlaces .enlace { font-size: 14px; }
 .codigo { padding: 1px 6px; border-radius: 4px; background: var(--realce); font: 13px var(--mono); overflow-wrap: anywhere; }
 
 /* fase 2: filtros, barras apiladas y tablas largas */
