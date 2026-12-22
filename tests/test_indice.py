@@ -1,8 +1,10 @@
 """El índice local de las facturas (SQLite): da lo mismo que leer los CSV, se rehace solo cuando cambian y se arregla
 solo si se estropea. Datos inventados."""
 import os
+import random
 import sqlite3
-from datetime import date
+from collections import Counter
+from datetime import date, timedelta
 
 import pytest
 
@@ -120,6 +122,54 @@ def test_datos_descargados_desde_el_indice(tmp_path):
     assert len(I.facturas(d, ['emitidas', 'recibidas'], '', 'periodo', *todo, limite=2)['filas']) == 2
     assert I.facturas(d, ['emitidas'], '', 'periodo', date(2020, 1, 1), date(2020, 12, 31)) == {
         'total': 0, 'anuladas': 0, 'filas': [], 'suma': {'base': 0.0, 'cuota': 0.0, 'total': 0.0}}
+
+
+def test_las_enviadas_tarde_son_las_de_las_estadisticas(tmp_path):
+    """El filtro «Enviadas fuera de plazo», el recuento por mes y el Excel miden cada factura igual que las estadísticas."""
+    azar = random.Random(69)
+
+    def factura(k):
+        dia = date(2025, 11, 1) + timedelta(days=azar.randint(0, 120))
+        llega = dia + timedelta(days=azar.choice([0, 3, 4, 5, 6, 7, 10, 12, 14, 30]))
+        mes = dia - timedelta(days=azar.choice([0, 0, 0, 28]))  # alguna se declara en un periodo anterior al de su fecha
+        return (str(mes.year), '%02d' % mes.month), dict(
+            Fecha_Expedicion=dia.isoformat(), Fecha_Presentacion='' if k % 17 == 0 else '%s 10:00:00' % llega,
+            Estado='Anulada' if k % 11 == 0 else 'Correcta', Tipo_Factura=azar.choice(['F1', 'F1', 'R1']),
+            Total_Factura=str(k))
+    emi, rec = [], []
+    for k in range(300):
+        (ej, per), v = factura(k)
+        emi.append(_emi(azar.choice([A, B]), ej, per, 'E%d' % k, Emitida_Por_Tercero=azar.choice('SN'), **v))
+        (ej, per), v = factura(k)
+        rec.append(_rec(azar.choice([A, B]), ej, per, 'R%d' % k, Cuota_Deducible=azar.choice(['21.0', '0.0', '-21.0']),
+                        Fecha_Registro_Contable='' if k % 13 == 0 else v['Fecha_Expedicion'], **v))
+    emi.append(_emi(A, '2026', 'XX', 'sin periodo', Fecha_Expedicion='2026-01-08', Fecha_Presentacion='2026-01-30'))
+    d = str(tmp_path)
+    escribir_csv(os.path.join(d, 'SII_Emitidas_Facturas.csv'), CAB_EMI, emi)
+    escribir_csv(os.path.join(d, 'SII_Recibidas_Facturas.csv'), CAB_REC, rec)
+
+    desde, hasta, por_mes = date(2025, 1, 1), date(2026, 12, 31), Counter()
+    with I.filas_estadisticas(d, desde, hasta) as (e, r):
+        plazos = S.calcular_filas(e, r, desde, hasta, festivos=S.festivos_sii())['plazos']
+    for libro in ('emitidas', 'recibidas'):
+        ref = {f['num']: f for f in S.facturas(d, libro)
+               if not f['anulada'] and (S.retraso(libro, f, S.festivos_sii()) or [False])[0]}
+        res = I.facturas(d, [libro], '', 'periodo', desde, hasta, limite=5000, ver='tarde')
+        assert {f['num'] for f in res['filas']} == set(ref) and 20 < len(ref) < 250
+        assert res['total'] == len(ref) == plazos[libro]['fuera'] and res['anuladas'] == 0
+        assert res['suma']['total'] == plazos[libro]['importe_fuera']
+        cab, ix, filas = S.X._leer(os.path.join(d, S.X.FICHEROS[libro][0]))
+        frases = {f[ix['Num_Factura']]: t for f, t in ((f, S.tarde(d, libro, cab, ix)(f)) for f in filas) if t}
+        assert {f['num']: f['tarde'] for f in res['filas']} == {n: t for n, t in frases.items() if n != 'sin periodo'}
+        por_mes.update((f['presentacion'].strftime('%Y/%m'), libro) for f in ref.values())
+        # sin periodo solo cuentan los días: no sale por periodo, pero sí por cuándo llegó
+        una = I.facturas(d, [libro], A, 'presentacion', date(2026, 1, 30), date(2026, 1, 30), busca='sin periodo', ver='tarde')
+        assert una['total'] == (libro == 'emitidas') == ('sin periodo' in frases)
+    por_mes[('2026/01', 'emitidas')] += 1
+    assert {(m, lib): n for m, x in I.tarde_por_mes(d, desde, hasta).items() for lib, n in x.items()} == dict(por_mes)
+    assert set(I.tarde_por_mes(d, date(2026, 1, 1), date(2026, 1, 31))) == {'2026/01'}
+    todas = I.facturas(d, ['emitidas', 'recibidas'], '', 'periodo', desde, hasta, limite=5000)['filas']
+    assert {f['tarde'] for f in todas} == {''}  # solo se mide si se piden esas
 
 
 def test_entre_sociedades_del_grupo(tmp_path):

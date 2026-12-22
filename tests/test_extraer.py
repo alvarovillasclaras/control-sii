@@ -124,6 +124,23 @@ def test_filtros(tmp_path):
     assert res['emitidas']['n'] == 0 and res['recibidas']['n'] == 1
 
 
+def test_solo_las_enviadas_fuera_de_plazo(tmp_path):
+    """Las que llegaron tarde al SII, sean de cuando sean, y por qué se da por tarde cada una."""
+    cfg = _datos(tmp_path)
+    ruta, res, _ = X.extraer(cfg, _op(ver='tarde', por='presentacion', desglose=True))
+    assert (res['emitidas']['n'], res['emitidas']['total'], res['recibidas']['n']) == (1, 363.0, 1)
+    wb = load_workbook(ruta)
+    proc = [c.value for fila in wb['Procedencia'].iter_rows() for c in fila]
+    assert 'Solo' in proc and 'Enviadas fuera de plazo' in proc
+    for hoja, num, por_que in (('Emitidas', 'D-9', '19 días hábiles desde la expedición; tenía 4'),
+                               ('Recibidas', 'A/1', '5 días hábiles desde el registro contable (03/02/2026); tenía 4')):
+        cab, fila = [c.value for c in wb[hoja][6]], [c.value for c in wb[hoja][7]]
+        assert fila[cab.index('Nº factura')] == num and (cab[-1], fila[-1]) == ('Por qué llegó tarde', por_que)
+        assert wb[hoja].max_row == 8  # una factura y el total
+    todas = load_workbook(X.extraer(cfg, _op())[0])
+    assert 'Por qué llegó tarde' not in [c.value for c in todas['Emitidas'][6]]
+
+
 def test_desglose_solo_de_las_facturas_elegidas(tmp_path):
     cfg = _datos(tmp_path)
     ruta, _, _ = X.extraer(cfg, _op(libros='emitidas', desglose=True))

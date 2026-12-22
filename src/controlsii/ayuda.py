@@ -96,9 +96,11 @@ def guia(cfg):
                 ('h', 'Por revisar'),
                 ('p', 'Lo que pide atención, de lo más grave a lo menos: avisos de la última descarga, meses que faltan, '
                       'certificados que caducan, facturas sin enviar o que no cuadran con tu contabilidad, las que la AEAT '
-                      'ha aceptado con errores y las que la otra parte ha declarado con algún dato distinto. Si aún no has '
-                      'comparado el SII con tu contabilidad, también lo dice. Las facturas que marques como revisadas en la '
-                      'comparación dejan de contar. Pulsa una línea para ir a donde se ve.'),
+                      'ha aceptado con errores, las enviadas fuera de plazo y las que la otra parte ha declarado con algún '
+                      'dato distinto. Si aún no has comparado el SII con tu contabilidad, también lo dice. Las facturas que '
+                      'marques como revisadas en la comparación dejan de contar. Pulsa una línea para ir a donde se ve.'),
+                ('p', 'Las enviadas fuera de plazo salen en cuanto se descargan, sin esperar a que se cierre el mes. Cuentan '
+                      'por el día en que llegaron al SII, sean del mes que sean.'),
                 ('h', 'Las sociedades y sus doce meses'),
                 ('p', 'Cada fila es una sociedad y cada casilla, uno de los últimos doce meses:'),
                 _tabla(['Casilla', 'Qué quiere decir'],
@@ -203,8 +205,8 @@ def guia(cfg):
                                                 'inspección', [
                 ('lista', ['**Libro**: emitidas, recibidas o las dos.',
                            '**Sociedad**: una o todas.',
-                           '**Estado**: solo las aceptadas con errores, las anuladas o las que tienen un cuadre '
-                           '(por ejemplo, las no contrastadas).',
+                           '**Estado**: solo las aceptadas con errores, las anuladas, las enviadas fuera de plazo o las que '
+                           'tienen un cuadre (por ejemplo, las no contrastadas).',
                            '**Fechas**: por periodo de liquidación, por fecha de expedición o por registro en el SII. En '
                            '«Desde» y «Hasta» vale un mes (`2026/01`), un día (`15/01/2026`) o un año.',
                            '**Buscar**: por número de factura, NIF o nombre.']),
@@ -214,6 +216,8 @@ def guia(cfg):
                       '**Cuadre**, si el cliente o el proveedor la ha declarado igual: contrastada, parcial (con algún dato '
                       'distinto), no contrastada, no contrastable (la otra parte no lleva el SII) o en proceso. Al pasar '
                       'el ratón por el cuadre se ve qué quiere decir. El Excel lleva las dos columnas.'),
+                ('p', 'Si eliges las **enviadas fuera de plazo**, en su lugar se ve cuándo llegó cada una al SII y por qué fue '
+                      'tarde: los días hábiles que pasaron y los que tenía. En el Excel va en la última columna.'),
                 ('p', '**Exportar a Excel** saca todas las filtradas, si quieres con el desglose por tipo de IVA, y una hoja '
                       'de procedencia: qué se pidió, de qué descarga sale cada dato y qué puede faltar.')],
                 ir=['datos', 'vista']),

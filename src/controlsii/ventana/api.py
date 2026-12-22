@@ -317,7 +317,7 @@ def _filtro(filtro):
 
 
 def _ver(filtro):
-    """Lo que se pide ver por estado o por cuadre (una clave de extraer.VER), o ''. ValueError si no vale."""
+    """Lo que se pide ver por estado, por plazo o por cuadre (una clave de extraer.VER), o ''. ValueError si no vale."""
     from controlsii import extraer as X
     ver = (filtro or {}).get('ver') or ''
     if ver and ver not in X.VER:
@@ -589,8 +589,8 @@ class Api:
     def panel(self):
         """Las cifras del Inicio y lo que hay que revisar (panel.py). Va aparte de inicio(): si han cambiado los datos,
         antes hay que poner al día el índice, y mientras tanto ya se ven los meses descargados de cada sociedad."""
-        from controlsii import cruce
         from controlsii import equipo as E
+        from controlsii import estadisticas as S
         from controlsii import extraer as X
         from controlsii import indice
         from controlsii import panel as PA
@@ -603,7 +603,7 @@ class Api:
             cons = X.carpeta_consolidado(cfg)
             ctl = X.control(cons)
             datos = PA.cifras(cons, X._hasta_propuesto(cfg), hoy, {s['nif']: s['nombre'] for s in cfg['sociedades']},
-                              cruce.festivos_nacionales(range(hoy.year - 2, hoy.year + 2)))
+                              S.festivos_sii())
         except (X.SinDatos, OSError):  # sin nada descargado, o la carpeta del equipo no está
             pass
         except indice.SinIndice as e:
@@ -615,7 +615,7 @@ class Api:
         comp.pop('incidencias', None)  # la lista de facturas la pide su pantalla
         return dict(datos, ok=True, comparacion=comp, revisar=PA.revisar(
             res, tiras(cfg, ctl, res, hoy), comp, datos.get('con_errores', 0), dias, E.es_consulta(cfg),
-            datos.get('parciales')))
+            datos.get('parciales'), datos.get('tarde')))
 
     def ultimo_resultado(self):
         """El resultado de la última descarga de este ordenador, como se vio al terminar: para volver a leer sus avisos."""
@@ -779,12 +779,12 @@ class Api:
                           'fecha': _fecha_txt(r['expedicion']), 'periodo': r['periodo_txt'], 'num': r['num'],
                           'nombre': r['nombre'], 'nif': r['nif'], 'base': r['base'], 'cuota': r['cuota'],
                           'total': r['total'], 'estado': est, 'clase': clase, 'cuadre': cuadre,
-                          'clase_cuadre': clase_cuadre, 'titulo_cuadre': titulo_cuadre})
+                          'clase_cuadre': clase_cuadre, 'titulo_cuadre': titulo_cuadre,
+                          'llegada': _fecha_txt(r['presentacion']), 'tarde': r['tarde']})
         return {'ok': True, 'total': res['total'], 'filas': filas, 'anuladas': res['anuladas'], 'suma': res['suma']}
 
     def estadisticas(self, filtro):
         """Las estadísticas según el SII de las facturas cuyo periodo va de «desde» a «hasta» (de una sociedad o de todas)."""
-        from controlsii import cruce
         from controlsii import estadisticas as S
         from controlsii import extraer as X
         from controlsii import indice
@@ -799,7 +799,7 @@ class Api:
         with lectura as (emitidas, recibidas):  # se van leyendo del índice mientras se calcula
             res = S.calcular_filas(emitidas, recibidas, d, h, nif=nif or None,
                                    sociedades={s['nif']: s['nombre'] for s in cfg['sociedades']},
-                                   festivos=cruce.festivos_nacionales(range(d.year, h.year + 2)))
+                                   festivos=S.festivos_sii())
         return dict(res, ok=True, desde='%d/%02d' % (d.year, d.month), hasta='%d/%02d' % (h.year, h.month))
 
     def exportar(self, filtro, desglose=False):

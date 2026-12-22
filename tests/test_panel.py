@@ -2,7 +2,7 @@
 import json
 import os
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
 from openpyxl import load_workbook
@@ -14,7 +14,7 @@ from controlsii import panel as PA
 from controlsii import programar as P
 from controlsii.ventana import WEB
 from controlsii.ventana import api as A
-from sii_comun import escribir_csv
+from sii_comun import escribir_csv, leer_csv
 from sii_consolidado import CAB_EMI, CAB_REC
 
 UNO, DOS = 'B00000001', 'B00000002'
@@ -86,6 +86,23 @@ def test_las_parcialmente_contrastadas():
         '4 facturas parcialmente contrastadas',
         'La otra parte ha declarado algún dato distinto al tuyo: 1 emitida y 3 recibidas', 'ambos')
     assert PA.revisar(OK, [], None, parciales={'emitidas': 0, 'recibidas': 0}) == []
+
+
+def test_las_enviadas_tarde_en_los_meses_abiertos():
+    def linea(emitidas, recibidas, *meses):
+        (x,) = PA.revisar(OK, [], None, tarde={'emitidas': emitidas, 'recibidas': recibidas, 'meses': list(meses)})
+        assert (x['clase'], x['ir'], x['filtro']) == ('p-aviso', 'datos', 'tarde')
+        assert x['fechas'] == {'por': 'presentacion', 'desde': meses[0], 'hasta': meses[-1]}
+        return x['texto'], x['detalle'], x['libro']
+    assert linea(3, 14, '2026/12') == ('17 facturas enviadas fuera de plazo en diciembre',
+                                       'Ya están en el SII, pero llegaron tarde: 3 emitidas y 14 recibidas', 'ambos')
+    assert linea(0, 1, '2026/12') == ('1 factura enviada fuera de plazo en diciembre',
+                                      'Ya está en el SII, pero llegó tarde: 1 recibida', 'recibidas')
+    assert linea(2, 0, '2026/12', '2027/01')[0] == '2 facturas enviadas fuera de plazo en diciembre y enero'
+    assert linea(2, 0, '2026/09', '2026/11', '2026/12')[0] == '2 facturas enviadas fuera de plazo desde septiembre'
+    assert PA.revisar(OK, [], None, tarde={'emitidas': 0, 'recibidas': 0, 'meses': []}) == []
+    orden = PA.revisar(OK, [], None, con_errores=1, parciales={'emitidas': 1}, tarde={'emitidas': 1, 'meses': ['2026/12']})
+    assert [x['filtro'] for x in orden] == ['con_errores', 'tarde', 'parcial']  # antes, las que piden corregir algo
 
 
 def test_avisos_de_la_ultima_descarga():
@@ -210,6 +227,64 @@ def test_cada_cifra_lleva_a_sus_facturas(datos):
     assert a.exportar({'libro': 'emitidas', 'desde': '2026/11', 'hasta': '2026/11', 'ver': 'contrastada'})['ok'] is False
 
 
+def _anadir(cons, libro, *filas):
+    ruta = os.path.join(cons, X.FICHEROS[libro][0])
+    cab, ya = leer_csv(ruta)
+    escribir_csv(ruta, cab, ya + [_fila(cab, Sociedad='EMPRESA', NIF_Titular=UNO, Total_Factura='121', **f) for f in filas])
+
+
+def test_las_que_llegan_tarde_se_ven_en_cuanto_llegan(datos):
+    """Cuentan por el día en que llegaron al SII, sean del mes que sean, desde que acabó el último mes cerrado."""
+    _, cons = datos
+    hoy, sin_nada = date(2026, 12, 22), {'emitidas': 0, 'recibidas': 0, 'meses': []}
+    assert PA.enviadas_tarde(cons, '2026/11', hoy) == sin_nada  # las de noviembre ya están en las cifras de los doce meses
+    antes = _cifras(cons)['plazos']
+    _anadir(cons, 'emitidas',
+            dict(ID='E8', Num_Factura='F-8', Ejercicio='2026', Periodo='12', Fecha_Expedicion='2026-12-01',
+                 Fecha_Presentacion='2026-12-10 09:00:00', Estado='Correcta'),
+            dict(ID='E9', Num_Factura='F-9', Ejercicio='2026', Periodo='12', Fecha_Expedicion='2026-12-01',
+                 Fecha_Presentacion='2026-12-03', Estado='Correcta'),  # en plazo
+            dict(ID='E10', Num_Factura='F-10', Ejercicio='2026', Periodo='12', Fecha_Expedicion='2026-12-01',
+                 Fecha_Presentacion='2026-12-15', Estado='Anulada'))
+    _anadir(cons, 'recibidas',
+            dict(ID='R8', Num_Factura='P-8', Ejercicio='2026', Periodo='10', Fecha_Registro_Contable='2026-10-30',
+                 Fecha_Expedicion='2026-10-20', Fecha_Presentacion='2026-12-03', Estado='Correcta'))  # de un mes cerrado
+    x = PA.enviadas_tarde(cons, '2026/11', hoy)
+    assert x == {'emitidas': 1, 'recibidas': 1, 'meses': ['2026/12']} == _cifras(cons)['tarde']
+    assert PA.enviadas_tarde(cons, '2026/11', date(2027, 1, 5)) == x  # en enero, hasta que se cierre diciembre
+    assert PA.enviadas_tarde(cons, '2026/12', date(2027, 1, 20)) == sin_nada
+    assert PA.enviadas_tarde(cons, '2020/01', date(2027, 11, 30)) == x  # como mucho, los doce meses del Inicio
+    assert PA.enviadas_tarde(cons, '2020/01', date(2027, 12, 1)) == sin_nada
+    assert _cifras(cons)['plazos']['fuera'] == antes['fuera'] + 1  # en las cifras, la de octubre; la de diciembre, aún no
+
+    # la línea del Inicio lleva a esas mismas facturas, y su Excel también
+    (linea,) = PA.revisar(OK, [], None, tarde=x)
+    a, filtro = A.Api(), dict(linea['fechas'], libro=linea['libro'], ver=linea['filtro'])
+    r = a.facturas(filtro)
+    assert [(f['num'], f['llegada'], f['tarde']) for f in r['filas']] == [
+        ('P-8', '03/12/2026', '24 días hábiles desde el registro contable (30/10/2026); tenía 4'),
+        ('F-8', '10/12/2026', '6 días hábiles desde la expedición; tenía 4')]
+    ex = a.exportar(filtro)
+    assert ex['ok'] and ex['facturas'] == r['total'] == 2
+
+
+def test_el_inicio_avisa_de_las_que_llegan_tarde(datos):
+    _, cons = datos
+    hoy = date.today()
+    _anadir(cons, 'emitidas', dict(ID='E8', Num_Factura='F-8', Ejercicio=str(hoy.year), Periodo='%02d' % hoy.month,
+                                   Fecha_Expedicion=(hoy - timedelta(days=20)).isoformat(), Estado='Correcta',
+                                   Fecha_Presentacion=hoy.isoformat()))
+    a = A.Api()
+    p = a.panel()
+    json.dumps(p)
+    (x,) = [x for x in p['revisar'] if x.get('filtro') == 'tarde']
+    assert x['texto'] == '1 factura enviada fuera de plazo en ' + PA.MESES[hoy.month - 1] and x['libro'] == 'emitidas'
+    assert [f['num'] for f in a.facturas(dict(x['fechas'], libro=x['libro'], ver='tarde'))['filas']] == ['F-8']
+    # también antes de cerrar el primer mes: sin cifras de doce meses, pero con el aviso
+    c = PA.cifras(cons, '2025/01', hoy, {}, [])
+    assert c['vacio'] and c['tarde']['emitidas'] >= 1
+
+
 def test_el_panel_de_la_ventana(datos, tmp_path):
     cfg, _ = datos
     a = A.Api()
@@ -260,6 +335,7 @@ def test_la_ventana_pide_los_mismos_filtros_que_hay():
     """Las claves de los filtros de app.js son las de extraer.VER: una que sobre o falte daría un filtro que no existe."""
     with open(os.path.join(WEB, 'app.js'), encoding='utf-8') as f:
         js = f.read()
+    assert '...x.fechas' in re.search(r'function irARevisar\(x\) \{(.*?)\n\}', js, re.S).group(1)  # las que lleve el aviso
     opciones = re.search(r'const VER_DATOS = \[(.*?)\n\];', js, re.S).group(1)
     assert set(re.findall(r"\['(\w+)', '", opciones)) == set(X.VER)
     cuadres = re.search(r'const VER_CUADRE = \{(.*?)\};', js, re.S).group(1)

@@ -162,6 +162,21 @@ def test_en_fin_de_semana_tras_el_ultimo_dia_ya_es_tarde():
     assert emitida(7, expedicion=date(2026, 11, 3))[0] is False  # sábado, con el lunes por delante
 
 
+def test_por_que_llego_tarde():
+    """La frase que acompaña a cada enviada fuera de plazo en «Datos descargados» y en su Excel."""
+    def frase(libro, presentacion, **v):
+        r = {'periodo': date(2026, 11, 1), 'expedicion': date(2026, 11, 2), 'registro': date(2026, 11, 2), 'tipo': 'F1'}
+        return S._Plazos([]).por_que(*S._del_plazo(libro, dict(r, presentacion=presentacion, **v)))
+    dia, tope = date(2026, 11, 9), 'Después del día 15 del mes siguiente a su periodo (2026/11)'
+    assert frase('emitidas', dia) == '5 días hábiles desde la expedición; tenía 4'
+    assert frase('recibidas', dia) == '5 días hábiles desde el registro contable (02/11/2026); tenía 4'
+    assert frase('emitidas', date(2026, 11, 13), tercero=True) == '9 días hábiles desde la expedición; tenía 8'
+    assert frase('emitidas', date(2026, 11, 7)) == 'Pasados sus 4 días hábiles desde la expedición, en un día no hábil'
+    assert frase('recibidas', date(2026, 12, 16), registro=date(2026, 12, 14)) == tope
+    assert frase('recibidas', date(2026, 12, 16), registro=None) == tope
+    assert frase('emitidas', dia, tercero=True) == frase('emitidas', date(2026, 11, 6)) == frase('emitidas', None) == ''
+
+
 def test_un_festivo_en_domingo_no_cuenta_dos_veces():
     """El 1 de mayo de 2022 fue domingo: del jueves 28 de abril al jueves 5 de mayo hay cinco días hábiles, no cuatro."""
     r = {'periodo': date(2022, 4, 1), 'registro': date(2022, 4, 28), 'presentacion': date(2022, 5, 5)}

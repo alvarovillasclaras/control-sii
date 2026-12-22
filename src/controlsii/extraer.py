@@ -29,11 +29,12 @@ POR = OrderedDict([
 ])
 POR_CORTO = {'periodo': 'periodo', 'expedicion': 'fecha de expedición', 'presentacion': 'fecha de registro en el SII'}
 LIBROS = OrderedDict([('ambos', 'Emitidas y recibidas'), ('emitidas', 'Solo emitidas'), ('recibidas', 'Solo recibidas')])
-# lo que se puede pedir ver, por el estado en la AEAT o por el cuadre con la otra parte: (texto, columna, su valor en
-# minúsculas y sin espacios). Las del cuadre van sin las anuladas, como en las estadísticas
+# lo que se puede pedir ver, por el estado en la AEAT, el plazo de envío o el cuadre con la otra parte: (texto, columna,
+# su valor en minúsculas y sin espacios). Las del plazo y las del cuadre van sin las anuladas, como en las estadísticas
 VER = OrderedDict([
     ('con_errores', ('Aceptadas con errores', 'Estado', 'aceptadaconerrores')),
     ('anuladas', ('Anuladas', 'Estado', 'anulada')),
+    ('tarde', ('Enviadas fuera de plazo', None, None)),  # no está en ninguna columna: se mide (estadisticas.tarde)
     ('contrastada', ('Contrastadas', 'Estado_Cuadre', 'contrastada')),
     ('parcial', ('Parcialmente contrastadas', 'Estado_Cuadre', 'parcialmentecontrastada')),
     ('no_contrastada', ('No contrastadas', 'Estado_Cuadre', 'nocontrastada')),
@@ -200,8 +201,16 @@ def control(dir_cons):
     return {f[ix['NIF']]: {c: (f[i] if i < len(f) else '') for c, i in ix.items()} for f in filas if f}
 
 
-def criterio(cab, ix, op):
-    """Función que dice si una fila cumple los filtros de op (ver extraer)."""
+def _tarde(dir_cons, lib, cab, ix, op):
+    """Si solo se piden las que llegaron tarde al SII, la función que dice por qué llegó tarde una fila (o '')."""
+    if op.get('ver') != 'tarde':
+        return None
+    from controlsii import estadisticas as S  # aquí, porque estadisticas importa este módulo
+    return S.tarde(dir_cons, lib, cab, ix)
+
+
+def criterio(cab, ix, op, tarde=None):
+    """Función que dice si una fila cumple los filtros de op (ver extraer). tarde: la de _tarde, o None."""
     nifs = set(op['nifs']) if op.get('nifs') else None
     q = _plano(op.get('contraparte'))
     b = _plano(op.get('busca'))  # la búsqueda de la ventana: nº de factura, NIF o nombre
@@ -221,7 +230,9 @@ def criterio(cab, ix, op):
             return False
         if q and q not in _plano(f[ix['Contraparte_ID']]) and q not in _plano(f[ix['Contraparte_Nombre']]):
             return False
-        return not b or b in _plano(f[ix['Num_Factura']] + ' ' + f[ix['Contraparte_ID']] + ' ' + f[ix['Contraparte_Nombre']])
+        if b and b not in _plano(f[ix['Num_Factura']] + ' ' + f[ix['Contraparte_ID']] + ' ' + f[ix['Contraparte_Nombre']]):
+            return False
+        return tarde is None or bool(tarde(f))
     return cumple
 
 
@@ -364,7 +375,7 @@ def extraer(cfg, op, ruta=None, al_paso=None):
         por_soc[lib], con_datos[lib], ids[lib] = socs, nifs, elegidas
         if not cab:
             continue
-        cumple = criterio(cab, ix, op)
+        cumple = criterio(cab, ix, op, _tarde(dir_cons, lib, cab, ix, op))
         i_nif = ix.get('NIF_Titular', 0)
         bi, ti = ix.get('Base_Total'), ix.get('Total_Factura')
         ci = ix.get('Cuota_Repercutida' if lib == 'emitidas' else 'Cuota_Soportada')
@@ -418,9 +429,13 @@ def _escribir(wb, cfg, op, ruta, libros, resumen, avs, ctl, por_soc, ids, dir_co
         if not resumen[lib]['n']:
             continue
         cab, ix, filas = abrir_csv(os.path.join(dir_cons, FICHEROS[lib][0]))
-        cumple = criterio(cab, ix, op)
-        cols = [c for c in COLUMNAS[lib] if c[0] in ix]
-        INF._hoja(wb, lib.capitalize(), [c[1] for c in cols], _tabla(ix, (f for f in filas if cumple(f)), cols),
+        tarde = _tarde(dir_cons, lib, cab, ix, op)
+        cumple = criterio(cab, ix, op, tarde)
+        cols, salen = [c for c in COLUMNAS[lib] if c[0] in ix], (f for f in filas if cumple(f))
+        if tarde:  # y por qué se da por tarde cada una
+            cols.append(('Tarde', 'Por qué llegó tarde', 't', 52))
+            ix, salen = dict(ix, Tarde=len(cab)), (f[:len(cab)] + [tarde(f)] for f in salen)
+        INF._hoja(wb, lib.capitalize(), [c[1] for c in cols], _tabla(ix, salen, cols),
                   [c[3] for c in cols], _formatos(cols),
                   nota='Por %s, de %s a %s' % (POR_CORTO[op['por']], op['texto_desde'], op['texto_hasta']),
                   unidades='Importes en euros · una fila por factura', total=[j for j, c in enumerate(cols) if c[2] == 'e'],

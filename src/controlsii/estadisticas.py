@@ -20,6 +20,7 @@ from sii_consolidado import quien_expide
 SANCION_PCT, SANCION_MIN, SANCION_MAX = 0.005, 300.0, 6000.0
 MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
 ESTADOS = OrderedDict([('correcta', 'Correctas'), ('aceptadaconerrores', 'Aceptadas con errores'), ('anulada', 'Anuladas')])
+TRAS_EL_15 = 'después del día 15 del mes siguiente'  # aunque no hayan pasado los días hábiles, tampoco llega a tiempo
 CUADRES = ['Contrastada', 'Parcialmente contrastada', 'No contrastada', 'En proceso de contraste', 'No contrastable']
 
 def _num(v):
@@ -29,23 +30,19 @@ def _num(v):
         return 0.0
 
 
-def facturas(dir_cons, libro):
-    """Las facturas de un libro del consolidado con lo que necesitan las estadísticas, leídas del CSV entero. La
-    ventana las saca del índice local (indice.filas_estadisticas, con los mismos campos) solo del periodo que se pide;
-    esta lectura sirve de referencia en las pruebas. libro: 'emitidas' o 'recibidas'."""
-    ruta = os.path.join(dir_cons, X.FICHEROS[libro][0])
-    cab, ix, filas = X._leer(ruta)
+def _lector(dir_cons, libro, cab, ix):
+    """Función que lee una fila del CSV de un libro del consolidado con lo que necesitan las estadísticas, o None si está
+    a medias."""
     tercero = quien_expide(dir_cons)
-    out = []
-    for f in filas:
+
+    def leer(f):
         if len(f) < len(cab):
-            continue
+            return None
         g = lambda k: f[ix[k]].strip() if k in ix else ''  # noqa: E731
         mes, ej = X._mes(g('Periodo')), g('Ejercicio')
-        if not mes or not ej.isdigit():
-            continue
         estado = g('Estado').lower().replace(' ', '')
-        r = {'nif_soc': g('NIF_Titular'), 'sociedad': g('Sociedad'), 'periodo': date(int(ej), mes, 1),
+        r = {'nif_soc': g('NIF_Titular'), 'sociedad': g('Sociedad'),
+             'periodo': date(int(ej), mes, 1) if mes and ej.isdigit() else None,
              'expedicion': X._fecha_iso(g('Fecha_Expedicion')), 'presentacion': X._fecha_iso(g('Fecha_Presentacion')),
              'num': g('Num_Factura'), 'nif': nif_norm(g('Contraparte_ID')), 'nombre': g('Contraparte_Nombre'),
              'base': _num(g('Base_Total')), 'total': _num(g('Total_Factura')), 'recargo': _num(g('Cuota_Recargo')),
@@ -60,8 +57,16 @@ def facturas(dir_cons, libro):
             deducible = g('Cuota_Deducible')
             r['deducible'] = _num(deducible) if deducible != '' else r['cuota'] + r['isp']
             r['registro'] = X._fecha_iso(g('Fecha_Registro_Contable'))
-        out.append(r)
-    return out
+        return r
+    return leer
+
+
+def facturas(dir_cons, libro):
+    """Las facturas de un libro del consolidado con lo que necesitan las estadísticas, leídas del CSV entero. La
+    ventana las saca del índice local (indice.filas_estadisticas, con los mismos campos) solo del periodo que se pide;
+    esta lectura sirve de referencia en las pruebas. libro: 'emitidas' o 'recibidas'."""
+    cab, ix, filas = X._leer(os.path.join(dir_cons, X.FICHEROS[libro][0]))
+    return [r for r in map(_lector(dir_cons, libro, cab, ix), filas) if r and r['periodo']]
 
 
 def meses(desde, hasta):
@@ -140,16 +145,57 @@ class _Plazos:
         if n is not None and n >= plazo and plazo_vencido(n, plazo, date.fromisoformat(presentacion), self.festivos):
             return True, n, desde if n > plazo else desde + '; se envió después, en un día no hábil'
         if tope and not antes_del_16:
-            return True, n, 'después del día 15 del mes siguiente'
+            return True, n, TRAS_EL_15
         return False, n, desde
+
+    def por_que(self, libro, periodo, inicio, presentacion, tipo='', tercero=False, deducible=0.0):
+        """Por qué llegó tarde al SII, en una frase, o '' si llegó en plazo o no se sabe. Con lo mismo que retraso()."""
+        x = self.retraso(libro, periodo, inicio, presentacion, tipo, tercero, deducible)
+        if not x or not x[0]:
+            return ''
+        if x[2] == TRAS_EL_15:
+            return 'Después del día 15 del mes siguiente a su periodo (%s)' % periodo[:7].replace('-', '/')
+        emitida = libro == 'emitidas'
+        plazo = plazo_sii(emitida, int(inicio[:4]), tipo, tercero, deducible)[0]
+        desde = 'la expedición' if emitida else 'el registro contable (%s/%s/%s)' % (inicio[8:], inicio[5:7], inicio[:4])
+        if x[1] > plazo:
+            return '%d días hábiles desde %s; tenía %d' % (x[1], desde, plazo)
+        return 'Pasados sus %d días hábiles desde %s, en un día no hábil' % (plazo, desde)
+
+
+def _del_plazo(libro, r):
+    """Lo que hace falta para medir el plazo (los argumentos de _Plazos.retraso) de una factura como las de facturas()."""
+    inicio = r.get('expedicion' if libro == 'emitidas' else 'registro')
+    return (libro, _iso(r.get('periodo')), _iso(inicio), _iso(r['presentacion']), r.get('tipo', ''), r.get('tercero', False),
+            r.get('deducible', 0.0))
 
 
 def retraso(libro, r, festivos):
     """(fuera de plazo, días hábiles hasta su registro en el SII, motivo) o None si falta la fecha de presentación. El
     plazo es el de sii_comun.plazo_sii. r: una factura como las de facturas()."""
-    inicio = r.get('expedicion' if libro == 'emitidas' else 'registro')
-    return _Plazos(festivos).retraso(libro, _iso(r.get('periodo')), _iso(inicio), _iso(r['presentacion']),
-                                     r.get('tipo', ''), r.get('tercero', False), r.get('deducible', 0.0))
+    return _Plazos(festivos).retraso(*_del_plazo(libro, r))
+
+
+def festivos_sii():
+    """Las fiestas nacionales de todos los años del SII, que empezó en 2017, y las que haya añadido el usuario. Todas las
+    pantallas cuentan con las mismas: si no, una factura de un año enviada en otro podría ir tarde en una y en otra no."""
+    return cruce.festivos_nacionales(range(2017, date.today().year + 2))
+
+
+def por_que_tarde():
+    """El _Plazos.por_que de siempre, para quien no recorre las facturas con calcular_filas (el índice)."""
+    return _Plazos(festivos_sii()).por_que
+
+
+def tarde(dir_cons, libro, cab, ix):
+    """Función que dice por qué llegó tarde al SII la factura de una fila del CSV de ese libro, o '' si llegó en plazo o
+    está anulada. La usa el Excel de «Datos descargados»; la pantalla lo saca del índice, con la misma cuenta."""
+    leer, por_que = _lector(dir_cons, libro, cab, ix), por_que_tarde()
+
+    def de_la_fila(f):
+        r = leer(f)
+        return por_que(*_del_plazo(libro, r)) if r and not r['anulada'] else ''
+    return de_la_fila
 
 
 # Cada factura, para calcular_filas: una tupla con estos campos, en este orden, y las fechas en texto aaaa-mm-dd (o None)

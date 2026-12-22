@@ -263,9 +263,27 @@ def _tabla(db, where_rango, args, libros):
     return 'facturas NOT INDEXED' if en_rango > total * MUCHAS else 'facturas'
 
 
+# por qué llegó tarde al SII una factura, o '' si llegó en plazo. Se mide al consultar, con la regla de las estadísticas:
+# así, si cambia la regla o el usuario añade un festivo, no hay que rehacer el índice
+TARDE = 'por_que_tarde(libro, periodo, expedicion, registro, presentacion, tipo, tercero, deducible)'
+SOLO_TARDE = "anulada = 0 AND %s <> ''" % TARDE
+
+
+def _con_plazos(db):
+    """Da a la conexión la función de TARDE."""
+    from controlsii import estadisticas as S
+    por_que = S.por_que_tarde()
+
+    def tarde(libro, periodo, expedicion, registro, presentacion, tipo, tercero, deducible):
+        return por_que(libro, periodo, expedicion if libro == 'emitidas' else registro, presentacion, tipo or '',
+                       bool(tercero), deducible or 0.0)
+    db.create_function('por_que_tarde', 8, tarde, deterministic=True)
+
+
 def facturas(dir_cons, libros, nif, por, desde, hasta, busca='', limite=500, ver=''):
     """Lo que enseña «Datos descargados»: cuántas facturas cumplen el filtro, cuántas de ellas están anuladas, la suma
-    de las que no y las primeras «limite» (por fecha de expedición y nº). ver: una clave de extraer.VER, o ''."""
+    de las que no y las primeras «limite» (por fecha de expedición y nº). ver: una clave de extraer.VER, o ''; con
+    'tarde', cada una dice en su campo tarde por qué llegó tarde al SII."""
     where = ['libro IN (%s)' % ', '.join('?' * len(libros)), '%s BETWEEN ? AND ?' % FECHAS[por]]
     args = list(libros) + [desde.isoformat(), hasta.isoformat()]
     rango, args_rango = ' AND '.join(where), list(args)
@@ -276,7 +294,9 @@ def facturas(dir_cons, libros, nif, por, desde, hasta, busca='', limite=500, ver
     if q:
         where.append('clave LIKE ?')
         args.append('%' + q + '%')
-    if ver:
+    if ver == 'tarde':
+        where.append(SOLO_TARDE)
+    elif ver:
         _, columna, valor = X.VER[ver]
         where.append("LOWER(REPLACE(%s, ' ', '')) = ?%s" % (('estado', '') if columna == 'Estado'
                                                             else ('cuadre', ' AND anulada = 0')))
@@ -285,6 +305,8 @@ def facturas(dir_cons, libros, nif, por, desde, hasta, busca='', limite=500, ver
     orden = 'ORDER BY expedicion, num, libro, rowid'
     db = _consulta(dir_cons)
     try:
+        if ver == 'tarde':
+            _con_plazos(db)
         # por periodo y sin buscador ni estado, el índice f_periodo lo tiene todo; si no, puede convenir la tabla
         tabla = _tabla(db, rango, args_rango, libros) if q or ver or por != 'periodo' else 'facturas'
         n, anuladas, base, cuota, total = db.execute(
@@ -292,18 +314,36 @@ def facturas(dir_cons, libros, nif, por, desde, hasta, busca='', limite=500, ver
             'THEN cuota END), TOTAL(CASE WHEN anulada = 0 THEN total END) FROM %s WHERE %s' % (tabla, w), args).fetchone()
         # primero cuáles y después su detalle, solo de esas
         filas = db.execute(
-            'SELECT libro, sociedad, expedicion, periodo_txt, num, nombre, nif, base, cuota, total, estado, cuadre '
-            'FROM facturas WHERE rowid IN (SELECT rowid FROM %s WHERE %s %s LIMIT ?) %s' % (tabla, w, orden, orden),
-            args + [limite]).fetchall()
+            'SELECT libro, sociedad, expedicion, periodo_txt, num, nombre, nif, base, cuota, total, estado, cuadre, '
+            'presentacion, %s FROM facturas WHERE rowid IN (SELECT rowid FROM %s WHERE %s %s LIMIT ?) %s' % (
+                TARDE if ver == 'tarde' else "''", tabla, w, orden, orden), args + [limite]).fetchall()
     finally:
         db.close()
     claves = ('libro', 'sociedad', 'expedicion', 'periodo_txt', 'num', 'nombre', 'nif', 'base', 'cuota', 'total', 'estado',
-              'cuadre')
+              'cuadre', 'presentacion', 'tarde')
     filas = [dict(zip(claves, f)) for f in filas]
     for f in filas:
-        f['expedicion'] = _fecha(f['expedicion'])
+        f['expedicion'], f['presentacion'] = _fecha(f['expedicion']), _fecha(f['presentacion'])
     return {'total': n, 'anuladas': int(anuladas), 'filas': filas,
             'suma': {'base': round(base, 2), 'cuota': round(cuota, 2), 'total': round(total, 2)}}
+
+
+def tarde_por_mes(dir_cons, desde, hasta):
+    """Cuántas facturas llegaron al SII fuera de plazo de desde a hasta, por el mes en que llegaron, sea cual sea el suyo:
+    {'2026/12': {'emitidas': 3, 'recibidas': 14}}. Sin las anuladas; un mes sin ninguna no sale."""
+    db = _consulta(dir_cons)
+    try:
+        _con_plazos(db)
+        filas = db.execute(
+            "SELECT SUBSTR(presentacion, 1, 7), libro, COUNT(*) FROM facturas WHERE libro IN ('emitidas', 'recibidas') "
+            'AND presentacion BETWEEN ? AND ? AND %s GROUP BY 1, 2' % SOLO_TARDE,
+            [desde.isoformat(), hasta.isoformat()]).fetchall()
+    finally:
+        db.close()
+    out = {}
+    for mes, lib, n in filas:
+        out.setdefault(mes.replace('-', '/'), {})[lib] = n
+    return out
 
 
 def por_mes(dir_cons, desde, hasta):

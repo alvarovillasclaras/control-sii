@@ -141,6 +141,7 @@ button.casilla:hover { outline: 2px solid var(--tinta); outline-offset: 1px; }
 .tabla-datos td { padding: 12px 8px; }
 .tabla-datos th:first-child, .tabla-datos td:first-child { padding-left: 16px; }
 .tabla-datos th:last-child, .tabla-datos td:last-child { padding-right: 16px; }
+.col-tarde { min-width: 160px; }
 .barra-datos { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
 /* comparar: el detalle se queda con el sitio que sobre. Las ya revisadas, más apagadas, con su marca bajo el detalle */
 .tabla-comp th { white-space: nowrap; }

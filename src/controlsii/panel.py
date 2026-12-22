@@ -170,9 +170,26 @@ def _parciales(n):
     return [{'clase': 'p-aviso', 'texto': texto, 'detalle': detalle, 'ir': 'datos', 'filtro': 'parcial', 'libro': libro}]
 
 
-def revisar(res, tiras, comp, con_errores=0, dias=None, consulta=False, parciales=None):
+def _tarde(x):
+    """Las que han llegado tarde al SII en los meses aún abiertos. x: lo de enviadas_tarde."""
+    n = {lib: x[lib] for lib in ('emitidas', 'recibidas') if (x or {}).get(lib)}
+    if not n:
+        return []
+    total, meses = sum(n.values()), [MESES[int(m[5:]) - 1] for m in x['meses']]
+    return [{'clase': 'p-aviso', 'texto': '%s fuera de plazo %s' % (
+        _n(total, 'factura enviada', 'facturas enviadas'),
+        'desde ' + meses[0] if len(meses) > 2 else 'en ' + ' y '.join(meses)),
+             'detalle': '%s: %s' % ('Ya está en el SII, pero llegó tarde' if total == 1 else
+                                    'Ya están en el SII, pero llegaron tarde',
+                                    D._lista([_n(k, lib[:-1], lib) for lib, k in n.items()])),
+             'ir': 'datos', 'filtro': 'tarde', 'libro': 'ambos' if len(n) > 1 else next(iter(n)),
+             'fechas': {'por': 'presentacion', 'desde': x['meses'][0], 'hasta': x['meses'][-1]}}]
+
+
+def revisar(res, tiras, comp, con_errores=0, dias=None, consulta=False, parciales=None, tarde=None):
     """Lo que hay que revisar, de lo más grave a lo menos: [{clase (el color), texto, detalle, ir (la pantalla donde se
-    ve, o None) y, si hace falta, filtro y libro}]. Los certificados los añade la ventana: los lee Windows y tarda."""
+    ve, o None) y, si hace falta, filtro, libro y fechas (si no son las de los doce meses)}]. Los certificados los añade
+    la ventana: los lee Windows y tarda."""
     out = _de_la_descarga(res, dias, consulta)
     ya = {str(x.get('sociedad')) for frases, ss in D.agrupar((res or {}).get('sociedades') or []) for x in ss}
     out += _sin_meses(tiras, ya, consulta) if res else []
@@ -186,22 +203,36 @@ def revisar(res, tiras, comp, con_errores=0, dias=None, consulta=False, parciale
                                                     'facturas aceptadas con errores'),
                     'detalle': 'La AEAT las tiene, pero con algún dato que hay que corregir', 'ir': 'datos',
                     'filtro': 'con_errores'})
-    out += _parciales(parciales)
+    out += _tarde(tarde) + _parciales(parciales)
     return sorted(out, key=lambda x: GRAVEDAD.get(x['clase'], 9))
 
 
 # ------------------------------------------------------------------ cifras
+def enviadas_tarde(dir_cons, hasta, hoy):
+    """Las facturas que han llegado tarde al SII desde que acabó el último mes cerrado («hasta»), sean del mes que sean:
+    {'emitidas': n, 'recibidas': n, 'meses': ['2026/12']}, con los meses en los que llegó alguna. Las cifras de los doce
+    meses van por periodo y solo con los cerrados: sin esto, un retraso de este mes no se vería hasta el que viene."""
+    from controlsii import indice
+    meses = ventana(hoy)  # como mucho, los que se ven en el Inicio
+    d = max(primer_dia(hasta, 1), primer_dia(meses[0]))
+    por_mes = indice.tarde_por_mes(dir_cons, d, ultimo_dia(meses[-1]))
+    return dict({lib: sum(x.get(lib, 0) for x in por_mes.values()) for lib in ('emitidas', 'recibidas')},
+                meses=sorted(por_mes))
+
+
 def cifras(dir_cons, hasta, hoy, sociedades, festivos):
-    """Las de los doce meses que acaban en «hasta» (el último cerrado): IVA por mes, plazos y cuadre; y, de los doce que
-    enseña el Inicio, las facturas y el IVA de cada sociedad y mes. Si no hay facturas, {'vacio': True}."""
+    """Las de los doce meses que acaban en «hasta» (el último cerrado): IVA por mes, plazos y cuadre; las que han llegado
+    tarde después (enviadas_tarde); y, de los doce que enseña el Inicio, las facturas y el IVA de cada sociedad y mes. Si no
+    hay facturas de meses cerrados, {'vacio': True} y lo demás que haya."""
     from controlsii import estadisticas as S
     from controlsii import indice
     d, h = primer_dia(hasta, -11), ultimo_dia(hasta)
     meses = ventana(hoy)
     por_mes = indice.por_mes(dir_cons, min(d, primer_dia(meses[0])), max(h, ultimo_dia(meses[-1])))
+    tarde = enviadas_tarde(dir_cons, hasta, hoy)
     con_datos = sorted({m for x in por_mes.values() for m in x if m <= hasta})
     if not con_datos:
-        return {'vacio': True, 'por_mes': por_mes}
+        return {'vacio': True, 'por_mes': por_mes, 'tarde': tarde}
     d = max(d, primer_dia(con_datos[0]))  # sin meses vacíos delante, si se descarga desde hace menos de un año
     with indice.filas_estadisticas(dir_cons, d, h) as (emitidas, recibidas):
         r = S.calcular_filas(emitidas, recibidas, d, h, sociedades=sociedades, festivos=festivos)
@@ -215,7 +246,7 @@ def cifras(dir_cons, hasta, hoy, sociedades, festivos):
                                         'mes_anterior': MESES[primer_dia(hasta, -1).month - 1]},
             'plazos': {'pct': round(en_plazo * 100.0 / (en_plazo + fuera), 1) if en_plazo + fuera else None,
                        'fuera': fuera, 'total': en_plazo + fuera, 'sancion': pl['sancion']['total']},
-            'cuadre': r['estado']['cuadre'],
+            'tarde': tarde, 'cuadre': r['estado']['cuadre'],
             'parciales': {lib: sum(x['facturas'] for x in r['estado']['cuadre'][lib] if x['cuadre'] == S.CUADRES[1])
                           for lib in ('emitidas', 'recibidas')},
             'con_errores': sum(x['facturas'] for lib in ('emitidas', 'recibidas') for x in r['estado'][lib]
