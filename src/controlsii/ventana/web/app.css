@@ -42,6 +42,11 @@ html, body { margin: 0; height: 100%; background: var(--fondo); color: var(--tex
 .modo-equipo strong { font-weight: 600; color: var(--texto); }
 .pie-menu { margin-top: auto; padding: 24px 12px 0; font-size: 12px; line-height: 16px; color: var(--texto-3); }
 
+/* pantallas en desarrollo */
+.beta { display: inline-block; flex: none; padding: 0 6px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--linea-fuerte);
+  font-size: 11px; line-height: 16px; font-weight: 500; color: var(--texto-2); }
+h1 .beta { margin-left: 12px; padding: 0 8px; font-size: 12px; line-height: 20px; border-radius: 10px; vertical-align: middle; }
+
 /* contenido */
 main { flex: 1; min-width: 0; overflow-y: auto; padding: 32px 40px 48px; outline: none; }
 .cabecera { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
@@ -177,7 +182,40 @@ button.casilla:hover { outline: 2px solid var(--tinta); outline-offset: 1px; }
 @media (max-width: 1160px) { .dos-347 { grid-template-columns: minmax(0, 1fr); } }
 .cabecera-texto { flex: 1 1 420px; min-width: 0; }
 #r347-respuesta .campo-r { flex: none; }
-.volver { display: inline-flex; align-items: center; gap: 4px; margin: 0 0 8px -4px; }
+/* el IVA del mes */
+.elegir-mes { display: inline-flex; align-items: center; height: 36px; border-radius: 8px; background: var(--campo); box-shadow: inset 0 0 0 1px var(--linea-fuerte); font-weight: 500; white-space: nowrap; }
+.elegir-mes > span { min-width: 144px; text-align: center; }
+.mes-boton { all: unset; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 8px; color: var(--texto-2); cursor: pointer; }
+.mes-boton:hover { background: var(--realce); }
+.mes-boton[disabled] { color: var(--texto-3); opacity: .4; cursor: default; background: none; }
+.mes-boton:focus-visible { outline: 2px solid var(--tinta); outline-offset: -2px; }
+.dos-iva { grid-template-columns: minmax(0, 1fr) minmax(320px, 380px); }
+@media (max-width: 1160px) { .dos-iva { grid-template-columns: minmax(0, 1fr); } }
+.tabla-iva th:nth-child(5):not([style]), .tabla-iva td:nth-child(5):not(.num) { padding-left: 32px; }
+.tabla-mes { table-layout: fixed; min-width: 760px; }
+.tabla-mes th:nth-child(1) { width: 30%; }
+.tabla-casillas { table-layout: fixed; min-width: 560px; }
+.tabla-casillas > thead > tr > th:nth-child(1) { width: 38%; }
+.tabla-casillas > thead > tr > th:nth-child(2) { width: 17%; }
+.tabla-casillas > thead > tr > th:nth-child(3) { width: 11%; }
+.tabla-casillas.sin-casillas > thead > tr > th:nth-child(1) { width: 46%; }
+.tabla-casillas.sin-casillas > thead > tr > th:nth-child(2) { width: 14%; }
+.tabla-casillas.sin-casillas > thead > tr > th:nth-child(3) { width: auto; }
+.abierta > td { padding-top: 0; background: var(--realce); }
+.facturas-iva { max-height: 360px; overflow: auto; }
+.facturas-iva .tabla { min-width: 520px; }
+.linea-iva { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(112px, auto); gap: 12px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--linea-suave); }
+.linea-iva > :last-child { grid-column: 3; text-align: right; white-space: nowrap; }
+.linea-iva.final { font-weight: 600; border-top-color: var(--linea-fuerte); }
+.explica-texto { min-width: 0; }
+.difs-iva { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 4px; padding: 0; list-style: none; font-size: 13px; }
+.ajuste-iva { display: flex; flex-direction: column; gap: 2px; padding-top: 8px; border-top: 1px solid var(--linea-suave); }
+.ajuste-iva .cab-tarjeta { flex-wrap: nowrap; }
+.ajuste-iva .cab-tarjeta > :last-child { flex: none; }
+.lista-grupo { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px 24px; }
+.tabla-reparto td:nth-child(3) { width: 56%; }
+.volver { display: flex; align-items: center; gap: 8px; margin: 0 0 8px -4px; }
+.volver .enlace { display: inline-flex; align-items: center; gap: 4px; }
 .campos { display: flex; flex-wrap: wrap; gap: 16px; }
 .campo-r { display: flex; flex-direction: column; gap: 4px; flex: 1 1 200px; min-width: 0; }
 .campo-r .campo { width: 100%; min-width: 0; }

@@ -61,12 +61,16 @@ class _Celda(Cell):
         return '<Celda>'
 
 
+class Formula(str):
+    """Una fórmula escrita por el programa: la única que _celda deja como fórmula cuando lo demás son datos."""
+
+
 def _celda(ws, valor, estilo=None, texto=True):
     """Celda para ws.append, con un estilo de _estilo. Vale en un libro normal y en uno que se escribe en flujo
     (write_only). Con texto=True, lo que empieza por «=» se guarda como texto: un dato de la AEAT, de un proveedor o del
     libro contable nunca se convierte en fórmula. El estilo no se copia aquí: openpyxl ya hace su propia copia."""
     c = _Celda(ws, row=1, column=1, value=valor, style_array=estilo)
-    if texto and isinstance(valor, str) and valor.startswith('='):
+    if texto and isinstance(valor, str) and valor.startswith('=') and not isinstance(valor, Formula):
         c.data_type = 's'
     return c
 

@@ -14,6 +14,7 @@ import re
 import threading
 import time
 from datetime import date, datetime
+from decimal import Decimal
 
 from rich.console import Console
 from rich.terminal_theme import TerminalTheme
@@ -191,6 +192,17 @@ def _flujos():
     }
 
 
+def _sencillo(x):
+    """Lo que devuelve un módulo, listo para la ventana: importes como números, fechas como dd/mm/aaaa y conjuntos como listas."""
+    if isinstance(x, Decimal):
+        return float(x)
+    if isinstance(x, date):
+        return x.strftime('%d/%m/%Y')
+    if isinstance(x, dict):
+        return {k: _sencillo(v) for k, v in x.items()}
+    return [_sencillo(v) for v in x] if isinstance(x, (list, tuple, set)) else x
+
+
 def _no_puede(cfg, en_curso=True):
     """Modo equipo: el motivo si este ordenador no puede descargar, comparar o programar (solo lo hace el que
     figura como el que descarga, y no mientras descarga otro); '' si puede."""
@@ -341,6 +353,7 @@ def estado_cert(c):
             'hasta': c['hasta'].strftime('%d/%m/%Y')}
 
 
+MAX_IVA = 300   # facturas que se enseñan de una casilla: el Excel las lleva todas
 POR_TANDA = 10  # correos que se abren a la vez al contestar las del 347 que coinciden
 
 
@@ -947,10 +960,14 @@ class Api:
 
     # ---- respuestas del 347 (m347.py)
     def _347(self, hacer, escribe=False):
-        """Lo común de todas: la configuración, si este ordenador puede cambiar algo y los errores, con un mensaje para la
-        persona. hacer(m347, cfg, carpeta del consolidado) devuelve lo que se añade a {'ok': True}."""
+        from controlsii import m347
+        return self._impuestos(m347, hacer, escribe)
+
+    @staticmethod
+    def _impuestos(M, hacer, escribe=False):
+        """Lo común de las pantallas del 347 y del IVA: la configuración, si este ordenador puede cambiar algo y los errores, con
+        un mensaje para la persona. hacer(M, cfg, carpeta del consolidado) devuelve lo que se añade a {'ok': True}."""
         from controlsii import extraer as X
-        from controlsii import m347 as M
         cfg = C.cargar()
         if cfg is None:
             return {'ok': False, 'mensaje': 'Control SII aún no está configurado.'}
@@ -1080,6 +1097,57 @@ class Api:
                 os.startfile(carpeta)
             return {'claves': hechas, 'correos': correos, 'cartas': cartas, 'quedan': len(filas) - len(hechas)}
         return self._347(hacer)
+
+    # ---- el IVA del mes (iva.py)
+    def _iva(self, hacer, escribe=False):
+        """hacer(iva, cfg, carpeta del consolidado): lo que devuelve va con los importes como números y las fechas escritas."""
+        from controlsii import equipo as E
+        from controlsii import iva
+
+        def en_su_ordenador(V, cfg, cons):
+            if E.es_consulta(cfg):  # los formatos de los libros los conoce el ordenador que compara
+                raise ValueError('El IVA se calcula en el ordenador que descarga y compara. Este solo consulta.')
+            return _sencillo(hacer(V, cfg, cons))
+        return self._impuestos(iva, en_su_ordenador, escribe)
+
+    def iva_mes(self, mes=None):
+        """Cada sociedad con su devengado, su deducible y su resultado en un mes, si cuadra con el SII y lo que hay por revisar."""
+        return self._iva(lambda V, cfg, cons: dict(V.resumen(cfg, cons, mes), puede=not _no_puede(cfg, en_curso=False)))
+
+    def iva_sociedad(self, nif, mes):
+        return self._iva(lambda V, cfg, cons: dict(V.ficha(cfg, cons, nif, mes), puede=not _no_puede(cfg, en_curso=False)))
+
+    def iva_facturas(self, nif, mes, clave):
+        """Las facturas de una fila (las primeras MAX_IVA: el Excel las lleva todas)."""
+        def hacer(V, cfg, cons):
+            fs = V.facturas_de(cfg, cons, nif, mes, clave)
+            return {'n': len(fs), 'facturas': fs[:MAX_IVA]}
+        return self._iva(hacer)
+
+    def iva_reparto(self):
+        return self._iva(lambda V, cfg, cons: dict(V.lista_reparto(cfg, cons), puede=not _no_puede(cfg, en_curso=False)))
+
+    def iva_confirmar(self, decisiones):
+        """Guarda a qué casillas va cada código: [{'clave', 'codigo', 'concepto', 'tipo'}]."""
+        return self._iva(lambda V, cfg, cons: {'cambiados': V.confirmar(cfg, [x for x in decisiones or [] if isinstance(x, dict)])}, escribe=True)
+
+    def iva_grupo(self, nifs, dominante=''):
+        return self._iva(lambda V, cfg, cons: V.poner_grupo(cfg, nifs, dominante), escribe=True)
+
+    def iva_ajuste(self, nif, mes, casilla, importe, motivo):
+        return self._iva(lambda V, cfg, cons: V.ajustar(cfg, nif, mes, casilla, importe, motivo), escribe=True)
+
+    def iva_quitar_ajuste(self, nif, mes, i):
+        return self._iva(lambda V, cfg, cons: {'quitado': V.quitar_ajuste(cfg, nif, mes, int(i))}, escribe=True)
+
+    def iva_excel(self, nif, mes):
+        """Las casillas de una sociedad y las facturas de cada una, en «3. Informes», y lo abre."""
+        def hacer(V, cfg, cons):
+            from controlsii import extraer as X
+            ruta = V.escribir_excel(cfg, cons, nif, mes)
+            X.abrir(ruta)
+            return {'ruta': ruta}
+        return self._iva(hacer)
 
     # ---- sociedades y certificados
     def sociedades(self):

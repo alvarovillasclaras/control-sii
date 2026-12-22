@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import defaultdict
 from datetime import date, timedelta
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -49,16 +50,16 @@ E.quien = lambda: {'pc': 'PC-FISCAL', 'usuario': 'Ana'}  # quien descarga, inven
 E.documentos = lambda: os.path.join(DEMO, 'luis', 'Documentos')
 CARPETA_LUIS = r'C:\Users\luis\Arbea\Fiscal - Documentos\Control SII'  # la que se ve en pantalla
 SALIDA = os.path.join(RAIZ, 'docs', 'capturas')
-PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'intragrupo', 'cartas-ficha', 'sociedades', 'ayuda-sii',
+PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'intragrupo', 'iva', 'iva-casillas', 'cartas-ficha', 'sociedades', 'ayuda-sii',
              'equipo', 'unirse']
 # solo si se piden (para revisar avisos, no van al README): el de consulta mientras descarga el otro ordenador, el
 # que descargaba antes cuando otro ha tomado el relevo, qué sociedades descargar, la descarga esperando los
 # certificados, creando el Excel consolidado del final, terminada o vista desde el Inicio, el resto del Inicio, el
 # resultado de la última descarga, la primera pregunta de «Enviar un problema», la ayuda del programa, una búsqueda en
-# toda la ayuda, las facturas ya revisadas y la lista de quienes preguntan por el 347
+# toda la ayuda, las facturas ya revisadas, la lista de quienes preguntan por el 347 y el reparto del IVA por casillas
 EXTRAS = ['descargando', 'relevo', 'inicio-abajo', 'descarga-ultima', 'descarga-elegir', 'descarga-espera', 'descarga-excel',
           'descarga-fin', 'descarga-resultado', 'descarga-inicio', 'problema', 'problema-salir', 'ayuda', 'ayuda-carpetas',
-          'ayuda-buscar', 'comparar-revisadas', 'cartas']
+          'ayuda-buscar', 'comparar-revisadas', 'cartas', 'iva-reparto']
 HOY = date.today()
 CERRADO = (HOY.replace(day=1) - timedelta(days=1 if HOY.day >= 16 else 32)).replace(day=1)  # último mes cerrado
 MESES = list(range(1, CERRADO.month + 1)) if CERRADO.year == HOY.year else list(range(1, 13))
@@ -217,6 +218,12 @@ def datos():
         recibir(2, GRUPO[1][0], GRUPO[1][1], mes, '%02d/%04d' % (ANIO % 100, 900 + mes) if mes == 9 else num,
                 fexp, base, cuota, total, libro=False)  # septiembre, con otro número: «Número distinto»
     recibir(6, GRUPO[0][0], GRUPO[0][1], 9, 'C-%d-0999' % ANIO, dia(9, 29), 1250.0, 262.5, 1512.5)  # «Solo recibida»
+    especiales = otras_clases()
+    for i, fs in especiales.items():
+        for destino, filas, cab in zip((emi, rec), LE.filas_sii({'nif': GRUPO[i][1], 'nombre': GRUPO[i][0]}, fs), (CAB_EMI, CAB_REC)):
+            for f in filas:
+                f[cab.index('Estado_Cuadre')] = 'No contrastable'
+            destino += filas
     escribir_csv(os.path.join(cons, 'SII_Emitidas_Facturas.csv'), CAB_EMI, emi)
     escribir_csv(os.path.join(cons, 'SII_Recibidas_Facturas.csv'), CAB_REC, rec)
     hasta = '%d/%02d' % (ANIO, CERRADO.month)
@@ -251,6 +258,8 @@ def datos():
         json.dump(res, f, ensure_ascii=False, indent=2)
     hoy = HOY - timedelta(days=2)  # la última comparación, la de la descarga de hace dos días
     descuadrar(libros, hoy)
+    for i, fs in especiales.items():
+        libros[GRUPO[i][1]] += fs
     proveedores_que_no_tenemos(cons)
     for i, (nom, nif, fmt) in enumerate(GRUPO):
         if fmt is None:
@@ -263,6 +272,39 @@ def datos():
     cruce = comparar(cfg, hoy)
     E.publicar(cfg, resultado=res, cruce=cruce, certs=certificados())  # para el ordenador que consulta
     return cfg
+
+
+def otras_clases():
+    """Unas pocas facturas de cada mes que no son compras o ventas corrientes, para el IVA por casillas: de otros países de la UE,
+    con inversión del sujeto pasivo y abonos. {índice de la sociedad en GRUPO: facturas}. Están igual en el SII y en el libro."""
+    azar, out = random.Random(322), defaultdict(list)
+    obra = ('Construcciones Albarracín, S.A.', NIF_EXT['Construcciones Albarracín, S.A.'], 'ES')
+    ebro = ('Suministros Industriales Ebro, S.L.', NIF_EXT['Suministros Industriales Ebro, S.L.'], 'ES')
+    alfaro = ('Supermercados Alfaro, S.L.', NIF_EXT['Supermercados Alfaro, S.L.'], 'ES')
+    for mes in MESES:
+        for i, libro, contra, clase, num, base in [
+                (1, 'R', LE.KESSLER, 'intracomunitaria', '%d-IE-%04d' % (ANIO, 70 + mes), azar.uniform(1500, 6000)),
+                (1, 'E', LE.GIRONDE, 'exenta', 'L-%d-9%03d' % (ANIO, mes), azar.uniform(2000, 5000)),
+                (2, 'R', ebro, 'abono', 'SE-%dR' % (55000 + mes), -azar.uniform(150, 700)),
+                (2, 'E', alfaro, 'abono', 'DR%02d/%05d' % (ANIO % 100, mes), -azar.uniform(100, 500)),
+                (4, 'R', obra, 'isp', 'A-%02d/%d' % (ANIO % 100, 110 + mes), azar.uniform(3000, 9000)),
+                (6, 'R', LE.KESSLER, 'intracomunitaria', '%d-SD-%04d' % (ANIO, 20 + mes), azar.uniform(400, 1500))]:
+            base, d = round(base, 2), date(ANIO, mes, azar.randint(3, 26))
+            out[i].append(LE.factura('X%d-%d-%d' % (i, mes, len(out[i])), libro, '', num, d, contra, [(0 if clase == 'exenta' else 21, base,
+                                     0.0 if clase == 'exenta' else round(base * 0.21, 2))], fcont=d if libro == 'R' else None, clase=clase))
+    return out
+
+
+def iva_del_mes(cfg):
+    """El grupo de IVA y el reparto de los códigos, ya confirmado menos el de la inversión del sujeto pasivo, y un ajuste a mano en
+    Logística. Devuelve el mes de las capturas: el anterior al último cerrado, que tiene menos cosas por revisar."""
+    from controlsii import extraer as X
+    from controlsii import iva as V
+    cons, mes = X.carpeta_consolidado(cfg), '%d/%02d' % (ANIO, max(1, CERRADO.month - 1))
+    V.poner_grupo(cfg, [nif for _, nif, _ in GRUPO[:6]], GRUPO[0][1])
+    V.confirmar(cfg, [{k: x[k] for k in ('clave', 'codigo', 'concepto', 'tipo')} for x in V.lista_reparto(cfg, cons)['filas'] if x['concepto'] != 'isp'])
+    V.ajustar(cfg, GRUPO[1][1], mes, 66, '1.815,40', 'Saldo del 303 de antes de entrar en el grupo')
+    return mes
 
 
 def descuadrar(libros, hoy):
@@ -529,6 +571,8 @@ def grabar(cfg):
         os.environ['SII_CONFIG'] = propia
     clave = peticiones_347(cfg)
     lista = a.respuestas347(ANIO)
+    mes, logistica = iva_del_mes(cfg), GRUPO[1][1]
+    grabado['iva'] = {'mes': a.iva_mes(mes), 'nif': logistica, 'ficha': a.iva_sociedad(logistica, mes), 'reparto': a.iva_reparto()}
     grabado['r347'] = {'clave': clave, 'lista': lista, 'fichas': {f['clave']: a.ficha347(f['clave']) for f in lista['filas']}}
     return grabado
 
@@ -571,6 +615,7 @@ window.pywebview = { api: {
   opciones_datos: () => copia(DEMO.opciones), facturas: () => copia(DEMO.facturas),
   intragrupo: () => copia(DEMO.intragrupo), comparacion: () => copia(DEMO.comparacion),
   estadisticas: () => copia(DEMO.estadisticas),
+  iva_mes: () => copia(DEMO.iva.mes), iva_sociedad: () => copia(DEMO.iva.ficha), iva_reparto: () => copia(DEMO.iva.reparto),
   respuestas347: () => copia(DEMO.r347.lista), ficha347: (k) => copia(DEMO.r347.fichas[k]),
   marcar_revisadas: (claves, si, nota) => {  // como revisadas.py, sobre los datos de la captura
     const c = DEMO.comparacion;
@@ -659,6 +704,13 @@ setTimeout(async () => {
     }
     return;
   }
+  if (PANTALLA.startsWith('iva')) {  // el mes, las casillas de una sociedad o el reparto de los códigos
+    await ir('iva', 'vista');
+    await new Promise((r) => setTimeout(r, 50));
+    if (PANTALLA === 'iva-casillas') await sociedadIva(DEMO.iva.nif);
+    if (PANTALLA === 'iva-reparto') repartoIva();
+    return;
+  }
   if (PANTALLA === 'cartas-ficha') {  // un proveedor que pregunta: con una factura en otro trimestre y otra que falta
     await ir('cartas', 'vista');
     await ficha347(DEMO.r347.clave);
@@ -698,7 +750,7 @@ def edge():
     sys.exit('No encuentro Microsoft Edge')
 
 
-ALTO = {'inicio': 1200, 'cartas-ficha': 1290}  # más altas: que se vean también las sociedades, o la respuesta entera
+ALTO = {'inicio': 1200, 'iva': 1230, 'iva-casillas': 1130, 'cartas-ficha': 1290}  # más altas: que se vean también las sociedades, o la respuesta entera
 
 
 def _entera(png):

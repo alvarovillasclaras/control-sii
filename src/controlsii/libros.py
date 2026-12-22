@@ -86,6 +86,11 @@ CAMPOS = OrderedDict([
         'subsidiaria', 'sociedad', 'empresa', 'nif sociedad', 'nif empresa', 'nif titular', 'compania', 'titular',
         'nombre sociedad', 'nombre empresa', 'subsidiary', 'legal entity'])),
 ])
+# la columna con el código de impuesto del programa (NetSuite, SAP, Business Central, Odoo…), para repartir el IVA por casillas
+# (iva.py). No va en CAMPOS: la comparación no la necesita y no hay que preguntar por ella
+CODIGO_IVA = ['codigo iva', 'cod iva', 'codigo impuesto', 'cod impuesto', 'codigo impuestos', 'indicador iva', 'indicador impuestos',
+              'indicador impuesto', 'ind impuestos', 'ii', 'tax code', 'vat code', 'tax item', 'impuestos', 'taxes', 'clave iva',
+              'vat prod posting group', 'grupo registro iva prod', 'grupo contable iva prod', 'grupo iva producto', 'vat posting group']
 FECHAS = ('fecha', 'fecha_contable')  # basta con una de las dos
 SOLO_EXACTA = ('serie',)  # «No.Serie» de Business Central es un código de serie, no la serie de la factura
 IMPORTES = ('base', 'cuota', 'recargo', 'total')
@@ -975,13 +980,70 @@ def _separar_recargo(ls):
         if any(o is not l and abs(o['base'] - b) <= TOL and abs(o['cuota']) > TOL and abs(o['cuota'] / o['base'] - c / b) > 0.01
                for o in ls):
             l['recargo'] += c
+            l['base_recargo'] = b
             l['cuota'] = l['base'] = 0.0
 
 
-def extraer(fmt, libro, sociedad):
+def columna_codigo(fmt):
+    """La columna con el código de impuesto del programa, o None si el libro no lo trae."""
+    usadas = {i for k, v in fmt.columnas.items() if k != 'tipo' for i in (v if isinstance(v, list) else [v])}
+    cab = {i: norm_cab(c) for i, c in enumerate(fmt.cabecera) if c and i not in usadas}
+    for s in CODIGO_IVA:
+        for i, c in cab.items():
+            if c == s and any(re.search(r'[A-Za-z]', _texto(f[i])) for f in fmt.filas[:400] if i < len(f)):
+                return i
+    return None
+
+
+def mes_iva(l):
+    """'2026/11': el mes en el que cuenta una línea para el IVA. En las emitidas, el de la factura; en las recibidas, el de su registro."""
+    d = (l['fecha'] if l['libro'] == 'E' and l['fecha_real'] else l['f_contab']) or l['fecha']
+    return '%04d/%02d' % (d.year, d.month) if d else ''
+
+
+def _pares(f, col):
+    """[(base, cuota, recargo)] de una fila que lleva una columna de cada por tipo de IVA («Base 1», «Importe de IVA 1», «Base 2»…).
+    None si no las lleva o si no se corresponden (cada cuota tiene que ser un tipo legal de su base)."""
+    bases, cuotas, recargos = (col.get(k) for k in ('base', 'cuota', 'recargo'))
+    if not isinstance(bases, list) or not isinstance(cuotas, list) or len(bases) != len(cuotas) or len(bases) < 2:
+        return None
+    if not isinstance(recargos, list) or len(recargos) != len(bases):
+        recargos = [None] * len(bases)
+    dato = lambda i: (importe(f[i]) or 0.0) if i is not None and i < len(f) else 0.0  # noqa: E731
+    out = [(dato(b), dato(c), dato(r)) for b, c, r in zip(bases, cuotas, recargos)]
+    if any(abs(c) > 0.02 and min(abs(c - b * t / 100) for t in (2, 4, 5, 7.5, 10, 12, 21)) > 0.05 for b, c, _ in out):
+        return None
+    return [x for x in out if any(x)]
+
+
+def _partes(ls):
+    """Las líneas de una factura, para el IVA. El recargo de equivalencia que viene en su propia línea se une a la de su base."""
+    out = []
+    for l in ls:
+        for b, c, r in l.get('pares') or [(l['base'], l['cuota'], l['recargo'])]:
+            if b or c or r:
+                out.append({'codigo': l['codigo'], 'base': b, 'cuota': c, 'recargo': r, 'base_recargo': l.get('base_recargo', b) if r else 0.0})
+    for p in [p for p in out if p['recargo'] and not p['base'] and not p['cuota']]:
+        suya = next((q for q in out if q['base'] and q['base'] == p['base_recargo'] and not q['recargo']), None)
+        if suya:
+            suya.update(recargo=p['recargo'], base_recargo=p['base_recargo'])
+            out.remove(p)
+    return out
+
+
+def _filas_vacias(fmt):
+    """Qué filas del fichero no dicen nada o son un total. Se mira una vez: el libro de un grupo se lee una vez por sociedad."""
+    k = repr(sorted(fmt.columnas.items()))
+    if getattr(fmt, '_vacias', (None,))[0] != k:
+        fmt._vacias = k, [not any(v not in (None, '') for v in f) or es_fila_total(f, fmt.columnas) for f in fmt.filas]
+    return fmt._vacias[1]
+
+
+def extraer(fmt, libro, sociedad, con_partes=False):
     """Facturas del fichero, ya agrupadas (una por nº de factura y NIF). libro: 'E', 'R' o 'columna'.
     sociedad: {'nif', 'nombre'}; si el fichero trae una columna de sociedad, solo se leen sus filas.
-    Devuelve (facturas, avisos)."""
+    con_partes (para el IVA): cada factura lleva además sus líneas («partes»: código de impuesto, base, cuota y recargo), su mes
+    y lo que dice la columna de emitida o recibida («documento»: «Nota de crédito»…). Devuelve (facturas, avisos)."""
     col = fmt.columnas
     nif_titular = sociedad['nif']
 
@@ -1003,11 +1065,12 @@ def extraer(fmt, libro, sociedad):
     signo_cuota = {lb: fmt.signo_cuota(lb, libro) for lb in 'ER'}  # una vez: recorren el fichero entero
     signo_base = {lb: fmt.signo_base(lb, libro) for lb in 'ER'}
     lineas, avisos = [], []
+    i_codigo = columna_codigo(fmt) if con_partes else None
     sin_num = otras = ignoradas = autofacturas = 0
     desconocidos = defaultdict(int)
     anterior = None  # la última línea leída: las siguientes de la misma factura pueden dejar en blanco sus datos
-    for n, f in enumerate(fmt.filas, start=fmt.ifila + 2):
-        if not any(v not in (None, '') for v in f) or es_fila_total(f, col):
+    for (n, f), vacia in zip(enumerate(fmt.filas, start=fmt.ifila + 2), _filas_vacias(fmt)):
+        if vacia:
             anterior = None
             continue
         base, cuota, recargo = suma(f, 'base'), suma(f, 'cuota'), suma(f, 'recargo')
@@ -1064,15 +1127,20 @@ def extraer(fmt, libro, sociedad):
             num, alt = numero or num_prov, num_prov if numero else ''
             if datos['serie'] and numero and not numero.startswith(datos['serie']):
                 num = datos['serie'] + numero
+        pares = _pares(f, col) if con_partes else None
         if cuota is not None and signo_cuota[lb] < 0:
             cuota = -cuota
+            pares = pares and [(b, -c, r) for b, c, r in pares]
         if signo_base[lb] < 0:  # se dejan como el total, que es el que dice cómo viene la factura
             base, cuota, recargo = (None if x is None else -x for x in (base, cuota, recargo))
+            pares = pares and [(-b, -c, -r) for b, c, r in pares]
         fx, fc = fmt.fecha(datos['fx']), fmt.fecha(datos['fc'])
         linea = {'fila': n, 'libro': lb, 'numero': num, 'numero_alt': alt, 'fecha': fx or fc, 'f_contab': fc,
                  'fecha_real': fx is not None, 'nif': nif, 'nombre': datos['nombre'], 'base': base or 0.0,
                  'cuota': cuota or 0.0, 'recargo': recargo or 0.0, 'total': total,
                  '_numero': numero, '_num_prov': num_prov, '_datos': datos}
+        if con_partes:
+            linea['pares'], linea['codigo'] = pares, _texto(f[i_codigo]) if i_codigo is not None and i_codigo < len(f) else ''
         lineas.append(linea)
         anterior = linea
     if sin_num:
@@ -1092,9 +1160,11 @@ def extraer(fmt, libro, sociedad):
     grupos = OrderedDict()
     for l in lineas:
         k = (l['libro'], num_factura_norm(l['numero']), l['nif'])
+        if con_partes:  # el abono puede llevar el número de su factura: cada mes y cada documento, por su lado
+            k += (mes_iva(l), _texto(l['_datos']['libro']))
         grupos.setdefault(k, []).append(l)
     facturas = []
-    for (lb, norm, nif), ls in grupos.items():
+    for (lb, norm, nif, *aparte), ls in grupos.items():
         _separar_recargo(ls)
         base = round(sum(l['base'] for l in ls), 2)
         cuota = round(sum(l['cuota'] for l in ls), 2)
@@ -1112,6 +1182,9 @@ def extraer(fmt, libro, sociedad):
                          'f_contab': ls[0]['f_contab'], 'fecha_real': ls[0]['fecha_real'], 'base': base, 'cuota': cuota,
                          'recargo': recargo, 'total': total, 'total_real': bool(totales), 'lineas': len(ls),
                          'origen': '%s (fila %d)' % (fmt.nombre_fuente, ls[0]['fila'])})
+        if con_partes:
+            facturas[-1]['mes'], facturas[-1]['documento'] = aparte
+            facturas[-1]['partes'] = _partes(ls)
     # signo: hay programas que dan las compras (o las ventas) en negativo. Se decide con el fichero entero
     # (todas las sociedades y meses), no con las pocas facturas de una sociedad, y se guarda en el formato.
     for lb in ('E', 'R'):
@@ -1119,6 +1192,9 @@ def extraer(fmt, libro, sociedad):
             for x in facturas:
                 if x['libro'] == lb:
                     x['base'], x['cuota'], x['recargo'], x['total'] = -x['base'], -x['cuota'], -x['recargo'], -x['total']
+                    for p in x.get('partes') or []:
+                        for k in ('base', 'cuota', 'recargo', 'base_recargo'):
+                            p[k] = -p[k]
             if any(x['libro'] == lb for x in facturas):
                 avisos.append('Las %s vienen en negativo: se ha cambiado el signo para compararlas con el SII.' % (
                     'emitidas' if lb == 'E' else 'recibidas'))

@@ -65,6 +65,7 @@ const ICONOS = {
   carpeta: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   programar: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 7v5l3 2',
   configurar: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4',
+  iva: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
   cartas: 'M4 5h16v14H4zM4 6l8 7 8-7',
   ayuda: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h.01',
   problema: 'M4 5h16v11H8l-4 4zM12 8v3M12 13.5h.01',
@@ -76,7 +77,7 @@ const ICONOS = {
 const MENU = [
   ['Trabajo', [['inicio', 'Inicio', 'vista'], ['descargar', 'Descargar de Hacienda', 'vista'],
                ['comparar', 'Comparar con mi contabilidad', 'vista'], ['intragrupo', 'Cruce intragrupo', 'vista']]],
-  ['Impuestos', [['cartas', 'Respuestas del 347', 'vista']]],
+  ['Impuestos', [['iva', 'IVA del mes', 'vista'], ['cartas', 'Respuestas del 347', 'vista']]],
   ['Consultar', [['datos', 'Datos descargados', 'vista'], ['estadisticas', 'Estadísticas', 'vista'],
                  ['sociedades', 'Sociedades y certificados', 'vista'],
                  ['carpeta', 'Abrir la carpeta', 'accion']]],
@@ -90,6 +91,7 @@ const TITULOS = {
   intragrupo: ['Cruce intragrupo', 'Lo que cada sociedad emitió a otra del grupo frente a lo que la otra tiene recibido'],
   datos: ['Datos descargados', 'Las facturas que Hacienda tiene en el SII. Fíltralas y sácalas a Excel para una auditoría o una inspección'],
   estadisticas: ['Estadísticas', 'Según el SII: el IVA de cada mes, los plazos de envío, clientes y proveedores, y el estado en la AEAT'],
+  iva: ['IVA del mes', 'El IVA de cada sociedad según tu libro, casilla a casilla y comprobado con el SII'],
   cartas: ['Respuestas del 347', 'Los clientes y proveedores que presentan el 347 te piden confirmar importes. Aquí se comparan con lo que tienes en el SII y sale escrita la respuesta'],
   sociedades: ['Sociedades y certificados', 'Qué certificado usa cada sociedad, hasta cuándo vale y cómo fue su última descarga'],
   programar: ['Descarga automática', 'Que la descarga se haga sola, sin abrir el programa'],
@@ -125,6 +127,8 @@ const estado = {
   comp: null, compFiltro: 'todas', compBusca: '',  // la última comparación, qué facturas se ven y lo buscado
   compTocadas: new Set(),  // las que se han marcado o desmarcado en la lista que se ve: siguen a la vista hasta que cambie
   compNota: null, compConfirma: null,  // la factura cuya nota se escribe; al marcar toda la lista, la nota para todas
+  // el IVA: el mes, qué pantalla (mes, sociedad o reparto), lo que lleva cada una y la fila con las facturas a la vista
+  iva: { mes: null, n: 0, r: null, que: 'mes', nif: null, ficha: null, reparto: null, abierta: null, facturas: null, ajuste: null, grupo: null, difs: false, cambia: null, elegidos: {} },
   // respuestas del 347: el año, sus peticiones, cuáles se ven, qué pantalla (lista, nueva o ficha) y lo que lleva cada una
   r347: { anio: 0, r: null, filtro: 'todas', que: 'lista', nueva: null, ficha: null, todas: false, adjuntar: false, firma: null, borrar: false, lote: null, contestando: false },
   ultimo: null,
@@ -144,7 +148,9 @@ cs.aviso = (texto) => {
 };
 
 // ------------------------------------------------------------------ menú
-const SOLO_DESCARGA = new Set(['descargar', 'programar']);  // lo que no hace un ordenador de consulta
+const EN_BETA = new Set(['iva', 'cartas']);  // pantallas en desarrollo: lo dicen en el menú y en su título
+const beta = (texto = 'Beta') => el('span', { class: 'beta', title: 'En desarrollo: revisa lo que salga antes de usarlo', text: texto });
+const SOLO_DESCARGA = new Set(['descargar', 'programar', 'iva']);  // lo que no hace un ordenador de consulta
 const consulta = () => !!(estado.datos && estado.datos.modo === 'consulta');
 
 function pintarMenu() {
@@ -157,7 +163,7 @@ function pintarMenu() {
       if (consulta() && SOLO_DESCARGA.has(clave)) continue;
       const actual = estado.vista === clave || (estado.vista === 'flujo' && estado.flujo && estado.flujo.clave === clave);
       caja.append(el('button', { class: 'opcion', 'data-clave': clave, 'aria-current': actual ? 'page' : 'false',
-        onclick: () => ir(clave, tipo) }, svg(ICONOS[clave]), texto));
+        onclick: () => ir(clave, tipo) }, svg(ICONOS[clave]), texto, EN_BETA.has(clave) ? beta() : null));
     }
   }
   marcaDescarga();
@@ -227,6 +233,7 @@ async function ir(clave, tipo) {
     if (clave === 'ayuda') prepararAyuda();
     if (clave === 'intragrupo') prepararIntra();
     if (clave === 'comparar') cargarComparacion();
+    if (clave === 'iva') { Object.assign(estado.iva, { que: 'mes', ficha: null, reparto: null, grupo: null }); cargarIva(); }
     if (clave === 'cartas') { Object.assign(estado.r347, { que: 'lista', nueva: null, ficha: null }); cargar347(); }
     if (clave === 'sociedades' && !estado.socs) cargarSociedades();
     if (clave === 'configurar') { const p = estado.confPaso; estado.confPaso = null; prepararConfig(p); }
@@ -250,7 +257,8 @@ function pintar() {
     intragrupo: vistaIntra, sociedades: vistaSociedades, ayuda: vistaAyuda, configurar: vistaConfig };
   if (estado.nueva && !estado.nuevaOculta) c.append(avisoVersion());
   if (v === 'flujo') c.append(cabecera(estado.flujo.clave), vistaFlujo());
-  else if (v === 'cartas') c.append(...vista347());  // cada una de sus pantallas lleva su propio título
+  else if (v === 'iva') c.append(...vistaIva());  // cada una de sus pantallas lleva su propio título
+  else if (v === 'cartas') c.append(...vista347());
   else if (vistas[v]) c.append(cabecera(v, v === 'inicio' ? accionInicio() : null), vistas[v]());
 }
 
@@ -1379,6 +1387,239 @@ function ponerFilaComp(tr, x) {
   tr.querySelector('.col-detalle').replaceChildren(...partes);
 }
 
+// ------------------------------------------------------------------ el IVA del mes
+// el IVA de cada sociedad con su libro, casilla a casilla y comprobado con el SII (iva.py). Tres pantallas en una: el mes,
+// las casillas de una sociedad y a qué casillas va cada código de IVA
+const ESTADOS_IVA = { lista: ['Lista', 'p-ok'], revisar: ['Falta revisar', 'p-aviso'], vacia: ['Sin facturas', 'p-gris'] };
+const mayuscula = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+const corchetes = (xs) => xs.map((c) => '[' + c + ']').join(' ');
+const derecha = (i, desde) => (i >= desde ? 'text-align: right' : null);
+
+async function cargarIva(mes, foco) {
+  const I = estado.iva, n = ++I.n;
+  const r = await api().iva_mes(mes || I.mes);
+  if (n !== I.n) return;  // se ha pedido otro mes mientras tanto
+  I.r = r;
+  if (r.ok && r.mes) I.mes = r.mes;
+  if (estado.vista !== 'iva' || I.que !== 'mes') return;
+  pintar();
+  const b = foco && $('#' + foco);
+  if (b && !b.disabled) b.focus();
+}
+const volverIva = () => { Object.assign(estado.iva, { que: 'mes', ficha: null, reparto: null, grupo: null }); cargarIva(); pintar(); };
+const cabeceraIva = (titulo, sub, accion) => cabeceraBeta('iva', volverIva, titulo, sub, accion);
+
+function vistaIva() {
+  const I = estado.iva;
+  if (I.que === 'sociedad') return I.ficha ? vistaCasillas() : [cabeceraIva(' '), cargando('Repartiendo las facturas…')];
+  if (I.que === 'reparto') return I.reparto ? vistaReparto() : [cabeceraIva('Reparto por casillas'), cargando('Mirando los códigos de tu libro…')];
+  return vistaMesIva();
+}
+
+// ---- el mes
+function vistaMesIva() {
+  const I = estado.iva, r = I.r;
+  if (!r) return [cabeceraIva(), cargando('Leyendo tus libros de IVA…')];
+  if (!r.ok) return [cabeceraIva(), el('div', { class: 'tarjeta', text: r.mensaje })];
+  if (!r.meses.length) return [cabeceraIva(), sinLibrosIva(r)];
+  const i = r.meses.indexOf(r.mes), t = r.total, grupo = !!(r.grupo && r.grupo.sociedades.length);
+  const mover = (d, id, nombre) => el('button', { id, class: 'mes-boton', 'aria-label': nombre, title: nombre, disabled: !r.meses[i + d], onclick: () => cargarIva(r.meses[i + d], id) }, svg(d < 0 ? ICONOS.volver : FLECHA));
+  const accion = el('div', { class: 'botones' }, el('div', { class: 'elegir-mes', role: 'group', 'aria-label': 'Mes' }, mover(-1, 'iva-antes', 'Mes anterior'),
+    el('span', { text: mayuscula(r.texto_mes) }), mover(1, 'iva-despues', 'Mes siguiente')), el('button', { class: 'btn2', onclick: repartoIva }, 'Reparto por casillas'));
+  const suyas = r.sociedades.filter((s) => s.grupo), solas = r.sociedades.filter((s) => !s.grupo), activas = r.sociedades.filter((s) => s.estado !== 'vacia');
+  const faltan = activas.filter((s) => s.estado === 'revisar'), mal = activas.filter((s) => !s.cuadra), n = activas.reduce((a, s) => a + s.facturas, 0);
+  const signo = t.resultado > 0 ? 'A ingresar' : t.resultado < 0 ? 'A tu favor' : 'Ni a ingresar ni a devolver';
+  const kpis = el('div', { class: 'kpis' },
+    kpi(grupo ? '353 del grupo' : r.sociedades.length === 1 ? 'Resultado del mes' : 'Suma de los resultados', eur(t.resultado), grupo ? signo + ': suma de ' + varios(suyas.length, 'modelo 322', 'modelos 322') : signo, r.mes_antes ? 'En ' + r.mes_antes + ', ' + eur(t.antes) : null),
+    kpi('Sociedades listas', activas.length - faltan.length + ' de ' + activas.length, !faltan.length ? 'Nada por revisar' : faltan.length === 1 ? 'Falta revisar ' + faltan[0].nombre : 'Faltan ' + faltan.length + ' por revisar'),
+    kpi('Libro y SII', mal.length ? 'Cuadran ' + (activas.length - mal.length) + ' de ' + activas.length : 'Cuadran', varios(n, 'factura comparada', 'facturas comparadas')),
+    kpi('Plazo', r.plazo, r.quedan > 1 ? 'Quedan ' + ent(r.quedan) + ' días' : r.quedan === 1 ? 'Termina mañana' : r.quedan === 0 ? 'Termina hoy' : 'Ya ha terminado', grupo ? (solas.length ? 'Para el 322, el 353 y el 303' : 'Para el 322 y el 353') : 'Para el 303'));
+  const va = { sociedad: (a) => sociedadIva(a.nif), reparto: repartoIva, comparar: () => ir('comparar', 'vista') };
+  const revisar = el('section', { class: 'tarjeta pila', 'aria-label': 'Por revisar' }, el('h2', { text: 'Por revisar' }), !r.avisos.length
+    ? el('div', { class: 'todo-bien' }, punto('p-ok'), el('div', { text: 'Nada pendiente: todas cuadran con el SII y sus códigos están confirmados' }))
+    : el('ul', { class: 'lista-revisar' }, ...r.avisos.map((a) => {
+      const dentro = [punto(a.clase), el('span', { class: 'revisar-texto' }, el('span', { text: a.titulo }), a.detalle ? el('span', { class: 'nota', text: a.detalle }) : null), va[a.va] ? svg(FLECHA) : null];
+      return el('li', {}, va[a.va] ? el('button', { class: 'revisar', onclick: () => va[a.va](a) }, ...dentro) : el('div', { class: 'revisar' }, ...dentro));
+    })));
+  const parte = (titulo, sub, xs, total, extra) => el('section', { class: 'pila-8' }, el('div', { class: 'cab-tarjeta' }, el('h2', { text: titulo }), el('div', { class: 'botones' }, el('span', { class: 'nota', text: sub }), extra)), tablaIva(xs, total));
+  const cambiar = r.puede && r.sociedades.length > 1 && r.grupo ? el('button', { class: 'enlace', onclick: () => elegirGrupo(r) }, grupo ? 'Cambiar el grupo' : 'Tengo un grupo de IVA') : null;
+  return [cabeceraIva(null, null, accion), el('div', { class: 'pila', style: 'gap: 24px' }, kpis, I.grupo || (!r.grupo && r.puede && r.sociedades.length > 1) ? tarjetaGrupo(r) : null, revisar,
+    suyas.length ? parte('Grupo de IVA', 'Modelo 322 de cada sociedad y 353 del grupo', suyas, t, cambiar) : null,
+    solas.length ? parte(suyas.length ? 'Fuera del grupo' : r.sociedades.length === 1 ? 'Tu sociedad' : 'Tus sociedades', 'Modelo 303', solas, null, suyas.length ? null : cambiar) : null,
+    el('div', { class: 'nota' }, ...r.notas.map((t) => el('div', { text: t })), 'De momento se calcula y se comprueba: todavía no prepara los ficheros de los modelos. No se envía nada a la AEAT.'))];
+}
+
+function tablaIva(xs, total) {
+  return el('div', { class: 'desliza' }, el('table', { class: 'tabla tabla-datos tabla-iva tabla-mes' },
+    el('thead', {}, el('tr', {}, ...['Sociedad', 'Devengado', 'Deducible', 'Resultado', 'Libro y SII', 'Estado'].map((h, i) => el('th', { text: h, style: i > 0 && i < 4 ? 'text-align: right' : null })))),
+    el('tbody', {}, ...xs.map((s) => {
+      const [t, c] = ESTADOS_IVA[s.estado];
+      return el('tr', {}, el('td', {}, el('button', { class: 'enlace', onclick: () => sociedadIva(s.nif) }, s.nombre), s.dominante ? el('span', { class: 'chip', style: 'margin-left: 8px', text: 'Dominante' }) : null),
+        el('td', { class: 'num', text: eur(s.devengado) }), el('td', { class: 'num', text: eur(s.deducible) }), el('td', { class: 'num', text: eur(s.resultado) }),
+        el('td', {}, s.estado === 'vacia' ? '' : el('span', { class: 'estado' }, punto(s.cuadra ? 'p-ok' : 'p-mal'), s.cuadra ? 'Cuadran' : 'No cuadran')), el('td', {}, el('span', { class: 'estado' }, punto(c), t)));
+    }), total ? el('tr', { class: 'fila-total' }, el('td', { text: 'Total del 353' }), ...['devengado', 'deducible', 'resultado'].map((k) => el('td', { class: 'num', text: eur(total[k]) })), el('td'), el('td')) : null)));
+}
+
+// sin libros, o con libros de un formato que la comparación todavía no conoce
+function sinLibrosIva(r) {
+  const nuevos = r.nuevos.length;
+  return el('div', { class: 'tarjeta pila' }, el('h2', { text: nuevos ? 'Tu libro de IVA es de un formato nuevo' : 'Todavía no hay ningún libro de IVA' }),
+    el('div', { style: 'max-width: 720px', text: nuevos ? 'Compáralo una vez con el SII: ahí te pregunto por sus columnas y, desde entonces, lo leo solo. Después vuelve aquí.'
+      : 'Las casillas se calculan con el mismo libro que usas para comparar. Déjalo en «2. Libros contables», compáralo una vez con el SII y vuelve aquí.' }),
+    nuevos ? el('div', { class: 'nota', text: r.nuevos.map((x) => x.fichero).slice(0, 5).join(', ') + (nuevos > 5 ? ' y ' + (nuevos - 5) + ' más' : '') }) : null,
+    el('div', { class: 'botones' }, el('button', { class: 'btn', onclick: () => ir('comparar', 'vista') }, 'Ir a comparar'), nuevos ? null : el('button', { class: 'btn2', onclick: () => ir('carpeta', 'accion') }, 'Abrir la carpeta')));
+}
+
+// qué sociedades presentan el 322: se pregunta una vez y se puede cambiar
+function elegirGrupo(r) {
+  const g = r.grupo && r.grupo.sociedades.length ? r.grupo : { sociedades: [], dominante: '' };
+  estado.iva.grupo = { marcadas: new Set(g.sociedades), dominante: g.dominante };
+  pintar();
+  const c = $('#iva-grupo input'); if (c) c.focus();
+}
+function tarjetaGrupo(r) {
+  const G = estado.iva.grupo, guardar = async (nifs, dominante) => {
+    const x = await api().iva_grupo(nifs, dominante);
+    if (!x.ok) { cs.aviso(x.mensaje); return; }
+    estado.iva.grupo = null; cargarIva();
+  };
+  if (!G) {
+    return el('section', { class: 'tarjeta pila-8' }, el('h2', { text: '¿Tienes un grupo de IVA?' }), el('div', { style: 'max-width: 720px', text: 'Las sociedades de un grupo de IVA presentan el modelo 322 cada mes y la dominante, además, el 353. Las demás presentan el 303. Se pregunta solo una vez.' }),
+      el('div', { class: 'botones' }, el('button', { class: 'btn', onclick: () => elegirGrupo(r) }, 'Sí, elegir las sociedades'), el('button', { class: 'btn2', onclick: () => guardar([], '') }, 'No, todas presentan el 303')));
+  }
+  const xs = r.sociedades, todas = G.marcadas.size === xs.length;
+  return el('section', { class: 'tarjeta pila', id: 'iva-grupo' }, el('div', { class: 'cab-tarjeta' }, el('h2', { text: 'Sociedades del grupo de IVA' }),
+    el('button', { class: 'enlace', onclick: () => { G.marcadas = new Set(todas ? [] : xs.map((s) => s.nif)); pintar(); } }, todas ? 'Quitar todas' : 'Marcar todas')),
+    el('div', { class: 'lista-grupo' }, ...xs.map((s) => el('label', { class: 'casilla-texto' }, el('input', { type: 'checkbox', checked: G.marcadas.has(s.nif),
+      onchange: (ev) => { if (ev.target.checked) G.marcadas.add(s.nif); else G.marcadas.delete(s.nif); const k = [...document.querySelectorAll('#iva-grupo input')].indexOf(ev.target); pintar(); document.querySelectorAll('#iva-grupo input')[k].focus(); } }), s.nombre))),
+    G.marcadas.size ? el('label', { class: 'campo-r', style: 'max-width: 420px; flex: none' }, el('span', { class: 'etiqueta', text: 'La dominante, que presenta el 353' }),
+      el('select', { class: 'campo', onchange: (ev) => { G.dominante = ev.target.value; } }, el('option', { value: '', text: 'Elige una' }), ...xs.filter((s) => G.marcadas.has(s.nif)).map((s) => el('option', { value: s.nif, text: s.nombre, selected: s.nif === G.dominante })))) : null,
+    el('div', { class: 'botones' }, el('button', { class: 'btn', onclick: () => guardar([...G.marcadas], G.dominante) }, 'Guardar'), el('button', { class: 'btn2', onclick: () => { estado.iva.grupo = null; pintar(); } }, 'Cancelar')));
+}
+
+// ---- las casillas de una sociedad: de qué sale cada una, a la izquierda; qué se ha comprobado, a la derecha
+async function sociedadIva(nif, sigue) {
+  const I = estado.iva;
+  if (!sigue) { Object.assign(I, { que: 'sociedad', nif, ficha: null, abierta: null, facturas: null, ajuste: null, difs: false }); pintar(); }
+  const f = await api().iva_sociedad(nif, I.mes);
+  if (I.que !== 'sociedad' || I.nif !== nif || estado.vista !== 'iva') return;
+  if (!f.ok) { cs.aviso(f.mensaje); volverIva(); return; }
+  I.ficha = f; pintar();
+}
+
+async function facturasIva(clave) {
+  const I = estado.iva, f = I.ficha, foco = () => { const b = document.querySelector('[data-fila="' + clave + '"]'); if (b) b.focus(); };
+  I.facturas = null; I.abierta = I.abierta === clave ? null : clave; pintar(); foco();
+  if (!I.abierta) return;
+  const r = await api().iva_facturas(f.nif, f.mes, clave);
+  if (I.abierta !== clave || I.ficha !== f) return;
+  if (!r.ok) { cs.aviso(r.mensaje); I.abierta = null; } else I.facturas = r;
+  pintar(); foco();
+}
+
+function vistaCasillas() {
+  const I = estado.iva, f = I.ficha, con = f.grupo, columnas = ['Concepto', ...(con ? ['Casillas'] : []), 'Facturas', 'Base', 'Cuota'];
+  const tabla = (parte, titulo, total, casilla) => {
+    const xs = f.tablas[parte];
+    if (!xs.length && parte === 'info') return null;
+    return el('section', { class: 'pila-8' }, el('h2', { text: titulo }), el('div', { class: 'desliza' }, el('table', { class: 'tabla tabla-datos tabla-iva tabla-casillas' + (con ? '' : ' sin-casillas') },
+      el('thead', {}, el('tr', {}, ...columnas.map((h, i) => el('th', { text: parte === 'info' && h === 'Cuota' ? '' : h, style: derecha(i, con ? 2 : 1) })))),
+      el('tbody', {}, ...xs.flatMap((x) => [el('tr', {}, el('td', { text: x.texto }), con ? el('td', { class: 'm nota', text: corchetes(x.casillas) }) : null,
+        el('td', { class: 'num' }, x.clave ? el('button', { class: 'enlace', 'data-fila': x.clave, 'aria-expanded': I.abierta === x.clave ? 'true' : 'false', 'aria-label': 'Ver las ' + ent(x.facturas) + ' facturas de ' + x.texto, onclick: () => facturasIva(x.clave) }, ent(x.facturas)) : ''),
+        el('td', { class: 'num', text: eur(x.base) }), el('td', { class: 'num', text: eur(x.cuota) })), I.abierta === x.clave && x.clave ? el('tr', { class: 'abierta' }, el('td', { colspan: String(columnas.length) }, detalleIva())) : null]),
+      !xs.length ? el('tr', {}, el('td', { colspan: String(columnas.length), class: 'nota', text: 'Nada este mes' })) : null,
+      total === null ? null : el('tr', { class: 'fila-total' }, el('td', { text: parte === 'dev' ? 'Total devengado' : 'Total deducible' }), con ? el('td', { class: 'm nota', text: '[' + casilla + ']' }) : null, el('td'), el('td'), el('td', { class: 'num', text: eur(total) }))))));
+  };
+  const resultado = el('section', { class: 'tarjeta pila-8' }, el('h2', { text: 'Resultado' }), el('div', {}, ...f.resultado.map((x) => el('div', { class: 'linea-iva' + (x.final ? ' final' : '') }, el('span', { text: x.texto }),
+    con ? el('span', { class: 'm nota', text: '[' + x.casilla + ']' }) : null, el('span', { class: 'm', text: eur(x.importe) })))));
+  const excel = async (ev) => {
+    const b = ev.currentTarget; b.disabled = true;
+    const r = await api().iva_excel(f.nif, f.mes);
+    b.disabled = false; cs.aviso(r.ok ? 'Guardado en «3. Informes» y abierto' : r.mensaje);
+  };
+  return [cabeceraIva(f.nombre, (con ? 'Modelo 322 de ' : 'IVA de ') + f.texto_mes + '. Pulsa el número de facturas para ver de cuáles sale cada importe', el('button', { class: 'btn2', onclick: excel }, 'Ver en Excel')),
+    el('div', { class: 'dos-347 dos-iva' }, el('div', { class: 'pila', style: 'gap: 24px' }, tabla('dev', 'IVA devengado', f.devengado, 38), tabla('ded', 'IVA deducible', f.deducible, 62), resultado, tabla('info', 'Información adicional', null)),
+      el('div', { class: 'pila' }, controlesIva(), con ? ajustesIva() : el('div', { class: 'nota', text: 'Presenta el 303: de momento salen sus importes por concepto, sin el número de casilla ni ajustes a mano.' })))];
+}
+
+function detalleIva() {
+  const r = estado.iva.facturas;
+  if (!r) return el('div', { class: 'nota', text: 'Buscando las facturas…' });
+  return el('div', { class: 'pila-8' }, el('div', { class: 'facturas-iva' }, el('table', { class: 'tabla llana' }, el('thead', {}, el('tr', {}, ...['Factura', 'Fecha', 'Cliente o proveedor', 'Código', 'Base', 'Cuota'].map((h, i) => el('th', { text: h, style: derecha(i, 4) })))),
+    el('tbody', {}, ...r.facturas.map((x) => el('tr', {}, el('td', { class: 'm', text: x.numero }), el('td', { class: 'm', text: x.fecha }), el('td', { text: x.nombre }), el('td', { text: x.codigo, style: x.codigo.length < 17 ? 'white-space: nowrap' : null }), el('td', { class: 'num', text: eur(x.base) }), el('td', { class: 'num', text: eur(x.cuota) })))))),
+    r.n > r.facturas.length ? el('div', { class: 'nota', text: 'Se ven las ' + ent(r.facturas.length) + ' primeras de ' + ent(r.n) + '. El Excel las lleva todas.' }) : null);
+}
+
+function controlesIva() {
+  const I = estado.iva;
+  return el('section', { class: 'tarjeta pila-8' }, el('h2', { text: 'Comprobaciones' }), ...I.ficha.controles.map((c) => {
+    const ver = I.difs ? c.facturas : c.facturas.slice(0, 5);
+    return el('div', { class: 'explica' }, punto(c.clase), el('div', { class: 'explica-texto' }, el('div', { text: c.titulo }),
+      c.va ? el('div', {}, el('button', { class: 'enlace', onclick: repartoIva }, c.detalle)) : el('div', { class: 'nota', text: c.detalle }),
+      ver.length ? el('ul', { class: 'difs-iva' }, ...ver.map((x) => el('li', {}, el('span', { class: 'm', text: x.num }), ' · ' + x.nombre, el('div', { class: 'nota', text: x.detalle })))) : null,
+      c.facturas.length > ver.length ? el('button', { class: 'enlace', onclick: () => { I.difs = true; pintar(); } }, 'Ver las ' + ent(c.facturas.length)) : null));
+  }));
+}
+
+function ajustesIva() {
+  const I = estado.iva, f = I.ficha, A = I.ajuste, rot = (t, x) => el('label', { class: 'campo-r', style: 'flex: none' }, el('span', { class: 'etiqueta', text: t }), x);
+  const quitar = async (i) => { const r = await api().iva_quitar_ajuste(f.nif, f.mes, i); if (!r.ok) cs.aviso(r.mensaje); sociedadIva(f.nif, true); };
+  const guardar = async () => { const r = await api().iva_ajuste(f.nif, f.mes, A.casilla, A.importe, A.motivo); if (!r.ok) { cs.aviso(r.mensaje); return; } I.ajuste = null; sociedadIva(f.nif, true); };
+  return el('section', { class: 'tarjeta pila', id: 'iva-ajustes' }, el('div', { class: 'pila-8' }, el('h2', { text: 'Ajustes a mano' }), el('div', { class: 'nota', text: 'Lo que no está en el libro: cuotas a compensar, prorrata o regularizaciones. Cada uno, con su casilla y su motivo.' })),
+    ...f.ajustes.map((a) => el('div', { class: 'ajuste-iva' }, el('div', { class: 'cab-tarjeta' }, el('span', {}, el('span', { class: 'm nota', text: '[' + a.casilla + '] ' }), a.nombre), el('span', { class: 'm', text: eur(a.importe) })),
+      el('div', { class: 'cab-tarjeta' }, el('span', { class: 'nota', text: a.motivo }), f.puede ? el('button', { class: 'enlace', 'aria-label': 'Quitar el ajuste de la casilla ' + a.casilla, onclick: () => quitar(a.i) }, 'Quitar') : null))),
+    !f.puede ? null : A ? el('div', { class: 'pila-8' }, rot('Casilla', el('select', { class: 'campo', onchange: (ev) => { A.casilla = ev.target.value; } }, ...f.ajustables.map(([n, t]) => el('option', { value: String(n), text: '[' + n + '] ' + t, selected: String(n) === String(A.casilla) })))),
+      rot('Importe, como iría en la casilla', campo({ class: 'campo importe', inputmode: 'decimal', value: A.importe, placeholder: '0,00', oninput: (ev) => { A.importe = ev.target.value; } })),
+      rot('Motivo', campo({ value: A.motivo, maxlength: '200', placeholder: 'De dónde sale', oninput: (ev) => { A.motivo = ev.target.value; }, onkeydown: (ev) => { if (ev.key === 'Enter') guardar(); } })),
+      el('div', { class: 'botones' }, el('button', { class: 'btn', onclick: guardar }, 'Guardar el ajuste'), el('button', { class: 'btn2', onclick: () => { I.ajuste = null; pintar(); } }, 'Cancelar')))
+      : el('div', {}, el('button', { class: 'btn2', onclick: () => { I.ajuste = { casilla: f.ajustables[0][0], importe: '', motivo: '' }; pintar(); $('#iva-ajustes select').focus(); } }, 'Añadir un ajuste')));
+}
+
+// ---- a qué casillas va cada código
+function repartoIva() {
+  Object.assign(estado.iva, { que: 'reparto', reparto: null, cambia: null, elegidos: {} });
+  pintar(); cargarReparto();
+}
+async function cargarReparto() {
+  const I = estado.iva, r = await api().iva_reparto();
+  if (I.que !== 'reparto' || estado.vista !== 'iva') return;
+  if (!r.ok) { cs.aviso(r.mensaje); volverIva(); return; }
+  I.reparto = r; pintar();
+}
+async function confirmarIva(filas) {
+  const I = estado.iva, r = await api().iva_confirmar(filas.map((x) => Object.assign({ clave: x.clave, codigo: x.codigo }, elegidoIva(x))));
+  if (!r.ok) { cs.aviso(r.mensaje); return; }
+  I.cambia = null; I.elegidos = {}; cargarReparto();
+}
+const elegidoIva = (x) => estado.iva.elegidos[x.clave] || { concepto: x.concepto, tipo: x.tipo };
+
+function vistaReparto() {
+  const I = estado.iva, r = I.reparto, por = r.filas.filter((x) => !x.confirmado), si = r.filas.filter((x) => x.confirmado), son = { E: 'Ventas', R: 'Compras' };
+  const editar = (x) => {
+    const e = elegidoIva(x), op = r.opciones[x.libro], pon = (k, v) => { I.elegidos[x.clave] = Object.assign({}, elegidoIva(x), { [k]: v }); };
+    return el('div', { class: 'pila-8' }, el('div', { class: 'botones' }, el('select', { class: 'campo', style: 'flex: 1 1 260px; min-width: 0', 'aria-label': 'A dónde va «' + x.codigo + '»', 'data-codigo': x.clave,
+      onchange: (ev) => { pon('concepto', ev.target.value); pintar(); const s = document.querySelector('[data-codigo="' + CSS.escape(x.clave) + '"]'); if (s) s.focus(); } },
+    ...op.map((o) => el('option', { value: o.clave, selected: o.clave === e.concepto, text: o.texto + (o.casillas ? ' · ' + o.casillas : '') + (o.clave === x.propuesto && e.concepto !== o.clave ? ' (propuesta)' : '') }))),
+    op.find((o) => o.clave === e.concepto).autoliquida ? el('label', { class: 'rotulo' }, 'Al', el('input', { class: 'campo', style: 'width: 64px; text-align: right', inputmode: 'decimal', value: String(e.tipo).replace('.', ','), 'aria-label': 'Tipo de IVA con el que te lo autoliquidas', oninput: (ev) => pon('tipo', ev.target.value) }), '%') : null),
+    el('div', { class: 'nota', text: x.motivo }));
+  };
+  const tabla = (xs, titulos, celdas) => el('div', { class: 'desliza' }, el('table', { class: 'tabla tabla-datos tabla-reparto' }, el('thead', {}, el('tr', {}, ...titulos.map((h, i) => el('th', { text: h, style: i === 1 ? 'text-align: right' : null })))),
+    el('tbody', {}, ...xs.map((x) => el('tr', {}, el('td', {}, el('div', { style: 'font-weight: 500', text: x.codigo }), el('div', { class: 'nota', text: son[x.libro] })), el('td', { class: 'num', text: ent(x.facturas) }), ...celdas(x))))));
+  const partes = [];
+  if (r.sin_codigos) partes.push(el('div', { class: 'tarjeta', text: 'Tu libro no trae los códigos de IVA del programa, así que se reparte por el tipo de IVA y por lo que es cada factura en el SII.' }));
+  if (por.length) {
+    partes.push(el('section', { class: 'pila-8' }, el('div', { class: 'cab-tarjeta' }, el('h2', { text: 'Por confirmar' }), r.puede ? el('button', { class: 'btn', onclick: () => confirmarIva(por) }, por.length === 1 ? 'Confirmarlo' : 'Confirmar los ' + ent(por.length)) : null),
+      tabla(por, ['Código en tu programa', 'Facturas', 'A dónde va', ''], (x) => [el('td', {}, r.puede ? editar(x) : [x.texto]), el('td', {}, r.puede && por.length > 1 ? el('button', { class: 'btn2', 'aria-label': 'Confirmar «' + x.codigo + '»', onclick: () => confirmarIva([x]) }, 'Confirmar') : '')])));
+  }
+  if (si.length) {
+    partes.push(el('section', { class: 'pila-8' }, el('div', { class: 'cab-tarjeta' }, el('h2', { text: 'Ya confirmados' }), por.length ? null : el('span', { class: 'estado' }, punto('p-ok'), 'Todos')),
+      tabla(si, ['Código en tu programa', 'Facturas', 'A dónde va', ''], (x) => (I.cambia === x.clave ? [el('td', {}, editar(x)), el('td', {}, el('div', { class: 'botones' }, el('button', { class: 'btn2', onclick: () => confirmarIva([x]) }, 'Guardar'), el('button', { class: 'enlace', onclick: () => { I.cambia = null; delete I.elegidos[x.clave]; pintar(); } }, 'Cancelar')))]
+        : [el('td', {}, x.texto + (x.autoliquida ? ', al ' + String(x.tipo).replace('.', ',') + ' %' : ''), x.casillas ? el('div', { class: 'm nota', text: x.casillas }) : null), el('td', {}, r.puede ? el('button', { class: 'enlace', 'aria-label': 'Cambiar «' + x.codigo + '»', onclick: () => { I.cambia = x.clave; pintar(); } }, 'Cambiar') : '')]))));
+  }
+  partes.push(el('div', { class: 'nota', text: r.casillas ? 'Los abonos van solos a su sitio: los tuyos, a [25] [26], y los de tus proveedores, a [57] [58].' : 'Los abonos se separan solos: no hay que indicarlo.' }));
+  return [cabeceraIva('Reparto por casillas', 'A qué casillas va cada código de IVA de tu programa. Se propone con lo que dice el SII, lo confirmas una vez y vale para todos los meses'), el('div', { class: 'pila', style: 'gap: 24px' }, ...partes)];
+}
+
 // ------------------------------------------------------------------ respuestas del 347
 // quién pide confirmar importes, si coinciden con el SII y la respuesta ya escrita (m347.py). Tres pantallas en una:
 // la lista, «Anotar una petición» y la ficha de cada una
@@ -1401,10 +1642,14 @@ async function cargar347(anio) {
 }
 const volver347 = () => { estado.r347.que = 'lista'; estado.r347.ficha = estado.r347.nueva = null; cargar347(); pintar(); };
 
-function cabecera347(titulo, sub, accion) {
-  return el('div', { class: 'cabecera' }, el('div', { class: 'cabecera-texto' }, titulo ? el('button', { class: 'enlace volver', onclick: volver347 }, svg(ICONOS.volver, 14), 'Respuestas del 347') : null,
-    el('h1', { text: titulo || TITULOS.cartas[0] }), el('p', { class: 'sub', text: sub || TITULOS.cartas[1] })), accion);
+// el título de una pantalla en beta: la etiqueta va junto al nombre de la pantalla, sea el título o el enlace para volver
+function cabeceraBeta(clave, volver, titulo, sub, accion) {
+  const [t, s] = TITULOS[clave];
+  return el('div', { class: 'cabecera' }, el('div', { class: 'cabecera-texto' },
+    titulo ? el('div', { class: 'volver' }, el('button', { class: 'enlace', onclick: volver }, svg(ICONOS.volver, 14), t), beta()) : null,
+    el('h1', {}, titulo || t, titulo ? null : beta('Beta · en desarrollo')), el('p', { class: 'sub', text: sub || s })), accion);
 }
+const cabecera347 = (titulo, sub, accion) => cabeceraBeta('cartas', volver347, titulo, sub, accion);
 
 function vista347() {
   const R = estado.r347;

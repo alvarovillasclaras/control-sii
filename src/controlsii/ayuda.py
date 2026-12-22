@@ -58,6 +58,8 @@ def guia(cfg):
                             'mes.'),
                       ('p', 'Si además le das el **libro de IVA** de tu programa contable, lo compara con el SII y te dice '
                             'qué facturas no se han enviado, cuáles llegaron fuera de plazo y cuáles tienen otro importe.'),
+                      ('p', 'Con ese mismo libro calcula el **IVA del mes**, casilla a casilla, y comprueba que cuadra con el '
+                            'SII. Está en beta.'),
                       ('p', 'Y cuando un cliente o un proveedor te pide confirmar los importes del **347**, los compara con '
                             'los del SII y te deja escrita la respuesta.'),
                       ('nota', '**Solo consulta**: nunca envía, modifica ni presenta nada en la AEAT ni en tu contabilidad.'),
@@ -204,10 +206,45 @@ def guia(cfg):
                        ['Número distinto', 'casan por fecha e importe, con el número escrito de otra forma'],
                        ['Solo emitida', 'la emisora la tiene y la receptora no'],
                        ['Solo recibida', 'la receptora la tiene y la emisora no'])], ir=['intragrupo', 'vista']),
+            _tema('iva', 'IVA del mes', 'El IVA de cada sociedad, casilla a casilla, con tu libro y comprobado con el SII', [
+                ('p', 'Calcula el modelo 322 de cada sociedad del grupo de IVA con el mismo libro que usas para comparar. Dice de '
+                      'qué facturas sale cada casilla, comprueba que el libro y el SII tienen lo mismo, también lo '
+                      'deducible, y suma el 353 del grupo.'),
+                ('nota', '**Beta**: esta pantalla está en desarrollo. De momento calcula y comprueba, pero no prepara los ficheros '
+                         'de los modelos. Repasa las cifras antes de usarlas.'),
+                ('pasos', ['**Deja el libro de IVA** del mes en «2. Libros contables». Si es de un formato nuevo, compáralo antes '
+                           'una vez con el SII, que ahí se le pregunta por sus columnas.',
+                           '**Di qué sociedades están en el grupo de IVA** y cuál es la dominante. Se pregunta una vez. Las demás '
+                           'presentan el 303.',
+                           '**Confirma el reparto**: a qué casillas va cada código de IVA de tu programa. Se propone con lo que '
+                           'dice el SII de esas facturas y, una vez confirmado, vale para todos los meses.',
+                           '**Repasa cada sociedad**: al pulsar el número de facturas de una fila se ven cuáles son. Si el libro y '
+                           'el SII no cuadran, salen las facturas que lo explican.',
+                           '**Añade a mano** lo que no está en el libro, como las cuotas a compensar o la prorrata, con su '
+                           'casilla y su motivo.']),
+                ('h', 'De qué mes es cada factura'),
+                ('p', 'Una venta, del mes de su fecha. Una compra, del mes en que la registras en la contabilidad. Si el libro solo '
+                      'trae una fecha, vale esa.'),
+                ('h', 'Cómo se reparte'),
+                ('lista', ['**Si el libro trae el código de IVA** (NetSuite, SAP…), cada código va a sus casillas.',
+                           '**Si no lo trae**, se reparte por el tipo de IVA y por lo que es cada factura en el SII: de la UE, con '
+                           'inversión del sujeto pasivo, exenta…',
+                           '**Los abonos** van solos: los tuyos, a modificación de bases y cuotas; los de tus proveedores, a '
+                           'rectificación de deducciones.',
+                           '**El IVA que te autoliquidas** (compras a la UE o con inversión del sujeto pasivo) cuenta en el '
+                           'devengado y en el deducible. Si el libro no trae la cuota, es la base por el tipo que confirmes.',
+                           '**Un código que sirve para cosas distintas** puede ir factura a factura, como esté cada una en el SII.']),
+                ('p', '«Ver en Excel» saca las casillas con fórmulas que suman las facturas de la segunda hoja, para comprobarlas '
+                      'una a una.'),
+                ('nota', 'Si el libro y el SII tienen las mismas facturas, un céntimo de diferencia por cada una (y como mucho 1 €) '
+                         'es redondeo. Las sociedades que presentan el 303 salen por conceptos, todavía sin el número de casilla.'),
+                ('p', '**En equipo**, el IVA solo lo calcula el ordenador que descarga y compara.')],
+                ir=['iva', 'vista']),
             _tema('cartas', 'Respuestas del 347', 'Contestar a los clientes y proveedores que te piden confirmar importes', [
                 ('p', 'Las sociedades que están en el SII no presentan el 347, pero sus clientes y proveedores puede que sí. Antes '
                       'de presentarlo, en febrero, preguntan si los importes coinciden. Aquí ves si coinciden, qué lo explica si '
                       'no, y sale escrita la respuesta.'),
+                ('nota', '**Beta**: esta pantalla está en desarrollo y puede cambiar. Repasa cada respuesta antes de enviarla.'),
                 ('pasos', ['**Anota la petición**: quién pregunta, a qué sociedad y los importes que te dice, por trimestres o en '
                            'total. Ves al momento si coinciden con los tuyos.',
                            '**Mira qué lo explica**: una factura que cada uno tiene en un trimestre distinto, una que les falta, un '
@@ -371,7 +408,7 @@ def guia(cfg):
                        ['Índice de las facturas', '`%s`' % r['indice']]),
                 ('p', 'En las descargas, cada sociedad tiene su carpeta con dos CSV (emitidas y recibidas) y un Excel con el '
                       'análisis. En «00. CONSOLIDADO» están todas juntas. En los informes, las cartas del 347 van en una '
-                      'carpeta por año.'),
+                      'carpeta por año y los Excel del IVA, en una por mes.'),
                 ('p', 'El índice es solo de este ordenador: si lo borras, se rehace la próxima vez que abras «Datos '
                       'descargados», «Estadísticas» o el cruce intragrupo.')], ir=['carpeta', 'accion']),
             _tema('teclado', 'Teclado', 'Para hacerlo todo sin ratón', [

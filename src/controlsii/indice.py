@@ -21,7 +21,7 @@ from controlsii import extraer as X
 from controlsii.nif import normalizar as nif_norm
 from sii_consolidado import quien_expide
 
-VERSION = 2  # súbela si cambian las columnas o cómo se calculan: el índice de cada usuario se rehace solo
+VERSION = 3  # súbela si cambian las columnas o cómo se calculan: el índice de cada usuario se rehace solo
 FICHERO = 'facturas.sqlite'
 LIBROS = ('emitidas', 'recibidas')  # en este orden: así salen cuando se piden los dos (como antes, al leer los CSV)
 COLUMNAS = [('libro', 'TEXT'), ('nif_soc', 'TEXT'), ('sociedad', 'TEXT'), ('periodo', 'TEXT'), ('periodo_txt', 'TEXT'),
@@ -29,7 +29,7 @@ COLUMNAS = [('libro', 'TEXT'), ('nif_soc', 'TEXT'), ('sociedad', 'TEXT'), ('peri
             ('num_norm', 'TEXT'), ('tipo', 'TEXT'), ('nif', 'TEXT'), ('nif_norm', 'TEXT'), ('nombre', 'TEXT'),
             ('base', 'REAL'), ('cuota', 'REAL'), ('total', 'REAL'), ('recargo', 'REAL'), ('isp', 'REAL'),
             ('deducible', 'REAL'), ('marca_isp', 'INTEGER'), ('tercero', 'INTEGER'), ('estado', 'TEXT'), ('anulada', 'INTEGER'),
-            ('cuadre', 'TEXT'), ('clave', 'TEXT')]
+            ('cuadre', 'TEXT'), ('clase', 'TEXT'), ('compensacion', 'REAL'), ('clave', 'TEXT')]
 # el de periodo lleva lo que suma «Datos descargados» y su orden: el recuento y las primeras filas salen solo del índice
 INDICES = {'f_periodo': 'libro, periodo, nif_soc, anulada, base, cuota, total, expedicion, num',
            'f_expedicion': 'libro, expedicion', 'f_presentacion': 'libro, presentacion'}
@@ -197,6 +197,44 @@ def _dia(v):
     return v
 
 
+UE = {'AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'EL', 'GR', 'FI', 'FR', 'HR', 'HU', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PL',
+      'PT', 'RO', 'SE', 'SI', 'SK', 'XI'}
+
+
+def _iso(pais):
+    """El código del país, venga solo («ES») o detrás del nombre («PORTUGAL (PT)»)."""
+    return pais[-3:-1] if pais.endswith(')') else pais
+
+
+def _clase_recibida(tipo, regimen, isp, inversion, cuota, deducible, reagyp, pais):
+    """Qué clase de compra es para el SII, con las claves de iva.CONCEPTOS (con «_inv», si es un bien de inversión)."""
+    if tipo in ('F5', 'LC'):  # el DUA de una importación y su liquidación complementaria
+        c = 'importacion'
+    elif regimen == '09':
+        c = 'ue'
+    elif isp:  # un servicio de otro país de la UE también lo liquida quien compra, y va con las adquisiciones intracomunitarias
+        c = 'ue' if _iso(pais) in UE else 'isp'
+    elif regimen == '02' or reagyp:
+        return 'reagyp'
+    elif not cuota or not deducible:
+        return 'nada'
+    else:
+        return 'inversion' if inversion else 'interior'
+    return c + ('_inv' if inversion else '')
+
+
+def _clase_emitida(s1, s2, exenta, causas, no_sujeta, pais):
+    """Qué clase de venta es para el SII: la de la parte con más base."""
+    mayor = max((abs(s1), 'general'), (abs(s2), 'isp'), (abs(exenta), 'exenta'), (abs(no_sujeta), 'no_sujeta'), key=lambda x: x[0])
+    if not mayor[0]:
+        return 'nada'
+    if mayor[1] == 'exenta':
+        return 'ue' if 'E5' in causas else 'export' if {'E2', 'E3', 'E4'} & set(causas.split(',')) else 'nada'
+    if mayor[1] == 'no_sujeta':  # un servicio a una empresa de la UE va con las entregas intracomunitarias
+        return 'ue' if _iso(pais) in UE else 'localizacion' if pais not in ('', 'ES') else 'nada'
+    return mayor[1]
+
+
 def _filas(lib, ruta_csv, n, tercero):
     """Las filas del índice de un CSV de facturas, en el orden del fichero (las incompletas, fuera, como al leer el
     CSV en las pantallas). n[0]: cuántas. tercero: ver sii_consolidado.quien_expide."""
@@ -208,6 +246,9 @@ def _filas(lib, ruta_csv, n, tercero):
     def col(nombre):  # lo de esa columna, sin espacios ('' si el CSV no la tiene)
         k = ix.get(nombre)
         return (lambda f: f[k].strip()) if k is not None else (lambda f: '')
+    regimen, m_isp, bien, reag, s1, s2, exenta, causas, no_suj, pais = map(col, (
+        'Clave_Regimen', 'ISP', 'Bien_Inversion', 'Compensacion_REAGYP', 'Base_S1', 'Base_S2_ISP', 'Base_Exenta', 'Causas_Exencion',
+        'Base_No_Sujeta', 'Contraparte_Pais'))
     nif_t, soc, ejer, peri, fexp, fpre, freg, numf, norm, tipo, contra, nomb, base, cuota_c, isp_c, recargo, ded_c, \
         total, marca, est, cuadre, expide = map(col, (
             'NIF_Titular', 'Sociedad', 'Ejercicio', 'Periodo', 'Fecha_Expedicion', 'Fecha_Presentacion',
@@ -232,8 +273,10 @@ def _filas(lib, ruta_csv, n, tercero):
                tipo(f), nif, nif_norm(nif), nombre, _num(base(f)), cuota, _num(total(f)), _num(recargo(f)), isp,
                deducible, int(not emitidas and marca(f) == 'S'),
                int(emitidas and tercero(expide(f), nif_t(f), ej, per, num, nif)), estado,
-               int(estado.lower().startswith('anulad')),
-               cuadre(f), X._plano(num + ' ' + nif + ' ' + nombre))
+               int(estado.lower().startswith('anulad')), cuadre(f),
+               _clase_emitida(_num(s1(f)), _num(s2(f)), _num(exenta(f)), causas(f), _num(no_suj(f)), pais(f)) if emitidas else
+               _clase_recibida(tipo(f), regimen(f), m_isp(f) == 'S', bien(f) == 'S', cuota, deducible, _num(reag(f)), pais(f)),
+               _num(reag(f)), X._plano(num + ' ' + nif + ' ' + nombre))
 
 
 # ------------------------------------------------------------------ consultas
@@ -395,6 +438,52 @@ def facturas_de_tercero(dir_cons, libro, nif_soc, nif, anio):
     finally:
         db.close()
     return [dict(zip(('num', 'expedicion', 'registro', 'periodo', 'tipo', 'base', 'cuota', 'total'), f)) for f in filas]
+
+
+def _periodo(mes):
+    return '%s-%s-01' % (mes[:4], mes[5:7])
+
+
+def clases(dir_cons, desde, hasta):
+    """De qué clase es cada factura para el SII (columna «clase»), con su base, su cuota (también la que liquida quien compra), su
+    periodo, su recargo de equivalencia y su tipo (F1, R1…), de «desde» a «hasta» ('2026/11'), sin las anuladas: para proponer el reparto del IVA por casillas (iva.py)."""
+    db = _consulta(dir_cons)
+    try:
+        return db.execute(
+            "SELECT CASE libro WHEN 'emitidas' THEN 'E' ELSE 'R' END, nif_soc, num_norm, nif_norm, clase, base, cuota + COALESCE(isp, 0), "
+            "periodo_txt, recargo, tipo "
+            "FROM facturas WHERE anulada = 0 AND libro IN ('emitidas', 'recibidas') AND periodo BETWEEN ? AND ?",
+            [_periodo(desde), _periodo(hasta)]).fetchall()
+    finally:
+        db.close()
+
+
+def sumas_del_mes(dir_cons, mes):
+    """{NIF de la sociedad: {'emitidas': {'facturas', 'base', 'cuota'}, 'recibidas': …}} de un periodo, sin las anuladas. La cuota
+    de las emitidas lleva el recargo de equivalencia; la de las recibidas, la que liquida quien compra y las compensaciones agrarias."""
+    db, out = _consulta(dir_cons), {}
+    try:
+        for lib, nif, n, base, cuota, isp, ded in db.execute(
+                "SELECT libro, nif_soc, COUNT(*), TOTAL(base), TOTAL(cuota) + TOTAL(CASE libro WHEN 'emitidas' THEN recargo ELSE compensacion END), "
+                "TOTAL(isp), TOTAL(deducible) FROM facturas WHERE libro IN "
+                "('emitidas', 'recibidas') AND periodo = ? AND anulada = 0 GROUP BY libro, nif_soc", [_periodo(mes)]):
+            out.setdefault(nif, {})[lib] = {'facturas': n, 'base': round(base, 2), 'cuota': round(cuota + isp, 2), 'deducible': round(ded, 2)}
+    finally:
+        db.close()
+    return out
+
+
+def facturas_del_mes(dir_cons, nif_soc, mes):
+    """Las facturas de una sociedad en un periodo, sin las anuladas, para ver cuáles no están igual en el libro."""
+    db = _consulta(dir_cons)
+    try:
+        filas = db.execute(
+            "SELECT libro, num, num_norm, nif_norm, nombre, expedicion, base, cuota + COALESCE(isp, 0) + CASE libro WHEN 'emitidas' THEN recargo ELSE "
+            "compensacion END FROM facturas WHERE libro IN ('emitidas', "
+            "'recibidas') AND periodo = ? AND nif_soc = ? AND anulada = 0 ORDER BY libro, expedicion, num", [_periodo(mes), nif_soc]).fetchall()
+    finally:
+        db.close()
+    return [dict(zip(('libro', 'num', 'num_norm', 'nif', 'nombre', 'fecha', 'base', 'cuota'), f)) for f in filas]
 
 
 # lo que lee filas_estadisticas de cada libro, en el orden de estadisticas.CAMPOS (en las emitidas, el registro
