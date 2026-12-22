@@ -815,7 +815,7 @@ function vistaDatos() {
   const hasta = campo({ value: f.hasta, class: 'campo m', style: 'width: 120px', 'aria-label': 'Hasta', oninput: (ev) => { f.hasta = ev.target.value; }, onkeydown: enter });
   const busca = campo({ value: f.busca, type: 'search', placeholder: 'Factura, NIF o nombre', style: 'flex: 1 1 200px; width: auto', 'aria-label': 'Buscar', oninput: (ev) => { f.busca = ev.target.value; }, onkeydown: enter });
   const filtros = el('div', { class: 'filtros' }, seg, soc, ver, por,
-    el('label', { class: 'rotulo' }, 'Desde', desde), el('label', { class: 'rotulo' }, 'Hasta', hasta), busca,
+    el('span', { class: 'fechas' }, el('label', { class: 'rotulo' }, 'Desde', desde), el('label', { class: 'rotulo' }, 'Hasta', hasta)), busca,
     el('button', { class: 'btn2', onclick: buscarDatos }, 'Buscar'));
   const partes = [filtros];
   const r = estado.dr;
