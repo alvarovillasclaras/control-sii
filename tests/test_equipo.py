@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import shutil
+import time
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -206,30 +207,35 @@ def test_unirse_desde_la_ventana_y_desde_la_consola(tmp_path, monkeypatch, tarea
 
 
 # ------------------------------------------------------------------ fase 2: un solo ordenador descarga, con candado
-def _sincronizar(origen, destino):
-    """Lo que hace OneDrive: lo publicado en una copia de la carpeta aparece en la otra. Los temporales «~$…» no se
-    sincronizan; además, el latido del candado los crea y los quita mientras se copia (una prueba que fallaba a veces)."""
-    shutil.copytree(os.path.join(origen, E.CARPETA), os.path.join(destino, E.CARPETA), dirs_exist_ok=True,
-                    ignore=shutil.ignore_patterns('~$*'))
-
-
-def _leer_json(ruta, espera=2.0):
-    """El JSON de ruta. En Windows, abrirlo justo cuando otro hilo lo sustituye (el latido del candado, con os.replace)
-    da PermissionError un instante: se reintenta (el programa, en equipo.leer, lo toma por «no hay» y vuelve a mirar)."""
-    import time
+def _insistir(funcion, *args, espera=2.0):
+    """funcion(*args). En Windows, abrir un fichero justo cuando otro hilo lo sustituye (el latido del candado, con
+    os.replace) da PermissionError un instante: se reintenta, como hace OneDrive (el programa, en equipo.leer, lo toma por
+    «no hay» y vuelve a mirar)."""
     fin = time.time() + espera
     while True:
         try:
-            with open(ruta, encoding='utf-8') as f:
-                return json.load(f)
+            return funcion(*args)
         except PermissionError:
             if time.time() > fin:
                 raise
             time.sleep(0.01)
 
 
+def _sincronizar(origen, destino):
+    """Lo que hace OneDrive: lo publicado en una copia de la carpeta aparece en la otra. Los temporales «~$…» no se
+    sincronizan; además, el latido del candado los crea y los quita mientras se copia."""
+    shutil.copytree(os.path.join(origen, E.CARPETA), os.path.join(destino, E.CARPETA), dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns('~$*'), copy_function=lambda a, b: _insistir(shutil.copy2, a, b))
+
+
+def _leer_json(ruta):
+    def leer():
+        with open(ruta, encoding='utf-8') as f:
+            return json.load(f)
+    return _insistir(leer)
+
+
 def test_el_candado_de_la_descarga(tmp_path, monkeypatch, tareas):
-    import time
     ana = _ana(tmp_path, monkeypatch)
     _publicar_todo(tmp_path, monkeypatch, ana)
     _, _, compartida = _luis(tmp_path, monkeypatch, ana)
