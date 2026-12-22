@@ -164,6 +164,9 @@ def guia(cfg):
                        ['Fuera de plazo', 'no está en el SII y ya ha pasado ese plazo'],
                        ['Solo en el SII', 'está en el SII pero no en tu libro de IVA'],
                        ['Proveedor que no tenemos', 'un proveedor la ha declarado a tu nombre y no está en tu contabilidad']),
+                ('p', 'El plazo se cuenta desde la fecha de la factura en las emitidas y desde la fecha contable de tu libro '
+                      'en las recibidas. La AEAT cuenta las recibidas desde el día en que entraron en tu programa: si las '
+                      'contabilizas con otra fecha, el plazo real puede acabar antes o después.'),
                 ('p', 'Las facturas de proveedores de un mes posterior al último de tu libro no cuentan como que faltan: '
                       'se dicen aparte y se revisan cuando actualices el libro.'),
                 ('p', 'La pantalla enseña la última comparación, con una barra por tipo y la lista de facturas para '
@@ -299,8 +302,10 @@ def guia(cfg):
                       'factura o una sociedad, al comparar te propone corregirlo. Si una factura sí se envió, revisa el '
                       'número: se compara sin espacios ni signos, pero tiene que ser el mismo.'),
                 ('h', 'Qué festivos cuenta el plazo'),
-                ('p', 'Los nacionales, calculados para cualquier año (incluido el Viernes Santo). Para descontar también los '
-                      'de tu comunidad o tu municipio, escribe una fecha por línea (`2027-02-28`) en `%s`.' % r['festivos']),
+                ('p', 'Los nacionales, que son los que descuenta la AEAT, calculados para cualquier año (incluido el Viernes '
+                      'Santo). El plazo acaba con su último día hábil: lo que se envía el fin de semana o el festivo siguiente '
+                      'ya llega tarde. Si aun así quieres descontar otros días, escribe una fecha por línea (`2027-02-28`) en '
+                      '`%s`.' % r['festivos']),
                 ('nota', 'Si nada de esto lo resuelve, usa «Enviar un problema».')]),
             _tema('enviar', 'Enviar un problema', 'Un informe del fallo, para que lo envíes tú', [
                 ('p', 'Cuenta qué ha pasado en el cuadro grande (Intro cambia de línea; [[Ctrl]] + [[Intro]] acepta). Control '

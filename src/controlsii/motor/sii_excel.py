@@ -14,7 +14,8 @@ from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter as L
 from openpyxl.worksheet.filters import AutoFilter
 from openpyxl.worksheet.table import Table, TableColumn, TableStyleInfo
-from sii_comun import num, fnum, fecha, dias_habiles, plazo_sii, limite_sii, LIBRO_R, LIBRO_E, config
+from sii_comun import (num, fnum, fecha, dias_habiles, plazo_sii, plazo_vencido, ultimo_habil, limite_sii, LIBRO_R, LIBRO_E,
+                       config)
 from sii_consolidado import MARCA_TERCERO
 
 AZUL, VERDE, NARANJA, MORADO, GRIS = '1F4E78', '375623', 'C65911', '7030A0', '7F7F7F'
@@ -746,6 +747,11 @@ def incidencias(cab_r, filas_r, cab_e, filas_e, festivos, base_r, cuota_r, prov,
         lim = limite_sii(int(ej), int(per), festivos) if ej.isdigit() and per.isdigit() and fp else None
         return lim if lim and fp.date() > lim else None
 
+    def dias_tarde(n, plazo, fp):
+        """'5 días hábiles'; si se envió en el fin de semana o el festivo que siguen al último, también cuándo acabó."""
+        return '%d días hábiles%s' % (n, '' if n > plazo else ': el plazo acabó el %s' % (
+            ultimo_habil(fp.date(), festivos).strftime('%d/%m/%Y')))
+
     NR = 'Nombre o Razón Social Factura Emisor'
     for r in filas_r:
         fp, frc, fex = fecha(g(XR, r, 'Fecha Presentación')), fecha(g(XR, r, 'Fecha Registro Contable')), fecha(g(XR, r, 'Fecha Expedición'))
@@ -757,9 +763,9 @@ def incidencias(cab_r, filas_r, cab_e, filas_e, festivos, base_r, cuota_r, prov,
                             'Límite: %s' % lim.strftime('%d/%m/%Y')))
         if frc and fp:
             n = dias_habiles(frc, fp, festivos)
-            if n and n > plazo:
+            if n and plazo_vencido(n, plazo, fp.date(), festivos):
                 out.append(fila('2. Más de 4 días hábiles entre registro contable y presentación', 'Recibida', XR, r, prov, NR,
-                                base_r, cuota_r, '%d días hábiles' % n))
+                                base_r, cuota_r, dias_tarde(n, plazo, fp)))
         if fex and frc and frc > fex + relativedelta(months=4):
             out.append(fila('3. Registrada más de 4 meses después de su expedición', 'Recibida', XR, r, prov, NR, base_r,
                             cuota_r, '%d días' % (frc - fex).days))
@@ -794,11 +800,11 @@ def incidencias(cab_r, filas_r, cab_e, filas_e, festivos, base_r, cuota_r, prov,
                             'Límite: %s' % lim.strftime('%d/%m/%Y'), freg=False))
         if fex and fp:
             n = dias_habiles(fex, fp, festivos)
-            if n and n > plazo:
+            if n and plazo_vencido(n, plazo, fp.date(), festivos):
                 por = '' if not tercero else (' (8 de plazo: la expide un tercero o el destinatario)' if plazo == 8 else
                                               ' (4 de plazo: es rectificativa, aunque la expida un tercero)')
                 out.append(fila('6. Emitida presentada con más de 4 días hábiles desde su expedición', 'Emitida', XE, r, cli,
-                                NE, base_e, cuota_e, '%d días hábiles%s' % (n, por), freg=False))
+                                NE, base_e, cuota_e, dias_tarde(n, plazo, fp) + por, freg=False))
         if g(XE, r, 'Factura Modificada') == 'Si':
             fu = fecha(g(XE, r, 'Fecha Última Modificación'))
             out.append(fila('7. Emitida modificada tras su presentación', 'Emitida', XE, r, cli, NE, base_e, cuota_e,

@@ -142,18 +142,22 @@ def test_incidencias_de_plazo_segun_la_factura():
     marca = {'Factura emitida por terceros o destinatario': 'S'}
     rec = [presentada('recibidas', 'R-4', '02-11-2026', '06-11-2026'),
            presentada('recibidas', 'R-5', '02-11-2026', '09-11-2026'),
+           presentada('recibidas', 'R-SAB', '02-11-2026', '07-11-2026'), presentada('recibidas', 'R-DOM', '03-11-2026', '08-11-2026'),
            presentada('recibidas', 'R-16', '14-12-2026', '16-12-2026'),
            presentada('recibidas', 'R-ABONO', '14-12-2026', '16-12-2026', **{'Tipo de factura': 'R1', 'Cuota Deducible': '-21,00'}),
            presentada('recibidas', 'R-AUMENTO', '14-12-2026', '16-12-2026', **{'Tipo de factura': 'R1', 'Cuota Deducible': '21,00'})]
     emi = [presentada('emitidas', 'E-5', '02-11-2026', '09-11-2026'),
            presentada('emitidas', 'T-8', '02-11-2026', '12-11-2026', **marca),
            presentada('emitidas', 'T-9', '02-11-2026', '13-11-2026', **marca),
+           presentada('emitidas', 'T-SAB', '03-11-2026', '14-11-2026', **marca),
            presentada('emitidas', 'T-R', '02-11-2026', '09-11-2026', **dict(marca, **{'Tipo de factura': 'R1'})),
            presentada('emitidas', 'E-16', '14-12-2026', '16-12-2026')]
     inc = XL.incidencias(cabs['recibidas'], rec, cabs['emitidas'], emi, festivos_nacionales([2026]),
                          *[f for _ in range(2) for f in (lambda r: 0.0, lambda r: 0.0, lambda r: 'X')])
     plazos = {(x[0][0], x[4]): x[-1] for x in inc if x[0][0] in '126'}
-    assert plazos == {('2', 'R-5'): '5 días hábiles', ('1', 'R-16'): 'Límite: 15/12/2026', ('1', 'R-AUMENTO'): 'Límite: 15/12/2026',
+    assert plazos == {('2', 'R-5'): '5 días hábiles', ('2', 'R-SAB'): '4 días hábiles: el plazo acabó el 06/11/2026',
+                      ('6', 'T-SAB'): '8 días hábiles: el plazo acabó el 13/11/2026 (8 de plazo: la expide un tercero o el '
+                                      'destinatario)', ('1', 'R-16'): 'Límite: 15/12/2026', ('1', 'R-AUMENTO'): 'Límite: 15/12/2026',
                       ('6', 'E-5'): '5 días hábiles', ('1', 'E-16'): 'Límite: 15/12/2026',
                       ('6', 'T-9'): '9 días hábiles (8 de plazo: la expide un tercero o el destinatario)',
                       ('6', 'T-R'): '5 días hábiles (4 de plazo: es rectificativa, aunque la expida un tercero)'}

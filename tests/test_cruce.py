@@ -29,8 +29,8 @@ def conta(libro, num, total, cuota, fecha=date(2026, 11, 3), f_contab=None, nif=
             'fecha_real': True, 'base': total - cuota, 'cuota': cuota, 'total': total, 'origen': 'libro.xlsx (fila 2)'}
 
 
-def cruzar(facturas, emi=(), rec=()):
-    res, solo, cob = X.cruzar(list(facturas), list(emi), list(rec), HOY, FEST, date(2026, 1, 1))
+def cruzar(facturas, emi=(), rec=(), hoy=HOY):
+    res, solo, cob = X.cruzar(list(facturas), list(emi), list(rec), hoy, FEST, date(2026, 1, 1))
     return {r['numero']: r for r in res}, solo, cob
 
 
@@ -42,7 +42,8 @@ def test_correcta_aunque_cambie_el_formato_del_numero():
 def test_importe_distinto():
     r, _, _ = cruzar([conta('R', 'A1', 1210, 210)], rec=[sii('R', 'A1', 1331, 231)])
     assert r['A1']['resultado'] == 'Importe distinto'
-    assert 'cuota SII 231.00 / contabilidad 210.00' in r['A1']['detalle']
+    assert 'cuota SII 231,00 / contabilidad 210,00' in r['A1']['detalle']
+    assert (X._eu(1294), X._eu(-1234567.891), X._eu(-0.001)) == ('1.294,00', '-1.234.567,89', '0,00')
 
 
 def test_dentro_de_la_tolerancia_es_correcta():
@@ -93,6 +94,18 @@ def test_compensacion_reagyp_no_es_diferencia():
 def test_plazo_de_4_dias_habiles(fecha, esperado):
     r, _, _ = cruzar([conta('E', 'N1', 121, 21, fecha=fecha)])
     assert r['N1']['resultado'] == esperado
+
+
+def test_en_fin_de_semana_el_plazo_ya_ha_acabado():
+    """Las del lunes 14/12/2026 tienen hasta el viernes 18: si se compara el sábado o el domingo, ya van tarde."""
+    lunes, martes = conta('E', 'L', 121, 21, fecha=date(2026, 12, 14)), conta('E', 'M', 121, 21, fecha=date(2026, 12, 15))
+    r, _, _ = cruzar([lunes, martes], hoy=date(2026, 12, 18))
+    assert r['L']['resultado'] == r['M']['resultado'] == 'Pendiente (en plazo)'
+    assert r['L']['detalle'] == '4 días hábiles desde la fecha de la factura (14/12/2026)'
+    for dia in (19, 20):
+        r, _, _ = cruzar([lunes, martes], hoy=date(2026, 12, dia))
+        assert r['L']['resultado'] == 'FUERA DE PLAZO' and r['M']['resultado'] == 'Pendiente (en plazo)'
+        assert r['L']['detalle'] == '4 días hábiles desde la fecha de la factura (14/12/2026): el plazo acabó el 18/12/2026'
 
 
 def test_8_dias_para_los_clientes_a_los_que_factura_un_tercero():

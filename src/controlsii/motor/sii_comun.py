@@ -243,6 +243,7 @@ def dias_habiles(d1, d2, festivos):
 # - Rectificativas: 4, las expida quien las expida, y sin ese tope; salvo la recibida que aumenta lo deducido, que va
 #   como las demás recibidas (letra d).
 # - En 2017, el primer año del SII, eran 8 para todas.
+# El plazo acaba con el último de esos días: lo que llega el sábado, el domingo o el festivo que lo siguen, llega tarde.
 PLAZO, PLAZO_TERCEROS, PLAZO_2017 = 4, 8, 8
 
 
@@ -256,6 +257,18 @@ def plazo_sii(emitida, anio, tipo='', tercero=False, deducible=0.0):
     else:
         dias = PLAZO_TERCEROS if emitida and tercero and not rectificativa else PLAZO
     return dias, not rectificativa or (not emitida and deducible > 0)
+
+
+def ultimo_habil(dia, festivos):
+    """Ese día, si es hábil, o el último que lo fue."""
+    while dia.weekday() > 4 or dia in festivos:
+        dia -= timedelta(days=1)
+    return dia
+
+
+def plazo_vencido(dias, plazo, dia, festivos):
+    """Si en ese día (date) ya había acabado un plazo de tantos días hábiles. dias: los que habían pasado (dias_habiles)."""
+    return dias > plazo or (dias == plazo and ultimo_habil(dia, festivos) != dia)
 
 
 def limite_sii(ejercicio, mes, festivos):

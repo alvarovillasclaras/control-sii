@@ -348,7 +348,7 @@ El del [artículo 69 bis del Reglamento del IVA](https://www.boe.es/buscar/act.p
 | **Recibida** | 4 días desde el registro contable | antes del día 16 del mes siguiente |
 | **Rectificativa** | 4 días, la expida quien la expida | solo la recibida que aumenta el IVA que deduces: antes del día 16 del mes siguiente |
 
-Si el día 15 no es hábil, el límite pasa al primero que lo sea. En 2017, el primer año del SII, eran 8 días para todas.
+Si el día 15 no es hábil, el límite pasa al primero que lo sea. El plazo acaba con su último día hábil: lo que se envía el fin de semana o el festivo siguiente ya llega tarde. En 2017, el primer año del SII, eran 8 días para todas.
 
 Quién expide cada emitida lo dice el propio libro del SII. Tu contabilidad no lo dice, así que en la comparación una factura que aún no está en el SII tiene 8 días si la última de ese cliente la expidió un tercero.
 

@@ -12,7 +12,7 @@ from heapq import heappush, heapreplace
 from controlsii import cruce  # noqa: F401  (pone a mano los módulos del motor)
 from controlsii import extraer as X
 from controlsii.nif import normalizar as nif_norm
-from sii_comun import PLAZO, limite_sii, plazo_sii  # la regla del plazo, la misma que usa el Excel de cada sociedad
+from sii_comun import PLAZO, limite_sii, plazo_sii, plazo_vencido  # la regla del plazo, la misma del Excel de cada sociedad
 from sii_consolidado import quien_expide
 
 # sanción por llevar el SII con retraso (art. 200.3 de la Ley General Tributaria): un 0,5 % del importe de cada factura,
@@ -134,11 +134,11 @@ class _Plazos:
         if inicio:
             n = self._fecha(presentacion) - self._fecha(inicio) if presentacion > inicio else 0
         antes_del_16 = not periodo or presentacion <= self._limite(periodo)
-        if antes_del_16 and (n is None or n <= PLAZO):
+        if antes_del_16 and (n is None or n < PLAZO):
             return False, n, desde  # lo normal: en plazo sea la factura que sea
         plazo, tope = plazo_sii(emitida, int(inicio[:4]) if inicio else None, tipo, tercero, deducible)
-        if n is not None and n > plazo:
-            return True, n, desde
+        if n is not None and n >= plazo and plazo_vencido(n, plazo, date.fromisoformat(presentacion), self.festivos):
+            return True, n, desde if n > plazo else desde + '; se envió después, en un día no hábil'
         if tope and not antes_del_16:
             return True, n, 'después del día 15 del mes siguiente'
         return False, n, desde

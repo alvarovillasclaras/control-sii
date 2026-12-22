@@ -149,6 +149,19 @@ def test_el_tope_del_dia_15_vale_para_las_emitidas_y_no_para_las_rectificativas(
     assert S.retraso('recibidas', dict(oct_, presentacion=date(2026, 11, 17)), []) == (True, 3, tope)
 
 
+def test_en_fin_de_semana_tras_el_ultimo_dia_ya_es_tarde():
+    """Una emitida del lunes 2/11/2026 tiene hasta el viernes 6: enviada el sábado llega tarde, aunque sean 4 días hábiles."""
+    def emitida(dia, **v):
+        r = {'expedicion': date(2026, 11, 2), 'presentacion': date(2026, 11, dia), 'periodo': date(2026, 11, 1), 'tipo': 'F1'}
+        return S.retraso('emitidas', dict(r, **v), [])
+    assert emitida(6) == (False, 4, 'desde la expedición')
+    assert emitida(7) == emitida(8) == (True, 4, 'desde la expedición; se envió después, en un día no hábil')
+    assert emitida(9) == (True, 5, 'desde la expedición')
+    assert emitida(7, tercero=True) == (False, 4, 'desde la expedición')  # con 8 días de plazo
+    assert emitida(12, tercero=True)[0] is False and emitida(14, tercero=True)[0] is True
+    assert emitida(7, expedicion=date(2026, 11, 3))[0] is False  # sábado, con el lunes por delante
+
+
 def test_un_festivo_en_domingo_no_cuenta_dos_veces():
     """El 1 de mayo de 2022 fue domingo: del jueves 28 de abril al jueves 5 de mayo hay cinco días hábiles, no cuatro."""
     r = {'periodo': date(2022, 4, 1), 'registro': date(2022, 4, 28), 'presentacion': date(2022, 5, 5)}
