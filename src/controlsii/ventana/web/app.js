@@ -1197,17 +1197,20 @@ function vistaComparar() {
   }
   if (!c.hay) {
     return el('div', { class: 'tarjeta pila' }, el('h2', { text: 'Aún no has comparado con tu contabilidad' }),
-      el('div', { style: 'max-width: 720px', text: 'Exporta de tu programa contable el libro de IVA (Excel o CSV) de emitidas y de recibidas y déjalo en la carpeta «2. Libros contables», dentro de la carpeta de cada sociedad (o en la raíz si trae todas). La primera vez te preguntará qué columna es cada dato.' }),
+      el('div', { style: 'max-width: 720px', text: 'Exporta de tu programa contable el libro de IVA (Excel o CSV) de emitidas y de recibidas y déjalo en la carpeta «2. Libros contables», dentro de la carpeta de cada sociedad (o en la raíz si trae todas). La primera vez te enseñará qué ha encontrado para que lo confirmes.' }),
       el('div', { class: 'botones' }, comparar, el('button', { class: 'btn2', onclick: () => ir('carpeta', 'accion') }, 'Abrir la carpeta')));
   }
   const t = c.totales || {};
   const cuenta = Object.fromEntries(TIPOS_COMP.map(([k]) => [k, t[k] || 0]));
   const revisar = TIPOS_COMP.reduce((a, [k]) => a + cuenta[k], 0);
+  const luego = t.proveedores_posteriores || 0;  // no se puede decir que falten: el libro aún no llega a su mes
   const partes = [el('section', { class: 'tarjeta pila' },
     el('div', { class: 'botones', style: 'align-items: baseline' },
       el('h2', { class: 'grande' }, el('span', { class: 'm', text: ent(revisar) }), revisar === 1 ? ' factura para revisar' : ' facturas para revisar'),
       el('span', { style: 'color: var(--texto-2)' }, 'de ', el('span', { class: 'm', text: ent(t.facturas || 0) }), ' comparadas · ', el('span', { class: 'm', text: ent(t.ok || 0) }), ' correctas · comparación del ', el('span', { class: 'm', text: c.fecha }))),
     ...barraYLeyenda(TIPOS_COMP, cuenta, estado.compFiltro, (k) => { estado.compFiltro = k; pintar(); }),
+    luego ? el('div', { class: 'nota' }, el('span', { class: 'm', text: ent(luego) }), luego === 1 ? ' factura de proveedor es' : ' facturas de proveedores son',
+      ' de un mes posterior a tu libro de IVA: no cuenta' + (luego === 1 ? '' : 'n') + ' hasta que lo actualices.') : null,
     el('div', { class: 'botones' }, c.excel ? el('button', { class: 'btn2', onclick: async () => { if (!(await api().abrir(c.excel))) cs.aviso('No encuentro el informe: puede que lo hayas movido'); } }, 'Abrir el informe') : null, comparar))];
   const filas = (c.incidencias || []).filter((x) => estado.compFiltro === 'todas' || x.tipo === estado.compFiltro);
   const info = Object.fromEntries(TIPOS_COMP.map(([k, txt, cl]) => [k, [txt, cl]]));

@@ -12,7 +12,7 @@ import json
 import os
 import re
 import unicodedata
-from collections import OrderedDict, defaultdict
+from collections import Counter, OrderedDict, defaultdict
 from datetime import date, datetime, timedelta
 
 from controlsii import config as C
@@ -100,6 +100,8 @@ PALABRAS_E = ('emitid', 'expedid', 'venta', 'repercutid', 'cliente', 'ingreso')
 PALABRAS_R = ('recibid', 'compra', 'soportad', 'proveedor', 'gasto', 'acreedor')
 INGLES_E = r'\b(sales?|customers?|credit memo|cash sale|cash refund|output tax|issued)\b'
 INGLES_R = r'\b(purchases?|vendors?|suppliers?|bills?|bill credit|input tax|received)\b'
+# NetSuite en español: «Factura», a secas, es la del proveedor (la de venta es «Factura de venta»)
+NETSUITE_ES = {'factura': 'R', 'credito de factura': 'R', 'nota de credito': 'E'}
 TIPOS_RECARGO = (0.052, 0.014, 0.005, 0.0175, 0.0062, 0.026)  # recargo de equivalencia (y los de antes de 2012)
 
 
@@ -410,7 +412,8 @@ def proponer_columnas(cabecera):
 
     def libre(i, campo):
         return i not in asignadas and cols[i] and not (campo in IMPORTES and _es_tasa(cols[i])) and \
-            not (campo in ('base', 'cuota') and _no_deducible(cols[i]))
+            not (campo in ('base', 'cuota') and _no_deducible(cols[i])) and \
+            not (campo == 'tipo' and 'cambio' in cols[i].split())  # «Tipo de cambio»: el de la moneda, no el del IVA
 
     for varias, exacta in ((True, True), (True, False), (False, True), (False, False)):
         for campo, (_, _, sins) in SINONIMOS.items():
@@ -569,6 +572,7 @@ class Formato:
                     if self.columnas.get('tipo') == i:
                         del self.columnas['tipo']
                     self.columnas['libro'] = i
+        self._tipos_de_netsuite()
         self._leer_titulo()
         self.fecha_us = self._fechas_us()
 
@@ -629,6 +633,14 @@ class Formato:
             if all(libros) and len(set(libros)) == 2:
                 return i
         return None
+
+    def _tipos_de_netsuite(self):
+        """Los tipos de transacción de NetSuite en español que por sí solos no dicen si es una venta o una compra. Se le
+        reconoce porque distingue «Factura de venta» de «Factura». No cambia lo que ya haya contestado la persona."""
+        valores = {norm_txt(v) for v in self.valores_libro()}
+        if {'factura', 'factura de venta'} <= valores | set(self.mapa_libro):
+            for v in valores & set(NETSUITE_ES):
+                self.mapa_libro.setdefault(v, NETSUITE_ES[v])
 
     def _leer_titulo(self):
         """El año de las fechas que vienen sin él («21/06» en a3ASESOR): el del título del listado o el del fichero."""
@@ -691,9 +703,54 @@ class Formato:
             f.append('fecha')
         return f
 
-    def asignar_sociedades(self, sociedades):
+    def _claves(self, f):
+        """{(nº, NIF)} con los que la factura de una fila puede estar en el SII: con su número, con la serie delante o con
+        el número del proveedor."""
+        def dato(campo):
+            i = self.columnas.get(campo)
+            return _texto(f[i]) if isinstance(i, int) and i < len(f) else ''
+        nif = nif_norm(dato('nif') or dato('nif_ue'))
+        numero = sin_tipo_documento(dato('numero'))
+        nums = [numero, sin_tipo_documento(dato('numero_proveedor'))] + ([dato('serie') + numero] if numero else [])
+        return frozenset((num_factura_norm(n), nif) for n in nums if num_factura_norm(n)) if nif else frozenset()
+
+    def segun_el_sii(self, campo, indice):
+        """Qué es cada valor de la columna «campo» ('libro': emitida o recibida; 'sociedad': de quién es), buscando sus
+        facturas en el SII. Los nombres cambian (NetSuite llama «Factura» a la del proveedor; una sociedad puede tener otra
+        denominación en Hacienda); las facturas, no. Sin columna «libro», dice qué es el fichero entero (el valor '').
+        Lo que ya dice el propio texto («Repercutido») no se mira: hay programas que ponen también en el libro de emitidas
+        las compras con inversión del sujeto pasivo, que en el SII son recibidas.
+        indice: las facturas del SII por número y contraparte (cruce.indice_facturas).
+        Devuelve {valor: ('E', 'R' o el NIF de la sociedad, cuántas facturas lo dicen, cuántas tiene)}, solo de los que
+        se ven claros: lo dice al menos una de cada cuatro y más del doble que cualquier otra cosa."""
+        i = self.columnas.get(campo)
+        if not indice or (i is None and campo != 'libro'):
+            return {}
+        sabidos = {v for v in self.valores_libro() if libro_de_texto(v) or 'auto' in norm_txt(v)} if campo == 'libro' else ()
+        bases = defaultdict(lambda: defaultdict(float))  # valor -> {claves de la factura: su base, sumadas sus líneas}
+        for f in self.filas:
+            v = str(f[i]).strip() if i is not None and i < len(f) and f[i] not in (None, '') else ''
+            if (v or i is None) and v not in sabidos and not es_fila_total(f, self.columnas):
+                claves = self._claves(f)
+                if claves:
+                    bases[v][claves] += sum(importe(f[x]) or 0 for x in self._ids('base') if x < len(f))
+        out = {}
+        for v, facturas in bases.items():
+            cuenta = Counter()
+            for claves, base in facturas.items():
+                # de quién es: también con el mismo importe, que dos sociedades pueden numerar igual (1, 2, 3…) las del
+                # mismo cliente
+                cuenta.update({r['libro'] if campo == 'libro' else r['NIF_Titular'] for k in claves for r in indice.get(k, ())
+                               if campo == 'libro' or abs(abs(r['base']) - abs(base)) <= TOL})
+            (que, n), (_, otro) = (cuenta.most_common(2) + [(None, 0)] * 2)[:2]
+            if n and n * 4 >= len(facturas) and n > otro * 2:
+                out[v] = (que, n, len(facturas))
+        return out
+
+    def asignar_sociedades(self, sociedades, indice=None):
         """Valores de la columna «Sociedad» -> NIF de una sociedad configurada, '-' (no es nuestra) o None (no se sabe).
-        Devuelve {valor: (destino, nº de filas, automático)}."""
+        Lo dicen, por este orden, el NIF, sus facturas en el SII (indice: función que devuelve el de segun_el_sii) y el
+        parecido del nombre. Devuelve {valor: (destino, nº de filas, automático)}."""
         i = self.columnas.get('sociedad')
         if i is None:
             return {}
@@ -703,13 +760,16 @@ class Formato:
             if v and norm_txt(v) not in ('total', 'totales'):
                 cuenta[v] += 1
         nifs = {s['nif'] for s in sociedades}
-        out = {}
+        out, segun = {}, None
         for v, n in cuenta.items():
             guardado = self.mapa_sociedad.get(norm_txt(v))
             if guardado and (guardado == '-' or guardado in nifs):
                 out[v] = (guardado, n, False)
-            else:
-                out[v] = (sociedad_probable(v, sociedades), n, True)
+                continue
+            if segun is None:  # solo si hay alguna sin confirmar: recorre el fichero entero
+                segun = self.segun_el_sii('sociedad', indice() if indice else None)
+            quien = nif_norm(v) if nif_norm(v) in nifs else segun.get(v, (None,))[0]
+            out[v] = (quien if quien in nifs else sociedad_probable(v, sociedades), n, True)
         self.soc_por_valor = {v: d for v, (d, _, _) in out.items()}
         return out
 
@@ -788,13 +848,19 @@ class Formato:
                 break
         return vals
 
-    def libro_detectado(self):
-        """'E', 'R', 'columna' (va en una columna) o None si no se sabe."""
+    def libro_detectado(self, indice=None):
+        """'E', 'R', 'columna' (va en una columna) o None si no se sabe. Lo dicen el título, el nombre del fichero o las
+        columnas; si no, sus facturas en el SII (indice: función que devuelve el de segun_el_sii)."""
         if 'libro' in self.columnas:
             return 'columna'
-        recordado = libro_recordado(self.ruta, self.hoja)
-        if recordado:
-            return recordado
+        dicho = libro_recordado(self.ruta, self.hoja) or self.libro_del_titulo()
+        if dicho:
+            return dicho
+        segun = self.segun_el_sii('libro', indice() if indice else None).get('')
+        return segun[0] if segun else self.libro_defecto
+
+    def libro_del_titulo(self):
+        """'E' o 'R' según el nombre de la hoja o del fichero, o los títulos de las columnas; None si no lo dicen."""
         for t in ([self.hoja] if self.hoja else []) + [os.path.splitext(os.path.basename(self.ruta))[0],
                                                          self.hojas[self.ih][0]]:
             lb = libro_de_texto(t)
@@ -806,14 +872,16 @@ class Formato:
                                    'supplier', 'input tax'))
         if e != r:
             return 'E' if e > r else 'R'
-        return self.libro_defecto
+        return None
 
     def guardar(self, libro=None):
         perfil = {'columnas': {k: ([self.cabecera[x] for x in i] if isinstance(i, list) else self.cabecera[i])
                                for k, i in self.columnas.items()},
                   'ejemplo_fichero': os.path.basename(self.ruta), 'guardado': date.today().isoformat()}
         if libro in ('E', 'R'):
-            perfil['libro'] = libro
+            self.libro_defecto = libro
+        if self.libro_defecto:
+            perfil['libro'] = self.libro_defecto
         if self.mapa_libro:
             perfil['valores_libro'] = self.mapa_libro
         if self.mapa_sociedad:

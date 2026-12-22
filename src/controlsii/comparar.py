@@ -10,6 +10,35 @@ from controlsii import ui
 from controlsii.ui import escape as _e
 
 ETIQ_LIBRO = {'E': 'Emitidas', 'R': 'Recibidas', 'columna': 'Las dos (según una columna)'}
+_ES = {'E': 'emitidas', 'R': 'recibidas', '-': 'no es una factura'}
+
+
+class _Sii:
+    """El SII descargado. Se lee una sola vez y cuando hace falta: para reconocer un libro o para cruzarlo."""
+
+    def __init__(self, descargas):
+        self.descargas, self._datos, self._indice = descargas, None, None
+
+    def datos(self):
+        """(emitidas, recibidas), o None si aún no se ha descargado nada."""
+        if self._datos is None:
+            try:
+                self._datos = X.cargar_sii(self.descargas)
+            except SystemExit:
+                self._datos = ()
+        return self._datos or None
+
+    def indice(self):
+        """Dónde está cada factura (cruce.indice_facturas)."""
+        if self._indice is None:
+            self._indice = X.indice_facturas(*(self.datos() or ([], [])))
+        return self._indice
+
+
+def _estan(n, de):
+    """Cuántas de las facturas de un valor se han encontrado donde se dice."""
+    return 'su única factura está' if de == 1 else 'sus %d facturas están' % de if n == de else \
+        '%d de sus %d facturas están' % (n, de)
 
 
 def _corregir_columnas(fmt):
@@ -50,37 +79,96 @@ def _mostrar(fmt):
     ui.tabla(['Dato', 'Columna del fichero', 'Ejemplo'], filas)
 
 
-def _preguntar_valores_libro(fmt):
-    """Pregunta qué libro es cada valor de la columna emitida/recibida que no se reconoce solo (p. ej. «Nota de crédito»)."""
-    valores = fmt.valores_libro()
-    conocidos = [(v, l) for v, l in valores.items() if l]
-    if conocidos:
-        ui.texto('Columna «%s»:' % _e(str(fmt.cabecera[fmt.columnas['libro']])))
-        for v, l in conocidos:
-            ui.info('  %s → %s' % (_e(v), {'E': 'emitidas', 'R': 'recibidas', '-': 'no es una factura'}[l]))
-    for v, l in valores.items():
-        if l:
-            continue
-        n = sum(1 for f in fmt.filas if fmt.columnas['libro'] < len(f) and str(f[fmt.columnas['libro']]).strip() == v)
+def _preguntar_valores_libro(fmt, sii):
+    """Qué es cada valor de la columna emitida/recibida. Lo que no dice el propio texto («Nota de crédito») se mira en el
+    SII, donde sus facturas están en un libro o en el otro, y se confirma. Solo se pregunta lo que no se puede saber."""
+    i = fmt.columnas['libro']
+    segun, es = fmt.segun_el_sii('libro', sii.indice()), {}
+    for v, lb in fmt.valores_libro().items():
+        es[v] = lb if lb == '-' else segun.get(v, (lb,))[0]
+    deducidos = [v for v, lb in es.items() if lb and not L.libro_de_texto(v)]
+    if any(es.values()):
+        ui.texto('Columna «%s»:' % _e(str(fmt.cabecera[i])))
+        for v, lb in es.items():
+            if lb:
+                por = '  [dim](%s ahí en el SII)[/]' % _estan(*segun[v][1:]) if v in segun and lb != '-' else ''
+                ui.info('  %s → %s%s' % (_e(v), _ES[lb], por))
+    preguntar = [v for v, lb in es.items() if not lb]
+    if deducidos and not ui.si_no('¿Es correcto?', True):
+        preguntar = deducidos + preguntar
+    for v in preguntar:
+        n = sum(1 for f in fmt.filas if i < len(f) and str(f[i]).strip() == v)
         k = ui.elegir('«%s» (%d filas) es…' % (_e(v), n),
                       ['Factura emitida (venta o abono a cliente)', 'Factura recibida (compra o abono de proveedor)',
-                       'No es una factura (no leer)'], 1)
-        fmt.mapa_libro[L.norm_txt(v)] = 'ER-'[k]
+                       'No es una factura (no leer)'], 'ER-'.index(es[v] or 'E') + 1)
+        es[v] = 'ER-'[k]
+    fmt.mapa_libro.update({L.norm_txt(v): es[v] for v in deducidos + preguntar})
+    fmt.signos = {}  # dependen de qué filas son de cada libro
 
 
-def _confirmar_sociedades(fmt, sociedades, interactivo, siempre=False):
+def _corregir_guardado(fmt, libro, sociedades, interactivo, sii, dichos):
+    """Lo que se guardó de un formato y el SII desmiente: un fichero de recibidas leído como de emitidas, la «Factura» de
+    NetSuite, una sociedad dada por ajena porque en la contabilidad se llama de otra forma… Lo corrige si la persona
+    quiere; sin nadie delante, solo avisa. dichos: lo ya preguntado o avisado en esta comparación.
+    Devuelve (libro, avisos)."""
+    nom = {s['nif']: s['nombre'] for s in sociedades}
+    avisos, cambia = [], False
+
+    def corrige(que, como, segun, donde):
+        if (fmt.firma, que) in dichos:
+            return False
+        dichos.add((fmt.firma, que))
+        txt = '«%s» se guardó %s, pero %s %s' % (que, como, _estan(*segun[1:]), donde)
+        if not interactivo:
+            avisos.append(txt + ': compara desde el menú para corregirlo.')
+            return False
+        ui.aviso(_e(txt) + '.')
+        return ui.si_no('¿Lo corrijo?', True)
+
+    por_libro = fmt.segun_el_sii('libro', sii.indice()) if fmt.mapa_libro or libro != 'columna' else {}
+    for v, segun in por_libro.items():
+        tiene = fmt.mapa_libro.get(L.norm_txt(v)) if v else None if fmt.libro_del_titulo() else libro
+        if tiene in (None, '-', segun[0]):  # «no es una factura (no leer)» lo ha querido así
+            continue
+        if corrige(v or fmt.nombre_fuente, 'como %s' % _ES[tiene], segun, 'en las %s del SII' % _ES[segun[0]]):
+            if v:
+                fmt.mapa_libro[L.norm_txt(v)] = segun[0]
+                cambia = True
+            else:
+                libro = segun[0]
+                L.recordar_libro(fmt.ruta, libro, fmt.hoja)
+    for v, segun in (fmt.segun_el_sii('sociedad', sii.indice()) if fmt.mapa_sociedad else {}).items():
+        tiene = fmt.mapa_sociedad.get(L.norm_txt(v))
+        if tiene in (None, segun[0]) or segun[0] not in nom:
+            continue
+        como = 'como de %s' % nom[tiene] if tiene in nom else 'como que no es de tus sociedades'
+        if corrige(v, como, segun, 'en el SII de %s' % nom[segun[0]]):
+            fmt.mapa_sociedad[L.norm_txt(v)] = segun[0]
+            cambia = True
+    if cambia:
+        fmt.signos = {}  # dependen de qué filas son de cada libro
+        fmt.guardar()
+    return libro, avisos
+
+
+def _confirmar_sociedades(fmt, sociedades, interactivo, sii, siempre=False):
     """Relaciona los valores de la columna «Sociedad» con las sociedades configuradas. Devuelve avisos."""
-    asig = fmt.asignar_sociedades(sociedades)
+    asig = fmt.asignar_sociedades(sociedades, sii.indice)
     if not asig:
         return []
     nom = {s['nif']: s['nombre'] for s in sociedades}
-    dudosos = [v for v, (d, _, auto) in asig.items() if d is None]
+    dudosos = [v for v, (d, _, _) in asig.items() if d is None]
+
+    def cual(v, d, auto):
+        if d not in nom:
+            return '[dim]no es de mis sociedades[/]' if d == '-' else '[red]¿?[/]'
+        return _e(nom[d]) + (' [dim](por sus facturas en el SII)[/]' if auto and L.sociedad_probable(v, sociedades) != d else '')
     if interactivo and (siempre or dudosos):
         ui.texto()
         ui.texto('Columna «%s»: ¿de qué sociedad es cada valor?' % _e(str(fmt.cabecera[fmt.columnas['sociedad']])))
         ui.tabla(['', 'En el fichero', 'Filas', 'Sociedad'],
-                 [[i + 1, _e(v), n, nom.get(d, '[dim]no es de mis sociedades[/]' if d == '-' else '[red]¿?[/]')]
-                  for i, (v, (d, n, _)) in enumerate(asig.items())], justificar={2: 'right'})
+                 [[i + 1, _e(v), n, cual(v, d, auto)] for i, (v, (d, n, auto)) in enumerate(asig.items())],
+                 justificar={2: 'right'})
         valores = list(asig)
         if dudosos or not ui.si_no('¿Es correcto?', True):
             opciones = [s['nombre'] for s in sociedades] + ['No es de ninguna de mis sociedades']
@@ -101,22 +189,28 @@ def _confirmar_sociedades(fmt, sociedades, interactivo, siempre=False):
             % (n, v) for v, n in sin]
 
 
-def preparar_fichero(ruta, interactivo, hoja=None):
-    """Analiza un fichero (o una de sus hojas). Devuelve (Formato, libro) o (None, motivo)."""
+def preparar_fichero(ruta, interactivo, sii, hoja=None, revisar=None):
+    """Analiza un fichero (o una de sus hojas). revisar: conjunto con los formatos ya revisados, si hay que volver a
+    preguntar por los conocidos (se añade el de este fichero). Devuelve (Formato, libro) o (None, motivo)."""
     try:
         fmt = L.Formato(ruta, hoja)
     except Exception as e:  # noqa: BLE001 - cualquier fallo al leer se cuenta al usuario
         return None, str(e)
-    libro = fmt.libro_detectado()
-    if fmt.conocido and not fmt.faltan() and libro:
-        if libro == 'columna' and interactivo and None in fmt.valores_libro().values():
-            _preguntar_valores_libro(fmt)  # han aparecido tipos de transacción nuevos
-            fmt.guardar()
+    libro = fmt.libro_detectado(sii.indice)
+    if fmt.conocido and not fmt.faltan() and libro and (revisar is None or fmt.firma in revisar):
+        if libro == 'columna' and None in fmt.valores_libro().values():  # han aparecido tipos de transacción nuevos
+            if interactivo:
+                _preguntar_valores_libro(fmt, sii)
+                fmt.guardar()
+            else:  # lo que diga el SII, sin guardarlo: nadie lo ha confirmado
+                fmt.mapa_libro.update({L.norm_txt(v): x[0] for v, x in fmt.segun_el_sii('libro', sii.indice()).items()
+                                       if fmt.valores_libro().get(v, '-') is None})
         return fmt, libro
     if not interactivo:
         return None, 'formato nuevo: ábrelo una vez desde el menú («Comparar con mi contabilidad») para indicar sus columnas'
     ui.texto()
-    ui.texto('[bold]%s[/]  ·  formato nuevo (títulos en la fila %d)' % (_e(fmt.nombre_fuente), fmt.fila_titulos))
+    ui.texto('[bold]%s[/]  ·  formato %s (títulos en la fila %d)' % (
+        _e(fmt.nombre_fuente), 'guardado' if fmt.conocido else 'nuevo', fmt.fila_titulos))
     _mostrar(fmt)
     if fmt.faltan() or not ui.si_no('¿Están bien las columnas?', True):
         _corregir_columnas(fmt)
@@ -135,8 +229,10 @@ def preparar_fichero(ruta, interactivo, hoja=None):
     else:
         libro = 'columna'
     if libro == 'columna':
-        _preguntar_valores_libro(fmt)
+        _preguntar_valores_libro(fmt, sii)
     fmt.guardar(libro if libro in 'ER' else None)
+    if revisar is not None:
+        revisar.add(fmt.firma)
     L.recordar_libro(ruta, libro, hoja)
     ui.ok('Formato guardado: la próxima vez se leerá sin preguntar.')
     return fmt, libro
@@ -145,7 +241,8 @@ def preparar_fichero(ruta, interactivo, hoja=None):
 ultimo = None  # resumen del último cruce (para el aviso de Windows)
 
 
-def ejecutar(cfg, programada=False, hoy=None):
+def ejecutar(cfg, programada=False, hoy=None, revisar=False):
+    """revisar: vuelve a preguntar cómo se lee cada formato, aunque ya sea conocido."""
     global ultimo
     ultimo = None
     hoy = hoy or date.today()
@@ -171,26 +268,36 @@ def ejecutar(cfg, programada=False, hoy=None):
         if interactivo and os.path.isdir(raiz_libros) and ui.si_no('¿Abro la carpeta?', True):
             os.startfile(raiz_libros)
         return 0
-    con_rec, vistos, confirmados = set(), set(), set()
+    sii = _Sii(rutas['descargas_aeat'])
+    ui.info('Leyendo las facturas descargadas de Hacienda…')
+    if sii.datos() is None:
+        ui.error('Aún no hay datos del SII descargados. Descarga primero de Hacienda.')
+        return 2
+    con_rec, vistos, confirmados, dichos = set(), set(), set(), set()
+    llega, de_grupo = {}, set()  # hasta qué mes llegan los libros de cada sociedad, y los de todo el grupo ('')
+    revisados = set() if revisar and interactivo else None
     # un Excel puede traer cada libro en su hoja (formato de la AEAT, Odoo, A3ERP agrupado): cada hoja se lee aparte
     ficheros = [(s, ruta, hoja) for s, ruta in ficheros for hoja in L.hojas_con_libros(ruta)]
     for s, ruta, hoja in ficheros:
-        fmt, libro = preparar_fichero(ruta, interactivo, hoja)
+        ya = len(revisados or ())
+        fmt, libro = preparar_fichero(ruta, interactivo, sii, hoja, revisados)
         nombre = os.path.relpath(ruta, raiz_libros) + (' · ' + hoja if hoja else '')
         if fmt is None:
             ui.aviso('%s: no se ha leído (%s).' % (_e(nombre), _e(libro)))
             leidos.append({'nif': s['nif'] if s else '', 'fichero': nombre, 'libro': '', 'facturas': 0,
                            'formato': 'no leído', 'avisos': [libro]})
             continue
-        avisos_soc = []
+        avisos_fmt = []
+        if fmt.conocido:
+            libro, avisos_fmt = _corregir_guardado(fmt, libro, sociedades, interactivo, sii, dichos)
         if 'sociedad' in fmt.columnas:
-            nuevo = ruta not in confirmados and not fmt.mapa_sociedad
-            avisos_soc = _confirmar_sociedades(fmt, sociedades, interactivo, siempre=nuevo)
+            nuevo = ruta not in confirmados and not fmt.mapa_sociedad or len(revisados or ()) > ya
+            avisos_fmt += _confirmar_sociedades(fmt, sociedades, interactivo, sii, siempre=nuevo)
             confirmados.add(ruta)
-            for a in avisos_soc:
-                if a not in vistos:
-                    ui.aviso('%s: %s' % (_e(nombre), _e(a)))
-                    vistos.add(a)
+        for a in avisos_fmt:
+            if a not in vistos:
+                ui.aviso('%s: %s' % (_e(nombre), _e(a)))
+                vistos.add(a)
         if s is not None:
             destino = [s]
         elif 'sociedad' in fmt.columnas:
@@ -209,8 +316,14 @@ def ejecutar(cfg, programada=False, hoy=None):
             facturas += fs
             if any(f['libro'] == 'R' for f in fs):
                 con_rec.add(soc['nif'])
+            fechas = [d for d in (f['f_contab'] or f['fecha'] for f in fs) if d and d <= hoy]
+            clave = soc['nif'] if s is not None else ''
+            llega[clave] = max([llega.get(clave, '')] + [d.strftime('%Y/%m') for d in fechas])
+            if s is None:
+                de_grupo.add(soc['nif'])
             leidos.append({'nif': soc['nif'], 'fichero': nombre, 'libro': ETIQ_LIBRO[libro], 'facturas': len(fs),
-                           'formato': 'conocido' if fmt.conocido else 'nuevo', 'avisos': avisos})
+                           'formato': 'conocido' if fmt.conocido else 'nuevo', 'avisos': avisos + avisos_fmt})
+            avisos_fmt = []  # son del fichero: basta con decirlos una vez
             ui.info('%s · %s%s · %d facturas' % (nombre, ETIQ_LIBRO[libro],
                                                  ' · ' + soc['nombre'] if len(destino) > 1 or 'sociedad' in fmt.columnas else '',
                                                  len(fs)))
@@ -230,40 +343,47 @@ def ejecutar(cfg, programada=False, hoy=None):
                 l['avisos'].append(msg)
                 break
 
-    descargas = rutas['descargas_aeat']
-    try:
-        emi, rec = X.cargar_sii(descargas)
-    except SystemExit:
-        ui.error('Aún no hay datos del SII descargados. Descarga primero de Hacienda.')
-        return 2
+    emi, rec = sii.datos()
     desde_txt = cfg.get('desde') or C.DESDE_SII
     desde = date(int(desde_txt[:4]), int(desde_txt[5:7]), 1)
     festivos = X.festivos_nacionales(range(desde.year, hoy.year + 2))
     res, solo_sii, cobertura = X.cruzar(facturas, emi, rec, hoy, festivos, desde)
+    # un fichero de todo el grupo llega al mismo mes para todas sus sociedades, aunque alguna no tenga facturas en él
+    hasta = {n: max(llega.get(n, ''), llega[''] if n in de_grupo else '') for n in con_rec}
     try:
-        prov = X.proveedores(descargas, facturas, hoy, con_rec, {s['nif'] for s in sociedades})
+        prov = X.proveedores(sii.descargas, facturas, hoy, con_rec, {s['nif'] for s in sociedades}, hasta)
     except SystemExit:
         prov = []
     except Exception as e:  # noqa: BLE001
         ui.aviso('No se han podido revisar las facturas de proveedores: %s' % e)
         prov = []
 
-    # un libro que casi no casa con el SII suele estar en la carpeta de otra sociedad
+    # un libro que casi no casa con el SII suele estar en la carpeta de otra sociedad; o se lee la columna que no es
     nom = {s['nif']: s['nombre'] for s in sociedades}
-    por_fichero = {}
+    por_fichero, raro = {}, False
     for r in res:
         k = (r['nif_tit'], r['origen'].rsplit(' (fila', 1)[0])
-        t = por_fichero.setdefault(k, [0, 0])
+        t = por_fichero.setdefault(k, [0, 0, 0])
         t[0] += 1
         t[1] += r['resultado'] in ('OK', 'Importe distinto')
-    for (nif, fich), (n, casadas) in por_fichero.items():
+        t[2] += r['resultado'] == 'Importe distinto'
+    for (nif, fich), (n, casadas, distintas) in por_fichero.items():
+        quien = nom.get(nif, nif).rstrip('.')
         if n >= 20 and casadas < n * 0.2:
             msg = ('%s: solo %d de %d facturas están en el SII de %s. ¿Es el libro de otra sociedad o de un periodo '
-                   'aún no descargado?' % (fich, casadas, n, nom.get(nif, nif).rstrip('.')))
-            ui.aviso(msg)
-            for l in leidos:
-                if l['nif'] == nif and os.path.basename(l['fichero']) == fich:
-                    l['avisos'].append(msg)
+                   'aún no descargado?' % (fich, casadas, n, quien))
+        elif distintas >= 20 and distintas > casadas * 0.5:
+            msg = ('%s: %d de las %d facturas de %s que están en el SII tienen allí otro importe. ¿Son esas las columnas de '
+                   'la base, la cuota y el total?' % (fich, distintas, casadas, quien))
+        else:
+            continue
+        raro = True
+        ui.aviso(msg)
+        for l in leidos:
+            if l['nif'] == nif and os.path.basename(l['fichero']) == fich:
+                l['avisos'].append(msg)
+    if raro and interactivo and not revisar and ui.si_no('¿Quieres revisar cómo se lee el libro (qué es cada columna)?', False):
+        return ejecutar(cfg, hoy=hoy, revisar=True)
 
     dir_inf = rutas.get('informes') or os.path.join(cfg['carpeta_datos'], C.SUB_INFORMES)
     excel = os.path.join(dir_inf, 'Cruce SII-contabilidad %s.xlsx' % hoy.isoformat())
@@ -299,7 +419,8 @@ def resumen(d, excel):
         ['[red]Fuera de plazo[/]', t['fuera_de_plazo']],
         ['Solo en el SII', t['solo_en_sii']],
         ['[red]De proveedores que no tenemos[/]', t['proveedores_no_tenemos']],
-    ], justificar={1: 'right'})
+    ] + ([['De proveedores, posteriores a tu libro', t['proveedores_posteriores']]] if t['proveedores_posteriores'] else []),
+        justificar={1: 'right'})
     if t['fuera_de_plazo'] == 0 and t['importe_distinto'] == 0:
         ui.ok('Todo lo de la contabilidad está en el SII.')
     ui.texto('Informe: [bold]%s[/]' % excel)

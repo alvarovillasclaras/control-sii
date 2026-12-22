@@ -6,6 +6,7 @@ import openpyxl
 import pytest
 
 from conftest import cif
+from controlsii import cruce as X
 from controlsii import libros as L
 
 SOC_A = {'nif': cif('B', '1111111'), 'nombre': 'ENERGIAS DEL NORTE, S.L.'}
@@ -106,9 +107,9 @@ def test_libro_de_grupo_reparte_por_sociedad_y_corrige_signo(tmp_path):
     assert fmt.ifila == 6 and not fmt.faltan()
     assert 'fecha' not in fmt.columnas and 'fecha_contable' in fmt.columnas
     assert 'Importe Cuota CE' not in fmt.nombre_columnas('cuota')
-    assert fmt.valores_libro() == {'Factura de venta': 'E', 'Nota de crédito': None, 'Factura': None,
-                                   'Crédito de factura': None}
-    fmt.mapa_libro.update({'nota de credito': 'E', 'factura': 'R', 'credito de factura': 'R'})
+    # NetSuite en español: «Factura», a secas, es la del proveedor
+    assert fmt.valores_libro() == {'Factura de venta': 'E', 'Nota de crédito': 'E', 'Factura': 'R',
+                                   'Crédito de factura': 'R'}
     asig = fmt.asignar_sociedades([SOC_A, SOC_B])
     assert asig['ENERGIAS DEL NORTE, S.L.U.'][0] == SOC_A['nif']
     assert asig['C.E. DEL SUR, S.L.U.'][0] == SOC_B['nif']  # abreviatura «C.E.» y «DEL»
@@ -129,10 +130,64 @@ def test_libro_de_grupo_reparte_por_sociedad_y_corrige_signo(tmp_path):
 def test_el_formato_se_recuerda(tmp_path):
     ruta = _libro_grupo(tmp_path)
     fmt = L.Formato(ruta)
-    fmt.mapa_libro.update({'nota de credito': 'E', 'factura': 'R', 'credito de factura': 'R'})
+    fmt.mapa_libro['factura'] = 'E'  # lo que conteste la persona manda sobre lo que se supone
     fmt.guardar()
     otra = L.Formato(ruta)
-    assert otra.conocido and None not in otra.valores_libro().values()
+    assert otra.conocido and otra.valores_libro()['Factura'] == 'E'
+
+
+def _indice(*registros):
+    """Un SII inventado: [(nº, NIF de la contraparte, NIF de la sociedad, libro, base)]."""
+    return X.indice_facturas([{'Num_Factura_Norm': L.num_factura_norm(n), 'cid': c, 'NIF_Titular': s, 'libro': lb,
+                               'base': b, 'anulada': False} for n, c, s, lb, b in registros], [])
+
+
+def _listado(tmp_path, filas, cab=('Clase', 'Empresa', 'Número', 'Fecha factura', 'NIF', 'Nombre', 'Base', 'IVA', 'Total')):
+    fmt = L.Formato(_csv(tmp_path / 'listado.csv', [cab] + [
+        [clase, emp, num, '10/10/2026', nif, 'X', '%.2f' % b, '%.2f' % (b * .21), '%.2f' % (b * 1.21)]
+        for clase, emp, num, nif, b in filas]))
+    fmt.columnas.update(libro=0, sociedad=1)
+    return fmt
+
+
+def test_el_sii_dice_que_es_cada_tipo_de_factura(tmp_path):
+    fmt = _listado(tmp_path, [
+        ('Abono', 'A', 'AB-1', CLI, 100), ('Abono', 'A', 'AB-2', CLI, 50), ('Abono', 'A', 'AB-3', CLI, 70),
+        ('Cargo', 'A', 'G-1', PROV, 10), ('Cargo', 'A', 'G-2', PROV, 20),  # la G-2 aún no está en el SII
+        ('Asiento', 'A', 'Z-1', PROV, 10),                                 # no está: no se sabe
+        ('Mixto', 'A', 'M-1', CLI, 10), ('Mixto', 'A', 'M-2', CLI, 10),    # una en cada libro: tampoco
+        ('Repercutido', 'A', 'G-1', PROV, 10), ('Autofactura', 'A', 'G-1', PROV, 10)])
+    ix = _indice(('AB-1', CLI, 'S1', 'E', 100), ('AB-2', CLI, 'S1', 'E', 50), ('AB-3', CLI, 'S1', 'E', 70),
+                 ('G-1', PROV, 'S1', 'R', 10), ('M-1', CLI, 'S1', 'E', 10), ('M-2', CLI, 'S1', 'R', 10))
+    # «Repercutido» ya lo dice el texto: algunos programas ponen ahí también las compras con inversión del sujeto pasivo
+    assert fmt.segun_el_sii('libro', ix) == {'Abono': ('E', 3, 3), 'Cargo': ('R', 1, 2)}
+    assert fmt.segun_el_sii('libro', {}) == {}
+
+
+def test_el_sii_dice_de_que_sociedad_es_cada_nombre(tmp_path):
+    fmt = _listado(tmp_path, [
+        ('Venta', 'TALLERES VERDEMAR', '1', CLI, 100), ('Venta', 'TALLERES VERDEMAR', '1', CLI, 50),  # dos líneas de la nº 1
+        ('Venta', 'CONSULTORA AJENA', '1', CLI, 999),  # el mismo número al mismo cliente, pero es otra factura
+        ('Venta', 'NORTE', '2', CLI, 10)])
+    ix = _indice(('1', CLI, SOC_A['nif'], 'E', 150), ('2', CLI, SOC_A['nif'], 'E', 10), ('2', CLI, SOC_B['nif'], 'E', 10))
+    assert fmt.segun_el_sii('sociedad', ix) == {'TALLERES VERDEMAR': (SOC_A['nif'], 1, 1)}
+    asig = fmt.asignar_sociedades([SOC_A, SOC_B], lambda: ix)
+    assert {v: d for v, (d, _, _) in asig.items()} == {'TALLERES VERDEMAR': SOC_A['nif'], 'CONSULTORA AJENA': None, 'NORTE': None}
+
+
+def test_un_fichero_que_no_dice_que_libro_es_se_mira_en_el_sii(tmp_path):
+    cab = ['Número', 'Fecha factura', 'NIF', 'Nombre', 'Base', 'IVA', 'Total']
+    fmt = L.Formato(_csv(tmp_path / 'listado.csv', [cab, ['G-1', '10/10/2026', PROV, 'X', '10,00', '2,10', '12,10']]))
+    assert fmt.libro_detectado() is None
+    assert fmt.libro_detectado(lambda: _indice(('G-1', PROV, 'S1', 'R', 10))) == 'R'
+    otro = L.Formato(_csv(tmp_path / 'ventas.csv', [cab, ['G-1', '10/10/2026', PROV, 'X', '10,00', '2,10', '12,10']]))
+    assert otro.libro_detectado(lambda: _indice(('G-1', PROV, 'S1', 'R', 10))) == 'E'  # su nombre ya lo dice
+
+
+def test_el_tipo_de_cambio_no_es_el_del_iva():
+    cab = ['Nº factura', 'Fecha', 'NIF', 'Base', 'Tipo_Cambio', 'Cuota', 'Total']
+    assert 'tipo' not in L.proponer_columnas(cab)
+    assert L.proponer_columnas(cab[:4] + ['Tipo'] + cab[5:]).get('tipo') == 4
 
 
 def test_fichero_sin_titulos_reconocibles(tmp_path):

@@ -107,18 +107,18 @@ def fecha_libro(f, libro):
 
 
 # ------------------------------------------------------------------ el SII de esas facturas
-def filas_sii():
+def filas_sii(soc=SOC, facturas=FACTURAS):
     """(emitidas, recibidas) como las deja el consolidado (sii_consolidado): en recibidas, la cuota autoliquidada
     (intracomunitarias e inversión del sujeto pasivo) va en Cuota_ISP y no suma en Total_Factura."""
     from sii_comun import num_factura_norm
     from sii_consolidado import CAB_EMI, CAB_REC
     emi, rec = [], []
-    for f in FACTURAS:
+    for f in facturas:
         if f['sii'] == 'no':
             continue
         cuota = round(f['cuota'] / 2, 2) if f['sii'] == 'otra_cuota' else f['cuota']
         auto = f['clase'] in AUTOLIQUIDADAS
-        comun = dict(ID=f['id'], Sociedad=SOC['nombre'], NIF_Titular=SOC['nif'], Ejercicio=str(f['fexp'].year),
+        comun = dict(ID=f['id'], Sociedad=soc['nombre'], NIF_Titular=soc['nif'], Ejercicio=str(f['fexp'].year),
                      Periodo='%02d' % fecha_libro(f, f['libro']).month, Num_Factura=f['num'],
                      Num_Factura_Norm=num_factura_norm(f['num']), Fecha_Expedicion=f['fexp'].isoformat(),
                      Fecha_Presentacion=(f['fexp'] + timedelta(days=2)).isoformat(), Contraparte_ID=f['nif'],
@@ -146,17 +146,21 @@ def _fila(cab, comun, propios):
     return [str(d.get(c, '')) for c in cab]
 
 
-def escribir_sii(descargas):
-    """Deja el consolidado del SII de estas facturas en la carpeta de descargas."""
+def escribir_sii(descargas, grupo=((SOC, FACTURAS),)):
+    """Deja el consolidado del SII en la carpeta de descargas: el de estas facturas o el de un grupo entero
+    [(sociedad, sus facturas)]."""
     from controlsii import config as C
     from sii_comun import escribir_csv
     from sii_consolidado import CAB_EMI, CAB_REC
-    emi, rec = filas_sii()
+    emi, rec = [], []
+    for soc, facturas in grupo:
+        e, r = filas_sii(soc, facturas)
+        emi, rec = emi + e, rec + r
     cons = os.path.join(descargas, C.CONSOLIDADO)
     escribir_csv(os.path.join(cons, 'SII_Emitidas_Facturas.csv'), CAB_EMI, emi)
     escribir_csv(os.path.join(cons, 'SII_Recibidas_Facturas.csv'), CAB_REC, rec)
     escribir_csv(os.path.join(cons, 'SII_Sociedades.csv'), C.CAB_SOCIEDADES,
-                 [[SOC['nif'], SOC['nombre'], '1', '2026/11', '', '', '2026/11', '', '']])
+                 [[soc['nif'], soc['nombre'], '1', '2026/11', '', '', '2026/11', '', ''] for soc, _ in grupo])
     return cons
 
 

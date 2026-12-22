@@ -99,6 +99,15 @@ def cargar_sii(descargas):
     return emi, rec
 
 
+def indice_facturas(emi, rec):
+    """Las facturas que están en el SII, por número y contraparte: {(nº normalizado, NIF): [registros]}."""
+    ix = defaultdict(list)
+    for r in emi + rec:
+        if r['Num_Factura_Norm'] and r['cid'] and not r['anulada']:
+            ix[(r['Num_Factura_Norm'], r['cid'])].append(r)
+    return ix
+
+
 # ------------------------------------------------------------------ cruce
 def _mes(d):
     return d.strftime('%Y/%m') if d else None
@@ -267,9 +276,11 @@ def cruzar(facturas, emi, rec, hoy, festivos, desde):
     return res, solo_sii, cobertura
 
 
-def proveedores(descargas, facturas, hoy, con_libro, nifs):
+def proveedores(descargas, facturas, hoy, con_libro, nifs, hasta=None):
     """Facturas que los proveedores han declarado a nombre de nuestras sociedades, comparadas con nuestro SII y,
-    si lo hay, con el libro de recibidas de la contabilidad. con_libro: NIF de las sociedades con libro de recibidas."""
+    si lo hay, con el libro de recibidas de la contabilidad. con_libro: NIF de las sociedades con libro de recibidas.
+    hasta: el último mes al que llegan los libros de cada sociedad ({NIF: 'AAAA/MM'}). De una factura de un mes posterior
+    no se puede decir que no la tenemos: el libro aún no llega («Posterior al libro»)."""
     import sii_proveedores as PROV
     if not os.path.isfile(os.path.join(descargas, PROV.carpeta_consolidado(descargas), PROV.FICHERO)):
         return []
@@ -277,6 +288,11 @@ def proveedores(descargas, facturas, hoy, con_libro, nifs):
               'id': f['origen'], 'origen': 'contabilidad'} for f in facturas if f['libro'] == 'R']
     res = [r for r in PROV.clasificar(descargas, lista, hoy) if r['nif_t'] in nifs]
     for r in res:
-        if r['resultado'] == 'NO LA TENEMOS' and r['nif_t'] not in con_libro:
+        if r['resultado'] != 'NO LA TENEMOS':
+            continue
+        fin = (hasta or {}).get(r['nif_t'])
+        if r['nif_t'] not in con_libro:
             r['resultado'] = 'No está en nuestro SII'
+        elif fin and r['fexp'] and _mes(r['fexp']) > fin:
+            r['resultado'] = 'Posterior al libro'
     return res

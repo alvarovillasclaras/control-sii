@@ -29,6 +29,7 @@ COLORES = {'OK': 'E8F1EA', 'Importe distinto': 'FBEBDD', 'FUERA DE PLAZO': 'F6D5
            'En el SII solo anulada': 'F6D5D1', 'NO LA TENEMOS': 'F6D5D1', 'No está en nuestro SII': 'F6D5D1',
            'En contabilidad, no enviada al SII': 'FBEBDD'}
 LIBRO = {'E': 'Emitidas', 'R': 'Recibidas'}
+FALTAN = ('NO LA TENEMOS', 'No está en nuestro SII')  # las que ha declarado un proveedor y no tenemos
 ORDEN = ['OK', 'Importe distinto', 'Pendiente (en plazo)', 'FUERA DE PLAZO', 'En el SII solo anulada']
 FILA_CAB = 6
 _TIPO = {'Importe distinto': 'importe_distinto', 'Pendiente (en plazo)': 'pendientes_en_plazo',
@@ -164,7 +165,7 @@ def escribir(ruta, res, solo_sii, prov, sociedades, ficheros, cobertura, hoy):
         cnt[(r['NIF_Titular'], r['libro'])]['Solo en el SII'] += 1
     prov_falta = defaultdict(lambda: [0, 0.0])
     for p in prov:
-        if p['resultado'] in ('NO LA TENEMOS', 'No está en nuestro SII'):
+        if p['resultado'] in FALTAN:
             prov_falta[p['nif_t']][0] += 1
             prov_falta[p['nif_t']][1] += p['total'] or 0
     filas = []
@@ -218,8 +219,8 @@ def escribir(ruta, res, solo_sii, prov, sociedades, ficheros, cobertura, hoy):
           [[nom.get(p['nif_t'], p['nif_t']), p['Proveedor'], p['nif_p'], p['num'], p['fexp'], p['total'], p['dias'],
             p['resultado'], p.get('nuestro_num', ''), p.get('nuestro_total'),
             '%s/%s' % (p['Ejercicio_Imputacion'], p['Periodo_Imputacion']), p['Estado_Cuadre']]
-           for p in sorted(prov, key=lambda p: (p['resultado'] not in ('NO LA TENEMOS', 'No está en nuestro SII'),
-                                                p['nif_t'], p['fexp'] or date.min))],
+           for p in sorted(prov, key=lambda p: (0 if p['resultado'] in FALTAN else 1 if p['resultado'] == 'Posterior al libro'
+                                                else 2, p['nif_t'], p['fexp'] or date.min))],
           [28, 30, 13, 18, 11, 12, 7, 26, 18, 12, 9, 20], {4: FMT_FECHA, 5: FMT_EUR, 9: FMT_EUR}, col_estado=7,
           nota='Facturas que los proveedores han declarado a nombre de tus sociedades y que la AEAT aún no ha podido casar.',
           unidades=uds, rotulo='Facturas declaradas por los proveedores')
@@ -241,7 +242,8 @@ def escribir(ruta, res, solo_sii, prov, sociedades, ficheros, cobertura, hoy):
         'un cliente cuya última factura en el SII lleva esa marca: el libro contable no dice quién las expide.',
         'Solo en el SII: registros del SII, de los meses que cubre el libro contable, que no se han encontrado en él.',
         'Proveedores: facturas que tus proveedores han declarado a nombre de tus sociedades. «NO LA TENEMOS» = no está '
-        'ni en el SII ni en el libro de recibidas.', '',
+        'ni en el SII ni en el libro de recibidas. «Posterior al libro» = no está en el SII, pero su fecha es posterior al '
+        'último mes de tu libro: hasta que lo actualices no se puede saber si la tienes, y no cuenta como que falta.', '',
         'Emparejamiento: por sociedad, nº de factura (sin espacios ni signos) y, en recibidas, NIF del proveedor.',
         'Se detectan retenciones de IRPF (total neto) e IVA autoliquidado (la contabilidad sin cuota y el SII con ella).',
         'Los días hábiles descuentan los fines de semana, las fiestas nacionales y las que hayas añadido en '
@@ -293,13 +295,15 @@ def descartar_libro(wb):
 def resumen_json(ruta, res, solo_sii, prov, sociedades, ficheros, hoy, excel):
     nom = {s['nif']: s['nombre'] for s in sociedades}
     tot = Counter(r['resultado'] for r in res)
-    faltan = [p for p in prov if p['resultado'] in ('NO LA TENEMOS', 'No está en nuestro SII')]
+    faltan = [p for p in prov if p['resultado'] in FALTAN]
+    luego = [p for p in prov if p['resultado'] == 'Posterior al libro']
     d = OrderedDict(
         fecha=hoy.isoformat(), excel=excel,
         totales=OrderedDict(facturas=len(res), ok=tot['OK'], importe_distinto=tot['Importe distinto'],
                             pendientes_en_plazo=tot['Pendiente (en plazo)'],
                             fuera_de_plazo=tot['FUERA DE PLAZO'] + tot['En el SII solo anulada'], solo_en_sii=len(solo_sii),
-                            proveedores_no_tenemos=len(faltan), importe_proveedores_no_tenemos=round(sum(p['total'] or 0 for p in faltan), 2)),
+                            proveedores_no_tenemos=len(faltan), importe_proveedores_no_tenemos=round(sum(p['total'] or 0 for p in faltan), 2),
+                            proveedores_posteriores=len(luego)),
         fuera_de_plazo=[[nom.get(r['nif_tit']), LIBRO[r['libro']], r['numero'], str(r['fecha']), r['total']]
                         for r in res if r['resultado'] in ('FUERA DE PLAZO', 'En el SII solo anulada')][:200],
         importe_distinto=[[nom.get(r['nif_tit']), LIBRO[r['libro']], r['numero'], r['detalle']]

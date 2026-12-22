@@ -129,11 +129,11 @@ Al terminar, Windows te muestra un aviso con el resumen: cuántas facturas se ha
 
 <p align="center"><img src="docs/capturas/comparar.png" alt="Resultado de una comparación: 27 facturas para revisar de 3202 comparadas, con una barra por tipo y la lista con el detalle de cada una" width="100%"></p>
 
-1. Exporta de tu programa contable el **libro registro de facturas emitidas** y el de **recibidas**, en Excel (`.xlsx` o `.xls`) o CSV, tal cual salen: da igual que haya títulos encima, que los importes lleven `€` o que vaya un fichero por mes. Puede ser un fichero para cada libro o uno con los dos, siempre que tenga una columna que diga si cada factura es venta o compra (si usa sus propios nombres, como «Nota de crédito», te pregunta una vez qué es cada uno).
-2. Déjalos en `2. Libros contables`, dentro de la carpeta de la sociedad. Si el fichero es de todo el grupo y tiene una columna con la sociedad (NIF o nombre), déjalo directamente en `2. Libros contables`: cada sociedad se queda con sus filas. Reconoce la sociedad aunque el nombre no sea idéntico («C.E. del Norte, S.L.U.» = «Compañía Energética del Norte, S.L.») y la primera vez te enseña la relación para que la confirmes.
+1. Exporta de tu programa contable el **libro registro de facturas emitidas** y el de **recibidas**, en Excel (`.xlsx` o `.xls`) o CSV, tal cual salen: da igual que haya títulos encima, que los importes lleven `€` o que vaya un fichero por mes. Puede ser un fichero para cada libro o uno con los dos, siempre que tenga una columna que diga si cada factura es venta o compra (si usa sus propios nombres, como «Nota de crédito», mira en el SII en qué libro están esas facturas y te lo enseña para que lo confirmes).
+2. Déjalos en `2. Libros contables`, dentro de la carpeta de la sociedad. Si el fichero es de todo el grupo y tiene una columna con la sociedad (NIF o nombre), déjalo directamente en `2. Libros contables`: cada sociedad se queda con sus filas. Reconoce cada una aunque el nombre no sea idéntico («C.E. del Norte, S.L.U.» = «Compañía Energética del Norte, S.L.») o sea otro, porque busca sus facturas en el SII. La primera vez te enseña la relación para que la confirmes.
 3. En el menú, elige **Comparar con mi contabilidad**.
 
-La primera vez que ve un formato, te enseña qué columna ha encontrado para cada dato (nº de factura, fecha, NIF, base, cuota…) y te deja corregirla. Lo recuerda: la próxima vez ya no pregunta, y la descarga automática hace también la comparación.
+La primera vez que ve un formato, te enseña qué columna ha encontrado para cada dato (nº de factura, fecha, NIF, base, cuota…) y te deja corregirla. Lo recuerda: la próxima vez ya no pregunta, y la descarga automática hace también la comparación. Si más adelante el SII desmiente algo de lo guardado, o casi nada cuadra, te propone corregirlo.
 
 El informe (`3. Informes\Cruce SII-contabilidad <fecha>.xlsx`) separa:
 
@@ -144,7 +144,7 @@ El informe (`3. Informes\Cruce SII-contabilidad <fecha>.xlsx`) separa:
 | **Pendientes (en plazo)** | no está en el SII, pero aún no han pasado 4 días hábiles (8 si las facturas de ese cliente las expide un tercero o el propio cliente) |
 | **Fuera de plazo** | no está en el SII y ya ha pasado ese plazo |
 | **Solo en el SII** | está en el SII, pero no en el libro contable de esos meses |
-| **Proveedores que no tenemos** | un proveedor la ha declarado a tu nombre y no está ni en el SII ni en tu libro |
+| **Proveedores que no tenemos** | un proveedor la ha declarado a tu nombre y no está ni en el SII ni en tu libro (las de un mes posterior a tu libro se dicen aparte: no se puede saber hasta que lo actualices) |
 
 Si tu programa da las compras en negativo, lo detecta y les cambia el signo. Si el libro no trae fecha de expedición, usa la fecha contable. Para no dar falsas diferencias, detecta las retenciones de IRPF (el total del libro sin la retención), el IVA autoliquidado (compras intracomunitarias o con inversión del sujeto pasivo, aunque el programa lo repita en emitidas o como autofactura) y el recargo de equivalencia, aunque vaya sumado a la cuota. Entiende títulos en inglés, cabeceras de dos filas, fechas sin año o en formato mes/día/año y facturas cuya segunda línea deja en blanco el número.
 
@@ -326,7 +326,7 @@ Espera a que Control SII se cierre, y a veces queda uno abierto sin ventana: por
 <details>
 <summary><b>No reconoce mi libro de IVA</b></summary>
 
-Tiene que tener una fila de títulos con, al menos, nº de factura, fecha, NIF, base y cuota. Vale también el `.xls` antiguo (ContaSol lo saca así) y el `.xlsx` con un libro en cada hoja. Si las columnas se detectaron mal, al comparar desde el menú te deja corregirlas.
+Tiene que tener una fila de títulos con, al menos, nº de factura, fecha, NIF, base y cuota. Vale también el `.xls` antiguo (ContaSol lo saca así) y el `.xlsx` con un libro en cada hoja. La primera vez te deja corregir las columnas; si después casi nada cuadra, al terminar la comparación te ofrece revisarlas.
 
 </details>
 
@@ -388,7 +388,7 @@ En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-s
 
     Los tests lo prueban contra una AEAT falsa en `127.0.0.1` (`CONTROLSII_SEDE_PRUEBA`, que no admite otra dirección) con un certificado que solo vive en memoria (`CONTROLSII_CERT_PRUEBA`).
   - **Los avisos**: el motor los deja en `ultimo_resultado.json` (`errores` y `no_copiados` de cada sociedad), y el resultado los cuenta en claro, agrupados por causa y con qué hacer (`descarga.explicar`); las sociedades con los mismos avisos salen juntas. Si la AEAT contesta con una página de error, el motivo lleva delante el código HTTP. El texto técnico queda en el registro de la descarga (`logs\sii_….log`), que la ventana abre con «Abrir el registro».
-- **Comparación**: `src/controlsii/libros.py` lee el libro (detecta la fila de títulos, los formatos de número y fecha españoles y las columnas por sinónimos; suma varias columnas de base o cuota y agrupa las líneas de una misma factura). Los formatos aprendidos se guardan en `%APPDATA%\ControlSII\perfiles_libros.json`. `src/controlsii/cruce.py` empareja por sociedad, nº de factura normalizado y, en recibidas, NIF del proveedor.
+- **Comparación**: `src/controlsii/libros.py` lee el libro (detecta la fila de títulos, los formatos de número y fecha españoles y las columnas por sinónimos; suma varias columnas de base o cuota y agrupa las líneas de una misma factura). Los formatos aprendidos se guardan en `%APPDATA%\ControlSII\perfiles_libros.json`. Lo que el fichero no dice (si un tipo de transacción es una venta o una compra, de qué sociedad es un nombre) lo deduce buscando sus facturas en el SII ya descargado (`Formato.segun_el_sii`). `src/controlsii/cruce.py` empareja por sociedad, nº de factura normalizado y, en recibidas, NIF del proveedor.
 - **Inicio**: `src/controlsii/panel.py` reúne lo que ya está en el ordenador: el índice de las facturas, las estadísticas y los resúmenes de la última descarga y de la última comparación. La ventana lo pide por partes para no hacer esperar: primero los meses descargados, después las cifras y, al final, los certificados, que los lee Windows. Un mes cuenta como pendiente cuando ya se puede cerrar, el día 16 del siguiente, y no antes.
 - **Estadísticas**: `src/controlsii/estadisticas.py` las calcula del consolidado, con los festivos nacionales (más los que añadas) y la regla de plazos de `motor/sii_comun.py` (`plazo_sii` y `limite_sii`), la misma del Excel de cada sociedad y de la comparación. Si una emitida la expide un tercero o el destinatario lo dice la columna `Emitida_Por_Tercero` del consolidado; en lo descargado con una versión anterior, que no la tiene, se lee del libro de emitidas de la sociedad.
 - **Muchas facturas**: los CSV del consolidado son los datos de verdad, lo que se comparte y lo que abre Excel.

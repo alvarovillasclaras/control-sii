@@ -152,6 +152,9 @@ def guia(cfg):
                 ('p', 'Reconoce el formato de los programas más usados: a3, Sage, ContaSol, Holded, Odoo, Business '
                       'Central, NetSuite, SAP o el modelo de la AEAT, entre otros. La primera vez que ve un formato te '
                       'enseña qué columna ha encontrado para cada dato y te deja corregirla; después lo recuerda.'),
+                ('p', 'Si el fichero mezcla ventas y compras, o trae varias sociedades, busca sus facturas en el SII para '
+                      'saber qué es cada una: vale aunque tu programa llame «Factura» a la del proveedor, o aunque una '
+                      'sociedad tenga allí otro nombre. También te lo enseña para que lo confirmes.'),
                 ('h', 'El resultado'),
                 _tabla(['Resultado', 'Qué quiere decir'],
                        ['Correcta', 'está en el SII con los mismos importes (con 2 céntimos de margen)'],
@@ -161,6 +164,8 @@ def guia(cfg):
                        ['Fuera de plazo', 'no está en el SII y ya ha pasado ese plazo'],
                        ['Solo en el SII', 'está en el SII pero no en tu libro de IVA'],
                        ['Proveedor que no tenemos', 'un proveedor la ha declarado a tu nombre y no está en tu contabilidad']),
+                ('p', 'Las facturas de proveedores de un mes posterior al último de tu libro no cuentan como que faltan: '
+                      'se dicen aparte y se revisan cuando actualices el libro.'),
                 ('p', 'La pantalla enseña la última comparación, con una barra por tipo y la lista de facturas para '
                       'revisar. **Comparar de nuevo** la repite con los libros que haya en la carpeta. El informe Excel '
                       'queda en `%s`.' % r['informes'])], ir=['comparar', 'vista']),
@@ -286,11 +291,12 @@ def guia(cfg):
                       'siguiente.'),
                 ('h', 'No reconoce mi libro de IVA'),
                 ('p', 'Tiene que tener una fila de títulos con, al menos, número de factura, fecha, NIF, base y cuota. Vale el '
-                      '`.xls` antiguo y el `.xlsx` con un libro en cada hoja. Si las columnas se detectaron mal, al comparar '
-                      'te deja corregirlas.'),
+                      '`.xls` antiguo y el `.xlsx` con un libro en cada hoja. La primera vez te deja corregir las columnas; '
+                      'si después casi nada cuadra, al terminar la comparación te ofrece revisarlas.'),
                 ('h', 'Me salen muchas «fuera de plazo»'),
                 ('p', 'Mira si el libro está en la carpeta de la sociedad correcta, o si incluye meses que aún no se han '
-                      'descargado del SII (el aviso de la comparación te lo indica). Si una factura sí se envió, revisa el '
+                      'descargado del SII (el aviso de la comparación te lo indica). Si lo que falla es cómo se guardó un tipo de '
+                      'factura o una sociedad, al comparar te propone corregirlo. Si una factura sí se envió, revisa el '
                       'número: se compara sin espacios ni signos, pero tiene que ser el mismo.'),
                 ('h', 'Qué festivos cuenta el plazo'),
                 ('p', 'Los nacionales, calculados para cualquier año (incluido el Viernes Santo). Para descontar también los '
