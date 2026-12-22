@@ -189,7 +189,7 @@ def cruzar(facturas, emi, rec, hoy, festivos, desde):
             else:
                 fila['resultado'] = 'FUERA DE PLAZO'
             if fref is None:
-                fila['detalle'] = fila['detalle'] or 'La contabilidad no tiene fecha para esta factura'
+                fila['detalle'] = fila['detalle'] or 'La contabilidad no tiene la fecha de esta factura: no se puede saber si aún está en plazo'
             elif fref > hoy and not fila['detalle']:
                 fila['detalle'] = 'Fecha contable prevista: %s' % fref.strftime('%d/%m/%Y')
             elif not fila['detalle']:
@@ -232,7 +232,9 @@ def cruzar(facturas, emi, rec, hoy, festivos, desde):
             if not auto and abs(dt) > TOL:
                 ret = None
                 if abs(dc) <= TOL and s['base'] and con_total:
-                    ret = next((p for p in RETENCIONES if abs(dt - s['base'] * p) <= max(TOL, abs(s['base']) * 0.0005)), None)
+                    # sobre toda la base, o solo sobre la que lleva IVA (un notario o un abogado, con suplidos aparte)
+                    ret = next((p for b in (s['base'], s['cuota'] / 0.21) for p in RETENCIONES
+                                if abs(dt - b * p) <= max(TOL, abs(b) * 0.0005)), None)
                 if ret is not None:
                     nota = (nota + '. ' if nota else '') + 'Total de la contabilidad neto de retención del %d %%' % round(ret * 100)
                 elif con_total:

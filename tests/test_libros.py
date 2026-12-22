@@ -127,6 +127,21 @@ def test_libro_de_grupo_reparte_por_sociedad_y_corrige_signo(tmp_path):
     assert any('negativo' in a for a in avisos)
 
 
+def test_la_base_puede_venir_con_el_signo_contrario_al_total(tmp_path):
+    """Un listado sacado de los apuntes contables: el ingreso o el gasto y su IVA van a un lado, y el cliente o el
+    proveedor al otro. Manda el signo del total, que es el que dice si es una factura o un abono."""
+    filas = [('E', 'V-1', CLI, -100, -21, 171), ('E', 'V-1', CLI, -45.45, -4.55, 171),  # dos tipos de IVA y un solo total
+             ('E', 'V-2', CLI, 100, 21, -121), ('E', 'V-3', CLI, -200, -42, 242),
+             ('R', 'C-1', PROV, 100, 21, -121), ('R', 'C-2', PROV, 50, 0, -50), ('R', 'C-3', PROV, -10, -2.1, 12.1)]
+    fmt = L.Formato(_xlsx(tmp_path / 'Facturas 2026.xlsx', [
+        ['Libro', 'Nº Factura', 'Fecha', 'NIF', 'Nombre', 'Base', 'Cuota', 'Total factura']] + [
+        [lb, num, '02/10/2026', nif, 'EMPRESA', b, c, t] for lb, num, nif, b, c, t in filas]))
+    fs, _ = L.extraer(fmt, 'columna', SOC_A)
+    assert {f['numero']: (f['base'], f['cuota'], f['total']) for f in fs} == {
+        'V-1': (145.45, 25.55, 171), 'V-2': (-100, -21, -121), 'V-3': (200, 42, 242),
+        'C-1': (100, 21, 121), 'C-2': (50, 0, 50), 'C-3': (-10, -2.1, -12.1)}
+
+
 def test_el_formato_se_recuerda(tmp_path):
     ruta = _libro_grupo(tmp_path)
     fmt = L.Formato(ruta)

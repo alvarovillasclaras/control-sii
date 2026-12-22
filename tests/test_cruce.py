@@ -56,6 +56,15 @@ def test_retencion_de_irpf_no_es_diferencia():
     assert r['A1']['resultado'] == 'OK' and 'retención del 15' in r['A1']['detalle']
 
 
+def test_retencion_solo_sobre_la_parte_con_iva():
+    # un notario: 1000 de honorarios con IVA (210) y retención (150), y 80 de suplidos, sin ninguno de los dos
+    notario = sii('R', 'N1', 1290, 210, base=1080)
+    r, _, _ = cruzar([conta('R', 'N1', 1140, 210)], rec=[notario])
+    assert r['N1']['resultado'] == 'OK' and 'retención del 15' in r['N1']['detalle']
+    r, _, _ = cruzar([conta('R', 'N1', 1120, 210)], rec=[dict(notario, usada=False)])  # 20 € menos: ya no es la retención
+    assert r['N1']['resultado'] == 'Importe distinto'
+
+
 def test_iva_autoliquidado_no_es_diferencia():
     r, _, _ = cruzar([conta('R', 'UE1', 1000, 0)], rec=[sii('R', 'UE1', 1210, 210, base=1000)])
     assert r['UE1']['resultado'] == 'OK' and 'autoliquidado' in r['UE1']['detalle']

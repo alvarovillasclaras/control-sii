@@ -799,18 +799,25 @@ class Formato:
 
     def signo_cuota(self, lb, libro):
         """-1 si la cuota viene con el signo contrario al de la base (NetSuite da la de las emitidas en negativo)."""
-        clave = 'cuota_' + lb
+        return self._contrario('cuota_' + lb, 'base', 'cuota', lb, libro)
+
+    def signo_base(self, lb, libro):
+        """-1 si la base viene con el signo contrario al del total. Pasa si el fichero sale de los apuntes contables: el
+        ingreso o el gasto y su IVA van a un lado, y el cliente o el proveedor al otro."""
+        return self._contrario('base_' + lb, 'total', 'base', lb, libro)
+
+    def _contrario(self, clave, uno, otro, lb, libro):
+        """-1 si los importes de «otro» vienen con el signo contrario a los de «uno» en la mayoría de las líneas."""
         if clave in self.signos:
             return self.signos[clave]
         iguales = opuestos = 0
         for f in self.filas:
             if es_fila_total(f, self.columnas) or not self._de_libro(f, lb, libro):
                 continue
-            b = sum(importe(f[x]) or 0 for x in self._ids('base') if x < len(f))
-            c = sum(importe(f[x]) or 0 for x in self._ids('cuota') if x < len(f))
-            if abs(b) > TOL and abs(c) > TOL:
-                iguales += (b > 0) == (c > 0)
-                opuestos += (b > 0) != (c > 0)
+            a, b = (sum(importe(f[x]) or 0 for x in self._ids(k) if x < len(f)) for k in (uno, otro))
+            if abs(a) > TOL and abs(b) > TOL:
+                iguales += (a > 0) == (b > 0)
+                opuestos += (a > 0) != (b > 0)
         s = -1 if opuestos > iguales * 1.5 else 1
         if iguales + opuestos >= 20:
             self.signos[clave] = s
@@ -993,7 +1000,8 @@ def extraer(fmt, libro, sociedad):
         return sum(vals) if vals else None
 
     claves_cab = {norm_txt(c) for c in fmt.cabecera if norm_txt(c)}
-    signo_cuota = {lb: fmt.signo_cuota(lb, libro) for lb in 'ER'}  # una vez: recorre el fichero entero
+    signo_cuota = {lb: fmt.signo_cuota(lb, libro) for lb in 'ER'}  # una vez: recorren el fichero entero
+    signo_base = {lb: fmt.signo_base(lb, libro) for lb in 'ER'}
     lineas, avisos = [], []
     sin_num = otras = ignoradas = autofacturas = 0
     desconocidos = defaultdict(int)
@@ -1058,6 +1066,8 @@ def extraer(fmt, libro, sociedad):
                 num = datos['serie'] + numero
         if cuota is not None and signo_cuota[lb] < 0:
             cuota = -cuota
+        if signo_base[lb] < 0:  # se dejan como el total, que es el que dice cómo viene la factura
+            base, cuota, recargo = (None if x is None else -x for x in (base, cuota, recargo))
         fx, fc = fmt.fecha(datos['fx']), fmt.fecha(datos['fc'])
         linea = {'fila': n, 'libro': lb, 'numero': num, 'numero_alt': alt, 'fecha': fx or fc, 'f_contab': fc,
                  'fecha_real': fx is not None, 'nif': nif, 'nombre': datos['nombre'], 'base': base or 0.0,
