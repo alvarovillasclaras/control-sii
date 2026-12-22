@@ -95,7 +95,8 @@ def guia(cfg):
                 ('p', 'Lo que pide atención, de lo más grave a lo menos: avisos de la última descarga, meses que faltan, '
                       'certificados que caducan, facturas sin enviar o que no cuadran con tu contabilidad, las que la AEAT '
                       'ha aceptado con errores y las que la otra parte ha declarado con algún dato distinto. Si aún no has '
-                      'comparado el SII con tu contabilidad, también lo dice. Pulsa una línea para ir a donde se ve.'),
+                      'comparado el SII con tu contabilidad, también lo dice. Las facturas que marques como revisadas en la '
+                      'comparación dejan de contar. Pulsa una línea para ir a donde se ve.'),
                 ('h', 'Las sociedades y sus doce meses'),
                 ('p', 'Cada fila es una sociedad y cada casilla, uno de los últimos doce meses:'),
                 _tabla(['Casilla', 'Qué quiere decir'],
@@ -171,7 +172,19 @@ def guia(cfg):
                       'se dicen aparte y se revisan cuando actualices el libro.'),
                 ('p', 'La pantalla enseña la última comparación, con una barra por tipo y la lista de facturas para '
                       'revisar. **Comparar de nuevo** la repite con los libros que haya en la carpeta. El informe Excel '
-                      'queda en `%s`.' % r['informes'])], ir=['comparar', 'vista']),
+                      'queda en `%s`.' % r['informes']),
+                ('p', 'Qué hacer con una factura que está mal en el SII lo tienes en la ayuda sobre el SII, en «Corregir '
+                      'facturas y registros»; y cómo se cuentan los plazos, en «Plazos de envío».'),
+                ('h', 'Las que ya has revisado'),
+                ('p', 'Si una factura está bien así, o ya sabes lo que le pasa, marca su casilla: deja de contar aquí, en el '
+                      'Inicio y en el aviso de la descarga. Puedes añadir una nota con el motivo.'),
+                ('lista', ['**Varias a la vez**: elige un tipo en la barra o busca, y marca todas las de la lista con una '
+                           'nota común.',
+                           '**No se pierden**: están en «Revisadas», donde les puedes quitar la marca, y en el informe Excel, '
+                           'con el día y la nota.',
+                           '**Vuelven a salir** si cambia lo que les pasa o alguno de sus importes.',
+                           '**En equipo**, los demás ordenadores ven las marcas, pero solo las pone el que descarga.'])],
+                ir=['comparar', 'vista']),
             _tema('intragrupo', 'Cruce intragrupo', 'Lo que una sociedad emitió a otra del grupo frente a lo que la otra '
                                                     'tiene recibido', [
                 ('p', 'Elige desde y hasta (por fecha de expedición) y pulsa **Cruzar**. Usa lo ya descargado: no '

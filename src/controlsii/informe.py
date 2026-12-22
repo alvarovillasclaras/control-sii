@@ -11,6 +11,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
 from controlsii import config as C
+from controlsii import revisadas as R
 
 # Estilo sobrio: Arial, banda de cabecera gris azulado, sin rejilla ni bordes en cada celda,
 # negativos entre paréntesis y ceros como guion. Los colores de la columna de resultado son marcas
@@ -151,9 +152,11 @@ def _hoja(wb, titulo, cab, filas, anchos, formatos=None, col_estado=None, nota=N
     return ws
 
 
-def escribir(ruta, res, solo_sii, prov, sociedades, ficheros, cobertura, hoy):
+def escribir(ruta, res, solo_sii, prov, sociedades, ficheros, cobertura, hoy, marcas=None):
+    """marcas: las facturas ya revisadas (revisadas.leer). El informe las lleva todas, con su columna «Revisada»."""
     nom = {s['nif']: s['nombre'] for s in sociedades}
     uds = 'EUR · Cruce del %s' % hoy.strftime('%d/%m/%Y')
+    marcas = marcas or {}
     wb = Workbook()
     wb.remove(wb.active)
 
@@ -163,11 +166,17 @@ def escribir(ruta, res, solo_sii, prov, sociedades, ficheros, cobertura, hoy):
         cnt[(r['nif_tit'], r['libro'])][r['resultado']] += 1
     for r in solo_sii:
         cnt[(r['NIF_Titular'], r['libro'])]['Solo en el SII'] += 1
-    prov_falta = defaultdict(lambda: [0, 0.0])
+    prov_falta, revisadas = defaultdict(lambda: [0, 0.0]), Counter()
     for p in prov:
         if p['resultado'] in FALTAN:
             prov_falta[p['nif_t']][0] += 1
             prov_falta[p['nif_t']][1] += p['total'] or 0
+            revisadas[(p['nif_t'], 'R')] += R.clave_proveedor(p) in marcas
+    if marcas:
+        for r in res:
+            revisadas[(r['nif_tit'], r['libro'])] += r['resultado'] != 'OK' and R.clave_libro(r) in marcas
+        for r in solo_sii:
+            revisadas[(r['NIF_Titular'], r['libro'])] += R.clave_sii(r) in marcas
     filas = []
     for s in sociedades:
         for lb in ('E', 'R'):
@@ -178,24 +187,26 @@ def escribir(ruta, res, solo_sii, prov, sociedades, ficheros, cobertura, hoy):
             filas.append([s['nombre'], s['nif'], LIBRO[lb], '%s – %s' % (cub[0], cub[-1]) if cub else '',
                           sum(v for k, v in c.items() if k != 'Solo en el SII'), c['OK'], c['Importe distinto'],
                           c['Pendiente (en plazo)'], c['FUERA DE PLAZO'] + c['En el SII solo anulada'], c['Solo en el SII'],
-                          prov_falta[s['nif']][0] if lb == 'R' else None, round(prov_falta[s['nif']][1], 2) if lb == 'R' else None])
-    _hoja(wb, 'Resumen', ['Sociedad', 'NIF', 'Libro', 'Meses revisados', 'Facturas en contabilidad', 'Correctas',
+                          prov_falta[s['nif']][0] if lb == 'R' else None, round(prov_falta[s['nif']][1], 2) if lb == 'R' else None,
+                          revisadas[(s['nif'], lb)]])
+    _hoja(wb, 'Resumen', ['Sociedad', 'NIF', 'Libro', 'Meses comparados', 'Facturas en contabilidad', 'Correctas',
                           'Importe distinto', 'Pendientes (en plazo)', 'Fuera de plazo', 'Solo en el SII',
-                          'De proveedores que no tenemos', 'Importe de esas facturas'],
-          filas, [34, 12, 11, 18, 13, 11, 11, 12, 11, 11, 14, 15],
-          {4: FMT_NUM, 5: FMT_NUM, 6: FMT_NUM, 7: FMT_NUM, 8: FMT_NUM, 9: FMT_NUM, 10: FMT_NUM, 11: FMT_EUR},
+                          'De proveedores que no tenemos', 'Importe de esas facturas', 'Ya revisadas'],
+          filas, [34, 12, 11, 18, 13, 11, 11, 12, 11, 11, 14, 15, 11],
+          {4: FMT_NUM, 5: FMT_NUM, 6: FMT_NUM, 7: FMT_NUM, 8: FMT_NUM, 9: FMT_NUM, 10: FMT_NUM, 11: FMT_EUR, 12: FMT_NUM},
           nota='Lo que la AEAT tiene en el SII comparado con el libro de IVA de la contabilidad.', unidades=uds,
-          total=range(4, 12), rotulo='Cruce SII y contabilidad')
+          total=range(4, 13), rotulo='Cruce SII y contabilidad')
 
     cab = ['Sociedad', 'Libro', 'Nº factura', 'Fecha', 'Fecha contable', 'NIF', 'Nombre', 'Base', 'Cuota', 'Total',
-           'Resultado', 'Detalle', 'Periodo SII', 'Base SII', 'Cuota SII', 'Total SII', 'Estado AEAT', 'Origen']
+           'Resultado', 'Detalle', 'Periodo SII', 'Base SII', 'Cuota SII', 'Total SII', 'Estado AEAT', 'Origen', 'Revisada']
     fm = {3: FMT_FECHA, 4: FMT_FECHA, 7: FMT_EUR, 8: FMT_EUR, 9: FMT_EUR, 13: FMT_EUR, 14: FMT_EUR, 15: FMT_EUR}
-    an = [28, 10, 18, 11, 11, 12, 30, 12, 12, 12, 20, 50, 10, 12, 12, 12, 12, 30]
+    an = [28, 10, 18, 11, 11, 12, 30, 12, 12, 12, 20, 50, 10, 12, 12, 12, 12, 30, 30]
 
     def linea(r):
         return [nom.get(r['nif_tit'], r['nif_tit']), LIBRO[r['libro']], r['numero'], r['fecha'], r['f_contab'], r['nif'],
                 r['nombre'], r['base'], r['cuota'], r['total'], r['resultado'], r['detalle'], r['periodo_sii'],
-                r['base_sii'], r['cuota_sii'], r['total_sii'], r['estado_sii'], r['origen']]
+                r['base_sii'], r['cuota_sii'], r['total_sii'], r['estado_sii'], r['origen'],
+                R.texto(marcas.get(R.clave_libro(r))) if marcas and r['resultado'] != 'OK' else '']
 
     def sel(*estados):
         return [linea(r) for r in res if r['resultado'] in estados]
@@ -207,24 +218,26 @@ def escribir(ruta, res, solo_sii, prov, sociedades, ficheros, cobertura, hoy):
           nota='Están en el SII pero la cuota o el total no coinciden (tolerancia 0,02 €).', unidades=uds,
           rotulo='Facturas con importe distinto')
     _hoja(wb, 'Solo en el SII', ['Sociedad', 'Libro', 'Periodo', 'Nº factura', 'Fecha', 'NIF', 'Nombre', 'Base', 'Cuota',
-                                 'Total', 'Estado AEAT', 'Estado cuadre'],
+                                 'Total', 'Estado AEAT', 'Estado cuadre', 'Revisada'],
           [[nom.get(r['NIF_Titular'], r['NIF_Titular']), LIBRO[r['libro']], r['periodo'], r['Num_Factura'], r['fexp'],
-            r['Contraparte_ID'], r['Contraparte_Nombre'], r['base'], r['cuota'], r['total'], r['Estado'], r['Estado_Cuadre']]
+            r['Contraparte_ID'], r['Contraparte_Nombre'], r['base'], r['cuota'], r['total'], r['Estado'], r['Estado_Cuadre'],
+            R.texto(marcas.get(R.clave_sii(r)))]
            for r in sorted(solo_sii, key=lambda r: (r['NIF_Titular'], r['libro'], r['periodo'], r['Num_Factura']))],
-          [28, 10, 9, 18, 11, 12, 30, 12, 12, 12, 12, 16], {4: FMT_FECHA, 7: FMT_EUR, 8: FMT_EUR, 9: FMT_EUR},
+          [28, 10, 9, 18, 11, 12, 30, 12, 12, 12, 12, 16, 30], {4: FMT_FECHA, 7: FMT_EUR, 8: FMT_EUR, 9: FMT_EUR},
           nota='Registros del SII de los meses que cubre el libro contable que no se han encontrado en la contabilidad.',
           unidades=uds, rotulo='Facturas que solo están en el SII')
     _hoja(wb, 'Proveedores', ['Sociedad', 'Proveedor', 'NIF proveedor', 'Nº factura', 'Fecha', 'Total', 'Días',
-                              'Resultado', 'Nuestro nº', 'Nuestro total', 'Periodo', 'Estado de cuadre AEAT'],
+                              'Resultado', 'Nuestro nº', 'Nuestro total', 'Periodo', 'Estado de cuadre AEAT', 'Revisada'],
           [[nom.get(p['nif_t'], p['nif_t']), p['Proveedor'], p['nif_p'], p['num'], p['fexp'], p['total'], p['dias'],
             p['resultado'], p.get('nuestro_num', ''), p.get('nuestro_total'),
-            '%s/%s' % (p['Ejercicio_Imputacion'], p['Periodo_Imputacion']), p['Estado_Cuadre']]
+            '%s/%s' % (p['Ejercicio_Imputacion'], p['Periodo_Imputacion']), p['Estado_Cuadre'],
+            R.texto(marcas.get(R.clave_proveedor(p))) if p['resultado'] in FALTAN else '']
            for p in sorted(prov, key=lambda p: (0 if p['resultado'] in FALTAN else 1 if p['resultado'] == 'Posterior al libro'
                                                 else 2, p['nif_t'], p['fexp'] or date.min))],
-          [28, 30, 13, 18, 11, 12, 7, 26, 18, 12, 9, 20], {4: FMT_FECHA, 5: FMT_EUR, 9: FMT_EUR}, col_estado=7,
+          [28, 30, 13, 18, 11, 12, 7, 26, 18, 12, 9, 20, 30], {4: FMT_FECHA, 5: FMT_EUR, 9: FMT_EUR}, col_estado=7,
           nota='Facturas que los proveedores han declarado a nombre de tus sociedades y que la AEAT aún no ha podido casar.',
           unidades=uds, rotulo='Facturas declaradas por los proveedores')
-    _hoja(wb, 'Todas', cab, [linea(r) for r in res], an, fm, 10, nota='Todas las facturas del libro contable revisadas.',
+    _hoja(wb, 'Todas', cab, [linea(r) for r in res], an, fm, 10, nota='Todas las facturas del libro contable, con su resultado.',
           unidades=uds, rotulo='Todas las facturas')
     _hoja(wb, 'Libros leídos', ['Sociedad', 'Fichero', 'Libro', 'Facturas', 'Formato', 'Avisos'],
           [[nom.get(f['nif'], f['nif']), f['fichero'], f['libro'], f['facturas'], f['formato'], ' | '.join(f['avisos'])]
@@ -243,7 +256,9 @@ def escribir(ruta, res, solo_sii, prov, sociedades, ficheros, cobertura, hoy):
         'Solo en el SII: registros del SII, de los meses que cubre el libro contable, que no se han encontrado en él.',
         'Proveedores: facturas que tus proveedores han declarado a nombre de tus sociedades. «NO LA TENEMOS» = no está '
         'ni en el SII ni en el libro de recibidas. «Posterior al libro» = no está en el SII, pero su fecha es posterior al '
-        'último mes de tu libro: hasta que lo actualices no se puede saber si la tienes, y no cuenta como que falta.', '',
+        'último mes de tu libro: hasta que lo actualices no se puede saber si la tienes, y no cuenta como que falta.',
+        'Revisada: el día en que se marcó como revisada en «Comparar con mi contabilidad», y su nota. Aquí salen todas; en '
+        'el programa, las revisadas dejan de contar. Si le pasa otra cosa o cambia un importe, vuelve a salir.', '',
         'Emparejamiento: por sociedad, nº de factura (sin espacios ni signos) y, en recibidas, NIF del proveedor.',
         'Se detectan retenciones de IRPF (total neto) e IVA autoliquidado (la contabilidad sin cuota y el SII con ella).',
         'Los días hábiles descuentan los fines de semana, las fiestas nacionales y las que hayas añadido en '
@@ -292,7 +307,22 @@ def descartar_libro(wb):
             pass
 
 
-def resumen_json(ruta, res, solo_sii, prov, sociedades, ficheros, hoy, excel):
+def _las_primeras(facturas, n, marcas):
+    """Las n primeras y, además, todas las que están revisadas: hay que contarlas y poder volver a verlas."""
+    out, sin = [], 0
+    for x in facturas:
+        if x['clave'] in marcas:
+            out.append(x)
+        elif sin < n:
+            out.append(x)
+            sin += 1
+    return out
+
+
+def resumen_json(ruta, res, solo_sii, prov, sociedades, ficheros, hoy, excel, marcas=None):
+    """El resumen de la comparación. Cuenta todas las facturas, también las revisadas (marcas): las descuenta quien lo
+    lee (revisadas.aplicar), y así al quitar una marca vuelve a contar sin comparar otra vez."""
+    marcas = marcas or {}
     nom = {s['nif']: s['nombre'] for s in sociedades}
     tot = Counter(r['resultado'] for r in res)
     faltan = [p for p in prov if p['resultado'] in FALTAN]
@@ -311,17 +341,22 @@ def resumen_json(ruta, res, solo_sii, prov, sociedades, ficheros, hoy, excel):
         proveedores_no_tenemos=[[nom.get(p['nif_t']), p['Proveedor'], p['num'], str(p['fexp']), p['total'], p['dias']]
                                 for p in faltan][:300],
         ficheros=[{k: v for k, v in f.items()} for f in ficheros],
-        # para la ventana: todas las incidencias con los mismos campos
-        incidencias=[OrderedDict(tipo=_TIPO.get(r['resultado'], r['resultado']), sociedad=nom.get(r['nif_tit']),
-                                 libro=LIBRO[r['libro']], numero=r['numero'], fecha=str(r['fecha'] or ''),
-                                 contraparte=r.get('nombre') or '', total=r['total'], detalle=r.get('detalle') or '')
-                     for r in res if r['resultado'] != 'OK'][:1000]
-        + [OrderedDict(tipo='solo_en_sii', sociedad=nom.get(r['NIF_Titular']), libro=LIBRO[r['libro']],
-                       numero=r['Num_Factura'], fecha=str(r['fexp'] or ''), contraparte=r.get('Contraparte_Nombre') or '',
-                       total=r['total'], detalle='Está en el SII y no en el libro de esos meses') for r in solo_sii][:500]
-        + [OrderedDict(tipo='proveedores_no_tenemos', sociedad=nom.get(p['nif_t']), libro='Recibidas',
-                       numero=p['num'], fecha=str(p['fexp'] or ''), contraparte=p['Proveedor'], total=p['total'],
-                       detalle='El proveedor la ha declarado y no está ni en el SII ni en el libro') for p in faltan][:500])
+        # para la ventana: todas las incidencias con los mismos campos, y la clave con la que se marcan como revisadas
+        incidencias=_las_primeras([
+            OrderedDict(tipo=_TIPO.get(r['resultado'], r['resultado']), sociedad=nom.get(r['nif_tit']),
+                        libro=LIBRO[r['libro']], numero=r['numero'], fecha=str(r['fecha'] or ''),
+                        contraparte=r.get('nombre') or '', total=r['total'], detalle=r.get('detalle') or '',
+                        clave=R.clave_libro(r)) for r in res if r['resultado'] != 'OK'], 1000, marcas)
+        + _las_primeras([
+            OrderedDict(tipo='solo_en_sii', sociedad=nom.get(r['NIF_Titular']), libro=LIBRO[r['libro']],
+                        numero=r['Num_Factura'], fecha=str(r['fexp'] or ''), contraparte=r.get('Contraparte_Nombre') or '',
+                        total=r['total'], detalle='Está en el SII y no en el libro de esos meses',
+                        clave=R.clave_sii(r)) for r in solo_sii], 500, marcas)
+        + _las_primeras([
+            OrderedDict(tipo='proveedores_no_tenemos', sociedad=nom.get(p['nif_t']), libro='Recibidas',
+                        numero=p['num'], fecha=str(p['fexp'] or ''), contraparte=p['Proveedor'], total=p['total'],
+                        detalle='El proveedor la ha declarado y no está ni en el SII ni en el libro',
+                        clave=R.clave_proveedor(p)) for p in faltan], 500, marcas))
     with open(ruta, 'w', encoding='utf-8') as fh:
         json.dump(d, fh, ensure_ascii=False, indent=1, default=str)
     return d

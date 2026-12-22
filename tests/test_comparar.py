@@ -141,6 +141,42 @@ def test_la_primera_vez_basta_con_aceptar_lo_que_propone(grupo, persona):
     assert _totales() == BIEN and persona.preguntas == [] and not any('se guardó' in a for a in _avisos())
 
 
+def test_lo_leido_va_en_una_linea_por_libro(grupo, persona):
+    """No una por libro y sociedad: con los libros de un grupo eran más de cien y no dejaban ver el resultado."""
+    assert CMP.ejecutar(grupo, hoy=B.HOY) == 0
+    assert [t for t in persona.dicho if t.startswith('LE 2026') and t.endswith('facturas')] == [
+        'LE 2026-10.csv · Las dos (según una columna) · 2 sociedades · 7 facturas',
+        'LE 2026-11.csv · Las dos (según una columna) · ENERGIAS DEL NORTE SL · 2 facturas']
+    assert sum('vienen en negativo' in t for t in persona.dicho) == 1  # el mismo aviso, una vez
+    # el detalle de cada sociedad sigue en el informe
+    assert [(f['fichero'], f['facturas']) for f in CMP.ultimo['ficheros']] == [
+        ('LE 2026-10.csv', 6), ('LE 2026-10.csv', 1), ('LE 2026-11.csv', 2)]
+
+
+def test_como_se_dice_lo_leido(persona):
+    vistos = {'ya dicho'}
+    uno, dos = dict(NORTE), dict(ESTE)
+    CMP._decir_leido('libro [red].xlsx', 'Emitidas', [(uno, 1, [])], vistos, False)
+    CMP._decir_leido('grupo.xlsx', 'Recibidas', [(uno, 1200, ['de las dos', 'ya dicho']), (dos, 34, ['de las dos', 'solo de esta'])],
+                     vistos, True)
+    CMP._decir_leido('otro.xlsx', 'Emitidas', [(uno, 2, ['aviso %d' % i for i in range(7)])], vistos, True)
+    assert persona.dicho == [
+        'libro \\[red].xlsx · Emitidas · 1 factura',
+        'grupo.xlsx · Recibidas · 2 sociedades · 1.234 facturas', '   de las dos', '   SERVICIOS DEL ESTE SL: solo de esta',
+        'otro.xlsx · Emitidas · ENERGIAS DEL NORTE SL · 2 facturas'] + ['   aviso %d' % i for i in range(5)] + [
+        '   Y 2 avisos más de este libro: están en la hoja «Libros leídos» del informe.']
+
+
+def test_un_libro_sin_facturas_de_mis_sociedades_se_dice(grupo, persona):
+    otra = {'nif': B.cif('B', '0010013'), 'nombre': 'SOCIEDAD NUEVA SL', 'carpeta': '03. SOCIEDAD NUEVA'}
+    tercera = {'nif': B.cif('B', '0010014'), 'nombre': 'OTRA NUEVA SL', 'carpeta': '04. OTRA NUEVA'}
+    assert CMP.ejecutar(grupo, hoy=B.HOY) == 0  # el formato ya es conocido
+    grupo['sociedades'] = [otra, tercera]
+    persona.dicho.clear()
+    CMP.ejecutar(grupo, programada=True, hoy=B.HOY)
+    assert 'LE 2026-10.csv: no tiene ninguna factura de tus sociedades.' in persona.dicho
+
+
 def test_si_la_persona_dice_que_no_se_le_pregunta_cada_uno(grupo, persona):
     persona.respuestas = {'¿Es correcto?': False}
     assert CMP.ejecutar(grupo, hoy=B.HOY) == 0

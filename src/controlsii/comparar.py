@@ -1,15 +1,19 @@
 """«Comparar con mi contabilidad»: lee los libros de IVA de «2. Libros contables», los cruza con el SII y hace el informe."""
 import os
+from collections import OrderedDict
 from datetime import date
 
 from controlsii import config as C
 from controlsii import cruce as X
 from controlsii import informe as INF
 from controlsii import libros as L
+from controlsii import revisadas as R
 from controlsii import ui
+from controlsii.notificar import _plural
 from controlsii.ui import escape as _e
 
 ETIQ_LIBRO = {'E': 'Emitidas', 'R': 'Recibidas', 'columna': 'Las dos (según una columna)'}
+MAX_AVISOS = 5  # de cada libro, al decir lo que se ha leído
 _ES = {'E': 'emitidas', 'R': 'recibidas', '-': 'no es una factura'}
 
 
@@ -238,7 +242,26 @@ def preparar_fichero(ruta, interactivo, sii, hoja=None, revisar=None):
     return fmt, libro
 
 
-ultimo = None  # resumen del último cruce (para el aviso de Windows)
+def _decir_leido(nombre, libro, leido, vistos, con_sociedad):
+    """Lo que se ha leído de un libro, en una línea: con los de todo un grupo, una por sociedad eran más de cien y no
+    dejaban ver el resultado (el detalle de cada sociedad va en la hoja «Libros leídos» del informe). leido: [(sociedad,
+    cuántas facturas, avisos)]. vistos: los avisos ya dichos, que no se repiten."""
+    n = sum(k for _, k, _ in leido)
+    quien = '' if not con_sociedad else ' · ' + (leido[0][0]['nombre'] if len(leido) == 1 else '%d sociedades' % len(leido))
+    ui.info('%s · %s%s · %s' % (_e(nombre), libro, _e(quien), _plural(n, 'factura', 'facturas')))
+    nuevos = OrderedDict()
+    for soc, _, avisos in leido:
+        for a in avisos:
+            if a not in vistos:
+                nuevos.setdefault(a, []).append(soc['nombre'])
+    for a, de in list(nuevos.items())[:MAX_AVISOS]:  # si es solo de una de las sociedades del libro, de cuál
+        ui.aviso('   ' + _e(de[0] + ': ' + a if len(leido) > 1 and len(de) == 1 else a))
+    if len(nuevos) > MAX_AVISOS:
+        ui.aviso('   Y %d avisos más de este libro: están en la hoja «Libros leídos» del informe.' % (len(nuevos) - MAX_AVISOS))
+    vistos.update(nuevos)
+
+
+ultimo = None  # resumen del último cruce, sin contar lo ya revisado (para el aviso de Windows)
 
 
 def ejecutar(cfg, programada=False, hoy=None, revisar=False):
@@ -309,6 +332,7 @@ def ejecutar(cfg, programada=False, hoy=None, revisar=False):
             ui.aviso('%s: %s.' % (_e(nombre), msg))
             leidos.append({'nif': '', 'fichero': nombre, 'libro': '', 'facturas': 0, 'formato': 'no leído', 'avisos': [msg]})
             continue
+        leido = []
         for soc in destino:
             fs, avisos = L.extraer(fmt, libro, soc)
             if s is None and len(destino) > 1 and not fs:
@@ -324,12 +348,14 @@ def ejecutar(cfg, programada=False, hoy=None, revisar=False):
             leidos.append({'nif': soc['nif'], 'fichero': nombre, 'libro': ETIQ_LIBRO[libro], 'facturas': len(fs),
                            'formato': 'conocido' if fmt.conocido else 'nuevo', 'avisos': avisos + avisos_fmt})
             avisos_fmt = []  # son del fichero: basta con decirlos una vez
-            ui.info('%s · %s%s · %d facturas' % (nombre, ETIQ_LIBRO[libro],
-                                                 ' · ' + soc['nombre'] if len(destino) > 1 or 'sociedad' in fmt.columnas else '',
-                                                 len(fs)))
-            for a in [a for a in avisos if a not in vistos][:5]:
-                ui.aviso('   ' + a)
-                vistos.add(a)
+            leido.append((soc, len(fs), avisos))
+        if leido:
+            _decir_leido(nombre, ETIQ_LIBRO[libro], leido, vistos, len(destino) > 1 or 'sociedad' in fmt.columnas)
+        else:
+            msg = 'no tiene ninguna factura de tus sociedades'
+            ui.aviso('%s: %s.' % (_e(nombre), msg))
+            leidos.append({'nif': '', 'fichero': nombre, 'libro': ETIQ_LIBRO[libro], 'facturas': 0,
+                           'formato': 'conocido' if fmt.conocido else 'nuevo', 'avisos': [msg] + avisos_fmt})
     if not facturas:
         ui.aviso('No se ha leído ninguna factura.')
         return 1
@@ -385,42 +411,47 @@ def ejecutar(cfg, programada=False, hoy=None, revisar=False):
     if raro and interactivo and not revisar and ui.si_no('¿Quieres revisar cómo se lee el libro (qué es cada columna)?', False):
         return ejecutar(cfg, hoy=hoy, revisar=True)
 
+    marcas, ilegibles = R.marcas(cfg)
+    if ilegibles:
+        ui.aviso('No he podido leer qué facturas habías revisado: esta vez cuentan todas.')
     dir_inf = rutas.get('informes') or os.path.join(cfg['carpeta_datos'], C.SUB_INFORMES)
     excel = os.path.join(dir_inf, 'Cruce SII-contabilidad %s.xlsx' % hoy.isoformat())
     try:
-        INF.escribir(excel, res, solo_sii, prov, sociedades, leidos, cobertura, hoy)
+        INF.escribir(excel, res, solo_sii, prov, sociedades, leidos, cobertura, hoy, marcas)
     except PermissionError:
         from datetime import datetime
         ui.aviso('El informe de hoy está abierto en Excel: guardo una copia con la hora.')
         excel = excel.replace('.xlsx', ' %s.xlsx' % datetime.now().strftime('%H%M'))
-        INF.escribir(excel, res, solo_sii, prov, sociedades, leidos, cobertura, hoy)
+        INF.escribir(excel, res, solo_sii, prov, sociedades, leidos, cobertura, hoy, marcas)
     logs = cfg['rutas'].get('logs') or 'logs'
     if not os.path.isabs(logs):
         logs = os.path.join(os.path.dirname(C.ruta_config()), logs)
     os.makedirs(logs, exist_ok=True)
-    d = INF.resumen_json(os.path.join(logs, 'ultimo_cruce.json'), res, solo_sii, prov, sociedades, leidos, hoy, excel)
-    ultimo = d
+    d = INF.resumen_json(os.path.join(logs, 'ultimo_cruce.json'), res, solo_sii, prov, sociedades, leidos, hoy, excel, marcas)
     from controlsii import equipo
     equipo.publicar(cfg, cruce=d, certs=False)  # para los ordenadores que consultan esta carpeta
-    resumen(d, excel)
+    ultimo = R.aplicar(d, marcas)
+    resumen(ultimo, excel)
     if interactivo and ui.si_no('¿Abro el informe?', True):
         os.startfile(excel)
     return 0
 
 
 def resumen(d, excel):
-    t = d['totales']
+    """d: el resumen de la comparación sin lo ya revisado (revisadas.aplicar)."""
+    t, vistas = d['totales'], d.get('revisadas') or {}
     ui.texto()
     ui.tabla(['', 'Facturas'], [
-        ['Facturas de la contabilidad revisadas', t['facturas']],
+        ['Facturas de la contabilidad comparadas', t['facturas']],
         ['[green]Correctas[/]', t['ok']],
         ['[yellow]Importe distinto[/]', t['importe_distinto']],
         ['Pendientes de enviar (en plazo)', t['pendientes_en_plazo']],
         ['[red]Fuera de plazo[/]', t['fuera_de_plazo']],
         ['Solo en el SII', t['solo_en_sii']],
         ['[red]De proveedores que no tenemos[/]', t['proveedores_no_tenemos']],
-    ] + ([['De proveedores, posteriores a tu libro', t['proveedores_posteriores']]] if t['proveedores_posteriores'] else []),
-        justificar={1: 'right'})
+    ] + ([['De proveedores, posteriores a tu libro', t['proveedores_posteriores']]] if t['proveedores_posteriores'] else [])
+      + ([['Ya revisadas (no cuentan arriba)', R.cuantas(d)]] if vistas else []), justificar={1: 'right'})
     if t['fuera_de_plazo'] == 0 and t['importe_distinto'] == 0:
-        ui.ok('Todo lo de la contabilidad está en el SII.')
+        ui.ok('Todo lo de la contabilidad está en el SII%s.' % (
+            ', salvo lo que ya has revisado' if vistas.get('fuera_de_plazo') or vistas.get('importe_distinto') else ''))
     ui.texto('Informe: [bold]%s[/]' % excel)

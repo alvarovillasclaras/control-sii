@@ -143,6 +143,22 @@ def test_la_ventana_en_modo_consulta(tmp_path, monkeypatch, tareas):
     assert a.config_actual()['modo'] == 'consulta'
 
 
+def test_las_facturas_revisadas_las_ve_todo_el_equipo_y_las_marca_el_que_descarga(tmp_path, monkeypatch, tareas):
+    from controlsii import revisadas as R
+    ana = _ana(tmp_path, monkeypatch)
+    _publicar_todo(tmp_path, monkeypatch, ana)
+    cruce = {'fecha': '2026-12-15', 'excel': '', 'totales': {'facturas': 10, 'ok': 9, 'importe_distinto': 1}, 'incidencias': [
+        {'tipo': 'importe_distinto', 'numero': 'F-1', 'sociedad': 'EMPRESA UNO, S.L.', 'total': 121.0, 'clave': 'F1#importe'}]}
+    assert E.publicar(ana, cruce=cruce, certs=False) and R.marcar(ana, cruce, ['F1#importe'], nota='Redondeo') == 1
+    luis, _, _ = _luis(tmp_path, monkeypatch, ana)
+    a = A.Api()
+    c = a.comparacion()
+    assert c['totales']['importe_distinto'] == 0 and c['revisadas'] == {'importe_distinto': 1} and not c['marcar']
+    assert c['incidencias'][0]['revisada'] == {'fecha': date.today().strftime('%d/%m/%Y'), 'nota': 'Redondeo', 'usuario': 'ana'}
+    r = a.marcar_revisadas(['F1#importe'], False)
+    assert not r['ok'] and 'ana, en PC-ANA' in r['mensaje'] and list(R.leer(luis)) == ['F1#importe']
+
+
 def test_un_ordenador_de_consulta_no_descarga_ni_compara_desde_la_consola(tmp_path, monkeypatch, tareas):
     from controlsii import cli
     ana = _ana(tmp_path, monkeypatch)

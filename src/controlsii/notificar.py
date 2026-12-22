@@ -62,7 +62,9 @@ def resumen(res_descarga, cruce):
             lineas.append(_plural(t['pendientes_en_plazo'], 'factura pendiente de enviar, aún en plazo',
                                   'facturas pendientes de enviar, aún en plazo'))
         if not malas:
-            lineas.append('Contabilidad y SII cuadran: %s correctas.' % _n(t.get('ok') or 0))
+            vistas = sum((cruce.get('revisadas') or {}).values())
+            lineas.append('Contabilidad y SII cuadran: %s correctas%s.' % (
+                _n(t.get('ok') or 0), ' y ' + _plural(vistas, 'ya revisada', 'ya revisadas') if vistas else ''))
     if malas:
         titulo = 'Control SII: %s' % _plural(len(malas), 'cosa que revisar', 'cosas que revisar')
     else:

@@ -116,7 +116,10 @@ const estado = {
   opciones: null,  // sociedades y fechas propuestas
   df: null, dr: null, dcargando: false, dexportando: false, ddesglose: false, davisos: [],  // datos descargados
   intra: { desde: '', hasta: '', r: null, filtro: 'todas', cargando: false, todas: false },
-  comp: null, compFiltro: 'todas', ultimo: null,
+  comp: null, compFiltro: 'todas', compBusca: '',  // la última comparación, qué facturas se ven y lo buscado
+  compTocadas: new Set(),  // las que se han marcado o desmarcado en la lista que se ve: siguen a la vista hasta que cambie
+  compNota: null, compConfirma: null,  // la factura cuya nota se escribe; al marcar toda la lista, la nota para todas
+  ultimo: null,
   socs: null,
   est: { f: null, r: null, cargando: false },  // estadísticas
   ayuda: { g: null, tema: 'que-hace', busca: '' },  // grupos de temas (ayuda.guia), el tema abierto y lo buscado
@@ -298,15 +301,18 @@ function cargando(texto) {
 
 function campo(props) { return el('input', Object.assign({ class: 'campo' }, props)); }
 
-// barra apilada + leyenda que filtra. tipos: [[clave, texto, clase]], cuenta: {clave: n}
-function barraYLeyenda(tipos, cuenta, filtro, alElegir) {
+// barra apilada + leyenda que filtra. tipos: [[clave, texto, clase]], cuenta: {clave: n}. aparte: [clave, texto, n], un
+// filtro más que no entra en la barra ni en «Todas»
+function barraYLeyenda(tipos, cuenta, filtro, alElegir, aparte) {
   const total = tipos.reduce((a, [k]) => a + (cuenta[k] || 0), 0);
   const barra = el('div', { class: 'apilada', role: 'img', 'aria-label': tipos.filter(([k]) => cuenta[k]).map(([k, t]) => cuenta[k] + ' ' + t.toLowerCase()).join(', ') },
     ...tipos.filter(([k]) => cuenta[k]).map(([k, , clase]) => el('span', { class: 'tramo ' + clase + (filtro !== 'todas' && filtro !== k ? ' apagado' : ''), style: 'flex: ' + cuenta[k] + ' 1 0' })));
   const ley = el('div', { class: 'leyenda-filtro', role: 'group', 'aria-label': 'Filtrar' },
     el('button', { class: 'ley', 'aria-pressed': filtro === 'todas' ? 'true' : 'false', onclick: () => alElegir('todas') }, 'Todas ', el('span', { class: 'm cuenta', text: ent(total) })),
     ...tipos.map(([k, t, clase]) => el('button', { class: 'ley', disabled: !cuenta[k], 'aria-pressed': filtro === k ? 'true' : 'false', onclick: () => alElegir(k) },
-      punto(clase), t + ' ', el('span', { class: 'm cuenta', text: ent(cuenta[k] || 0) }))));
+      punto(clase), t + ' ', el('span', { class: 'm cuenta', text: ent(cuenta[k] || 0) }))),
+    aparte ? el('button', { class: 'ley', 'aria-pressed': filtro === aparte[0] ? 'true' : 'false', onclick: () => alElegir(aparte[0]) },
+      el('span', { class: 'visto' }, svg(VISTO, 14)), aparte[1] + ' ', el('span', { class: 'm cuenta', text: ent(aparte[2]) })) : null);
   return [total ? barra : null, ley];
 }
 
@@ -408,6 +414,8 @@ function kpisInicio(d, p) {
 
 // ---- lo que hay que revisar: cada línea lleva a donde se ve
 const FLECHA = 'M9 6l6 6-6 6';
+const VISTO = 'M5 12.5l4.5 4.5L19 7.5';
+const revisadasDe = (c) => Object.values((c && c.revisadas) || {}).reduce((a, n) => a + n, 0);
 const PESO = { 'p-mal': 0, 'p-aviso': 1, 'p-curso': 2, 'p-gris': 3 };
 function revisarCertificados() {
   // las que están fuera del SII no lo necesitan
@@ -424,7 +432,7 @@ function revisarCertificados() {
 
 function irARevisar(x) {
   if (x.ir === 'datos') { verFacturas({ ver: x.filtro, libro: x.libro || 'ambos' }); return; }
-  if (x.ir === 'comparar') estado.compFiltro = x.filtro || 'todas';
+  if (x.ir === 'comparar') { estado.compFiltro = x.filtro || 'todas'; estado.compBusca = ''; }
   ir(x.ir, 'vista');
 }
 
@@ -440,7 +448,7 @@ function tarjetaRevisar(p) {
     } else if (!xs.length) {  // solo si también se ha comparado con la contabilidad: si no, la lista lo dice
       partes.push(el('div', { class: 'todo-bien' }, punto('p-ok'), el('div', {}, el('div', { text: 'Nada pendiente' }),
         el('div', { class: 'nota', text: 'La última descarga fue bien, no falta ningún mes y tu contabilidad cuadraba con el SII el '
-          + p.comparacion.fecha }))));
+          + p.comparacion.fecha + (revisadasDe(p.comparacion) ? ', salvo lo que ya has revisado' : '') }))));
     } else {
       partes.push(el('ul', { class: 'lista-revisar' }, ...xs.map((x) => {
         const dentro = [punto(x.clase), el('span', { class: 'revisar-texto' }, el('span', { text: x.texto }),
@@ -567,17 +575,20 @@ function tarjetaCuadre(p) {
 
 function tarjetaContabilidad(c) {
   const cab = (nota) => el('div', {}, el('h2', { text: 'Tu contabilidad y el SII' }), el('div', { class: 'nota', text: nota }));
-  const ver = (filtro) => { estado.compFiltro = filtro; ir('comparar', 'vista'); };
+  const ver = (filtro) => { estado.compFiltro = filtro; estado.compBusca = ''; ir('comparar', 'vista'); };
   if (!c || !c.hay) {
     return el('section', { class: 'tarjeta pila', 'aria-label': 'Tu contabilidad y el SII' }, cab('Aún no se han comparado'),
       el('div', { text: 'Con el libro de IVA de tu programa contable, Control SII te dice qué falta por enviar y qué importes no coinciden.' }),
       el('button', { class: 'btn2', style: 'align-self: flex-start', onclick: () => ver('todas') }, 'Comparar'));
   }
   const t = c.totales || {}, partes = TIPOS_COMP.filter(([k]) => t[k]).map(([k, txt, clase]) => [t[k], txt, clase, () => ver(k)]);
+  const vistas = revisadasDe(c);
   return el('section', { class: 'tarjeta pila', 'aria-label': 'Tu contabilidad y el SII' },
     cab(ent(t.ok || 0) + ' de ' + ent(t.facturas || 0) + ' correctas en la comparación del ' + c.fecha),
     ...(partes.length ? [el('div', { class: 'pila-8' }, el('strong', { text: 'Para revisar' }), segmentos(partes), listaEnlaces(partes))]
-      : [el('div', {}, punto('p-ok'), 'Todo cuadra')]));
+      : [el('div', {}, punto('p-ok'), vistas ? 'Nada más que revisar' : 'Todo cuadra')]),
+    vistas ? el('button', { class: 'enlace', style: 'align-self: flex-start', onclick: () => ver('revisadas') },
+      varios(vistas, 'factura ya revisada', 'facturas ya revisadas')) : null);
 }
 
 // el ordenador que descargaba antes, cuando otro ha tomado el relevo: pasa a consultar la misma carpeta
@@ -1184,7 +1195,35 @@ function vistaIntra() {
 // ------------------------------------------------------------------ comparación con la contabilidad
 async function cargarComparacion() {
   estado.comp = await api().comparacion();
+  cambiaListaComp();
   if (estado.vista === 'comparar') pintar();
+}
+
+// lo que se deja al cambiar de lista: las recién marcadas ya no tienen por qué seguir a la vista
+function cambiaListaComp() { estado.compTocadas.clear(); estado.compNota = null; estado.compConfirma = null; }
+
+// marca (o quita la marca) y pone al día las cifras y esas filas, sin rehacer la lista: no se pierde el sitio
+async function marcarRevisadas(xs, si, nota) {
+  const c = estado.comp, claves = [...new Set(xs.map((x) => x.clave))];
+  const r = await api().marcar_revisadas(claves, si, nota === undefined ? null : nota);
+  if (!r.ok) cs.aviso(r.mensaje);
+  if (estado.comp !== c) return r.ok;  // mientras tanto se ha cargado otra
+  if (r.ok) {
+    c.totales = r.totales; c.revisadas = r.revisadas;
+    for (const x of c.incidencias) {
+      if (!claves.includes(x.clave)) continue;
+      if (!si && x.revisada) x.notaAntes = x.revisada.nota;  // por si ha sido sin querer: al volver a marcarla, la recupera
+      x.revisada = r.marcas[x.clave] || null;
+      estado.compTocadas.add(x.clave);
+    }
+  }
+  if (estado.vista !== 'comparar') return r.ok;
+  if (r.ok) $('#comp-resumen').replaceChildren(...resumenComp(c).filter(Boolean));
+  rellenarTodasComp();
+  for (const tr of document.querySelectorAll('#comp-tabla tr[data-clave]')) {
+    if (claves.includes(tr.dataset.clave)) ponerFilaComp(tr, c.incidencias.find((x) => x.clave === tr.dataset.clave));
+  }
+  return r.ok;
 }
 
 function vistaComparar() {
@@ -1200,33 +1239,130 @@ function vistaComparar() {
       el('div', { style: 'max-width: 720px', text: 'Exporta de tu programa contable el libro de IVA (Excel o CSV) de emitidas y de recibidas y déjalo en la carpeta «2. Libros contables», dentro de la carpeta de cada sociedad (o en la raíz si trae todas). La primera vez te enseñará qué ha encontrado para que lo confirmes.' }),
       el('div', { class: 'botones' }, comparar, el('button', { class: 'btn2', onclick: () => ir('carpeta', 'accion') }, 'Abrir la carpeta')));
   }
-  const t = c.totales || {};
+  const busca = el('input', { class: 'campo', type: 'search', value: estado.compBusca, placeholder: 'Buscar por sociedad, factura o contraparte',
+    'aria-label': 'Buscar en las facturas de la comparación', style: 'width: 340px',
+    oninput: (ev) => { estado.compBusca = ev.target.value; cambiaListaComp(); rellenarTodasComp(); rellenarTablaComp(); } });
+  const todas = el('div', { class: 'botones', id: 'comp-todas' }), tabla = el('div', { class: 'pila', id: 'comp-tabla' });
+  rellenarTodasComp(todas);
+  rellenarTablaComp(tabla);
+  return el('div', { class: 'pila' }, el('section', { class: 'tarjeta pila', id: 'comp-resumen' }, ...resumenComp(c)),
+    (c.incidencias || []).length ? el('div', { class: 'barra-datos' }, busca, todas) : null, tabla);
+}
+
+// las cifras de la comparación, sin contar las ya revisadas, y los filtros
+function resumenComp(c) {
+  const t = c.totales || {}, vistas = revisadasDe(c), numero = (n) => el('span', { class: 'm', text: ent(n) });
   const cuenta = Object.fromEntries(TIPOS_COMP.map(([k]) => [k, t[k] || 0]));
   const revisar = TIPOS_COMP.reduce((a, [k]) => a + cuenta[k], 0);
   const luego = t.proveedores_posteriores || 0;  // no se puede decir que falten: el libro aún no llega a su mes
-  const partes = [el('section', { class: 'tarjeta pila' },
-    el('div', { class: 'botones', style: 'align-items: baseline' },
-      el('h2', { class: 'grande' }, el('span', { class: 'm', text: ent(revisar) }), revisar === 1 ? ' factura para revisar' : ' facturas para revisar'),
-      el('span', { style: 'color: var(--texto-2)' }, 'de ', el('span', { class: 'm', text: ent(t.facturas || 0) }), ' comparadas · ', el('span', { class: 'm', text: ent(t.ok || 0) }), ' correctas · comparación del ', el('span', { class: 'm', text: c.fecha }))),
-    ...barraYLeyenda(TIPOS_COMP, cuenta, estado.compFiltro, (k) => { estado.compFiltro = k; pintar(); }),
-    luego ? el('div', { class: 'nota' }, el('span', { class: 'm', text: ent(luego) }), luego === 1 ? ' factura de proveedor es' : ' facturas de proveedores son',
+  return [el('div', { class: 'botones', style: 'align-items: baseline' },
+      el('h2', { class: 'grande' }, numero(revisar), revisar === 1 ? ' factura para revisar' : ' facturas para revisar'),
+      el('span', { style: 'color: var(--texto-2)' }, 'de ', numero(t.facturas || 0), ' comparadas · ', numero(t.ok || 0), ' correctas · ',
+        vistas ? [numero(vistas), vistas === 1 ? ' ya revisada · ' : ' ya revisadas · '] : null, 'comparación del ', el('span', { class: 'm', text: c.fecha }))),
+    ...barraYLeyenda(TIPOS_COMP, cuenta, estado.compFiltro, (k) => { estado.compFiltro = k; cambiaListaComp(); pintar(); },
+      vistas || estado.compFiltro === 'revisadas' ? ['revisadas', 'Revisadas', vistas] : null),
+    luego ? el('div', { class: 'nota' }, numero(luego), luego === 1 ? ' factura de proveedor es' : ' facturas de proveedores son',
       ' de un mes posterior a tu libro de IVA: no cuenta' + (luego === 1 ? '' : 'n') + ' hasta que lo actualices.') : null,
-    el('div', { class: 'botones' }, c.excel ? el('button', { class: 'btn2', onclick: async () => { if (!(await api().abrir(c.excel))) cs.aviso('No encuentro el informe: puede que lo hayas movido'); } }, 'Abrir el informe') : null, comparar))];
-  const filas = (c.incidencias || []).filter((x) => estado.compFiltro === 'todas' || x.tipo === estado.compFiltro);
-  const info = Object.fromEntries(TIPOS_COMP.map(([k, txt, cl]) => [k, [txt, cl]]));
-  if (filas.length) {
-    partes.push(el('div', { class: 'desliza' }, el('table', { class: 'tabla' },
-      el('thead', {}, el('tr', {}, ...['Qué', 'Sociedad', 'Libro', 'Factura', 'Fecha', 'Contraparte', 'Importe', 'Detalle'].map((h) => el('th', { text: h, style: h === 'Importe' ? 'text-align: right' : '' })))),
-      el('tbody', {}, ...filas.slice(0, 500).map((x) => {
-        const [txt, cl] = info[x.tipo] || [x.tipo, 'p-gris'];
-        return el('tr', {}, el('td', {}, el('span', { class: 'estado' }, punto(cl), txt)), el('td', { text: x.sociedad || '' }),
-          el('td', { style: 'color: var(--texto-2)', text: x.libro || '' }), el('td', { class: 'm', text: x.numero || '' }),
-          el('td', { class: 'm', style: 'color: var(--texto-2)', text: x.fecha || '' }), el('td', { text: x.contraparte || '' }),
-          el('td', { class: 'num', text: eur(x.total) }), el('td', { style: 'max-width: 380px; color: var(--texto-2)', text: x.detalle || '' }));
-      })))));
-    if (filas.length > 500) partes.push(el('div', { class: 'nota', text: 'Se ven las 500 primeras; el informe las lleva todas.' }));
+    c.marcas_ilegibles ? el('div', { class: 'nota texto-mal', text: 'No se puede leer qué facturas estaban revisadas: por ahora cuentan todas.' }) : null,
+    el('div', { class: 'botones' },
+      c.excel ? el('button', { class: 'btn2', onclick: async () => { if (!(await api().abrir(c.excel))) cs.aviso('No encuentro el informe: puede que lo hayas movido'); } }, 'Abrir el informe') : null,
+      consulta() ? null : el('button', { class: 'btn', onclick: () => ir('comparar', 'flujo') }, 'Comparar de nuevo'))];
+}
+
+// las facturas del filtro elegido que tienen lo que se busca. Las revisadas solo salen en su filtro, salvo las que se
+// acaban de marcar: siguen donde estaban, por si ha sido sin querer
+function filasComp() {
+  const f = estado.compFiltro, q = sinTildes(estado.compBusca.trim());
+  return (estado.comp.incidencias || []).filter((x) => {
+    const tocada = x.clave && estado.compTocadas.has(x.clave);
+    if (f === 'revisadas' ? !x.revisada && !tocada : (x.revisada && !tocada) || (f !== 'todas' && x.tipo !== f)) return false;
+    return !q || sinTildes([x.sociedad, x.numero, x.contraparte, x.detalle, x.revisada && x.revisada.nota].join(' ')).includes(q);
+  });
+}
+
+// marcar de una vez todas las de la lista (o quitarles la marca), con una pregunta antes. Solo con la lista acotada, a una
+// clase o a lo que se busca: marcarlas todas juntas sería esconder lo que falta por mirar
+function rellenarTodasComp(caja = $('#comp-todas')) {
+  const c = estado.comp;
+  if (!caja) return;
+  if (!c.marcar) {
+    caja.replaceChildren(...(c.antigua && !consulta() ? [el('span', { class: 'nota', text: 'Para marcar facturas como revisadas, compara de nuevo' })] : []));
+    return;
   }
-  return el('div', { class: 'pila' }, ...partes);
+  const quitar = estado.compFiltro === 'revisadas', acotada = estado.compFiltro !== 'todas' || estado.compBusca.trim();
+  const xs = filasComp().slice(0, 500).filter((x) => !!x.revisada === quitar), n = xs.length;
+  if (n < 2 || !acotada) { estado.compConfirma = null; caja.classList.remove('confirma'); caja.replaceChildren(); return; }
+  const cambiar = (v) => { estado.compConfirma = v; rellenarTodasComp(); };
+  caja.classList.toggle('confirma', estado.compConfirma !== null);
+  if (estado.compConfirma === null) {
+    caja.replaceChildren(el('button', { class: 'btn2', onclick: () => cambiar('') },
+      quitar ? 'Quitar la marca a las ' + ent(n) : 'Marcar las ' + ent(n) + ' como revisadas'));
+    return;
+  }
+  const hazlo = async () => {
+    const nota = estado.compConfirma.trim();
+    estado.compConfirma = null;
+    if (await marcarRevisadas(xs, !quitar, !quitar && nota ? nota : undefined)) {
+      cs.aviso(quitar ? ent(n) + ' facturas vuelven a contar' : ent(n) + ' facturas marcadas como revisadas');
+    }
+  };
+  caja.replaceChildren(el('span', { text: quitar ? '¿Quitar la marca a las ' + ent(n) + ' facturas de la lista? Se pierden sus notas.'
+      : '¿Marcar como revisadas las ' + ent(n) + ' facturas de la lista?' }),
+    quitar ? '' : el('input', { class: 'campo', value: estado.compConfirma, maxlength: '300', placeholder: 'Por qué están bien así (opcional)',
+      'aria-label': 'Nota para todas', oninput: (ev) => { estado.compConfirma = ev.target.value; },
+      onkeydown: (ev) => { if (ev.key === 'Enter') hazlo(); if (ev.key === 'Escape') cambiar(null); } }),
+    el('button', { class: 'btn2', onclick: hazlo }, quitar ? 'Quitar la marca' : 'Marcarlas'),
+    el('button', { class: 'btn2', onclick: () => cambiar(null) }, 'Cancelar'));
+}
+
+function rellenarTablaComp(caja = $('#comp-tabla')) {
+  const c = estado.comp, filas = filasComp();
+  if (!caja) return;
+  if (!filas.length) {
+    caja.replaceChildren(...((c.incidencias || []).length ? [el('div', { class: 'nota', text: estado.compBusca.trim() ? 'Ninguna factura con «' + estado.compBusca.trim() + '»'
+      : estado.compFiltro === 'revisadas' ? 'No hay ninguna factura marcada como revisada' : 'Nada que revisar aquí' })] : []));
+    return;
+  }
+  const titulos = [...(c.marcar ? ['Revisada'] : []), 'Qué', 'Sociedad y libro', 'Factura y fecha', 'Contraparte', 'Importe', 'Detalle'];
+  caja.replaceChildren(el('div', { class: 'desliza' }, el('table', { class: 'tabla tabla-datos tabla-comp' + (c.marcar ? ' con-casilla' : '') },
+    el('thead', {}, el('tr', {}, ...titulos.map((h) => el('th', { text: h, style: h === 'Importe' ? 'text-align: right' : null })))),
+    el('tbody', {}, ...filas.slice(0, 500).map((x) => {
+      const [, txt, cl] = TIPOS_COMP.find(([k]) => k === x.tipo) || [x.tipo, x.tipo, 'p-gris'];
+      const tr = el('tr', { 'data-clave': x.clave },
+        c.marcar ? el('td', { class: 'col-casilla' }, el('input', { type: 'checkbox', 'aria-label': 'Revisada: factura ' + x.numero + ' de ' + (x.contraparte || x.sociedad),
+          onchange: (ev) => marcarRevisadas([x], ev.target.checked, ev.target.checked && x.notaAntes ? x.notaAntes : undefined) })) : null,
+        el('td', { class: 'col-que' }, el('span', { class: 'estado' }, punto(cl), el('span', { text: txt }))),
+        el('td', {}, el('div', { text: x.sociedad || '' }), el('div', { class: 'nota', text: x.libro || '' })),
+        el('td', { class: 'm' }, el('div', { text: x.numero || '' }), el('div', { class: 'nota', text: x.fecha || '' })),
+        el('td', { text: x.contraparte || '' }), el('td', { class: 'num', text: eur(x.total) }), el('td', { class: 'col-detalle' }));
+      ponerFilaComp(tr, x);
+      return tr;
+    })))), filas.length > 500 ? el('div', { class: 'nota', text: 'Se ven las 500 primeras; el informe las lleva todas.' }) : '');
+}
+
+// lo que cambia en la fila de una factura al marcarla: la casilla, el tono y, bajo el detalle, cuándo se revisó y su nota
+function ponerFilaComp(tr, x) {
+  tr.classList.toggle('revisada', !!x.revisada);
+  const casilla = tr.querySelector('input[type=checkbox]');
+  if (casilla) casilla.checked = !!x.revisada;
+  const r = x.revisada, puede = estado.comp.marcar, partes = [el('div', { text: x.detalle || '' })];
+  if (r && estado.compNota === x.clave) {
+    const nota = el('input', { class: 'campo', value: r.nota, maxlength: '300', placeholder: 'Por qué está bien así', 'aria-label': 'Nota',
+      onkeydown: (ev) => { if (ev.key === 'Enter') guardar(true); if (ev.key === 'Escape') guardar(false); } });
+    const guardar = (si) => {
+      estado.compNota = null;
+      if (si && nota.value.trim() !== r.nota) marcarRevisadas([x], true, nota.value); else ponerFilaComp(tr, x);
+    };
+    partes.push(el('div', { class: 'marca-revisada' }, nota, el('button', { class: 'enlace', onclick: () => guardar(true) }, 'Guardar')));
+    setTimeout(() => nota.focus());
+  } else if (r) {
+    partes.push(el('div', { class: 'marca-revisada', title: r.usuario ? 'La marcó ' + r.usuario : null },
+      el('span', { text: 'Revisada el ' + r.fecha + (r.nota ? ': ' + r.nota : '') }),
+      puede ? el('button', { class: 'enlace', onclick: () => { estado.compNota = x.clave; ponerFilaComp(tr, x); } }, r.nota ? 'Cambiar la nota' : 'Añadir una nota') : null));
+  } else if (x.cambio) {
+    partes.push(el('div', { class: 'marca-revisada', text: 'Revisada el ' + x.cambio + ', pero ha cambiado desde entonces' }));
+  }
+  tr.querySelector('.col-detalle').replaceChildren(...partes);
 }
 
 // ------------------------------------------------------------------ sociedades

@@ -438,6 +438,8 @@ def grabar(cfg):
     """Lo que la API real devuelve a cada pantalla."""
     CERT.listar = lambda: (certificados(), None)
     a = A.Api()
+    for numero, nota in (('TEL-88340', 'Es de otra empresa: avisado el proveedor'), ('MAN-6701', '')):  # ya revisadas
+        a.marcar_revisadas([x['clave'] for x in a.comparacion()['incidencias'] if x['numero'] == numero], True, nota)
     o = a.opciones_datos()
     intra = ('%d/01' % ANIO, '%d/%02d' % (ANIO, CERRADO.month - 2))  # hasta donde están cerradas todas (Agro va atrasada)
     # el resumen de la descarga enseña la carpeta de las descargas: en la captura, la de Ana
@@ -505,6 +507,17 @@ window.pywebview = { api: {
   opciones_datos: () => copia(DEMO.opciones), facturas: () => copia(DEMO.facturas),
   intragrupo: () => copia(DEMO.intragrupo), comparacion: () => copia(DEMO.comparacion),
   estadisticas: () => copia(DEMO.estadisticas),
+  marcar_revisadas: (claves, si, nota) => {  // como revisadas.py, sobre los datos de la captura
+    const c = DEMO.comparacion;
+    for (const x of c.incidencias) {
+      if (!claves.includes(x.clave)) continue;
+      if (!!x.revisada !== si) { c.totales[x.tipo] += si ? -1 : 1; c.revisadas[x.tipo] = (c.revisadas[x.tipo] || 0) + (si ? 1 : -1); }
+      x.revisada = si ? { fecha: new Date().toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' }),
+        nota: nota === null ? (x.revisada || {}).nota || '' : nota, usuario: 'Ana' } : null;
+    }
+    return copia({ ok: true, totales: c.totales, revisadas: c.revisadas,
+      marcas: Object.fromEntries(c.incidencias.filter((x) => x.revisada).map((x) => [x.clave, x.revisada])) });
+  },
   sociedades: () => copia(PANTALLA === 'equipo' ? DEMO.sociedades_equipo : DEMO.sociedades),
   descargar: () => copia({ ok: true }), revisar_equipo: () => copia(DEMO.revisar),
   ayuda: () => copia(DEMO.ayuda), abrir_guia: () => copia(true), cancelar: () => copia(true),
@@ -547,6 +560,13 @@ setTimeout(async () => {
     await prepararAyuda();
     estado.ayuda.tema = PANTALLA === 'ayuda' ? 'descargar' : 'carpetas';
     pintar();
+    return;
+  }
+  if (PANTALLA === 'comparar' || PANTALLA === 'comparar-revisadas') {  // con una recién marcada; y las que ya lo estaban
+    await ir('comparar', 'vista');
+    await new Promise((r) => setTimeout(r, 50));
+    if (PANTALLA === 'comparar') await marcarRevisadas([estado.comp.incidencias.find((x) => x.tipo === 'importe_distinto')], true, 'El cliente ha pedido una rectificativa');
+    else { estado.compFiltro = 'revisadas'; pintar(); }
     return;
   }
   if (PANTALLA === 'descarga-elegir') {  // qué sociedades descargar: marcadas la que va atrasada y otra

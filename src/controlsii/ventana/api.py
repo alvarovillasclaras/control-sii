@@ -198,6 +198,23 @@ def _no_puede(cfg, en_curso=True):
     return E.puede_descargar(cfg, en_curso) if cfg else ''
 
 
+def _ultimo_cruce(cfg):
+    """El resumen de la última comparación (informe.resumen_json), o None: el de este ordenador o, si solo consulta, el
+    que ha dejado en la carpeta el que descarga."""
+    from controlsii import equipo as E
+    from controlsii import problema
+    if cfg is None:
+        return None
+    if E.es_consulta(cfg):
+        return E.leer(cfg, E.CRUCE)
+    try:
+        with open(os.path.join(problema.carpeta_logs(cfg), 'ultimo_cruce.json'), encoding='utf-8-sig') as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
 # ------------------------------------------------------------------ datos del Inicio
 def _estado_ultima(cfg):
     from controlsii import descarga as D
@@ -844,23 +861,20 @@ class Api:
 
     # ---- última comparación con la contabilidad
     def comparacion(self):
-        cfg = C.cargar()
-        if cfg is None:
-            return {'hay': False}
+        """La última comparación: los totales, sin contar las facturas ya revisadas, y las que no cuadran, con su marca."""
         from controlsii import equipo as E
-        from controlsii import problema
+        from controlsii import revisadas as R
+        cfg = C.cargar()
+        d = _ultimo_cruce(cfg)
+        if d is None:
+            return {'hay': False}
         if E.es_consulta(cfg):
-            d = E.leer(cfg, E.CRUCE)
-            if d is None:
-                return {'hay': False}
             d['excel'] = E.ruta_informe(cfg, d.get('excel'))
-        else:
-            try:
-                with open(os.path.join(problema.carpeta_logs(cfg), 'ultimo_cruce.json'), encoding='utf-8-sig') as f:
-                    d = json.load(f)
-            except (OSError, ValueError):
-                return {'hay': False}
+        marcas, ilegibles = R.marcas(cfg)
+        d = R.aplicar(d, marcas)
         inc = d.get('incidencias')
+        # con el resumen de una versión anterior no se sabe con qué importes salía cada una: hay que comparar otra vez
+        antigua = inc is None or any(not x.get('clave') for x in inc)
         if inc is None:  # resumen de una versión anterior: solo trae algunas listas
             inc = [{'tipo': 'fuera_de_plazo', 'sociedad': x[0], 'libro': x[1], 'numero': x[2], 'fecha': x[3],
                     'contraparte': '', 'total': x[4], 'detalle': ''} for x in d.get('fuera_de_plazo') or []]
@@ -872,7 +886,34 @@ class Api:
                 x['fecha'] = '%s/%s/%s' % (f[8:10], f[5:7], f[:4])
         fecha = str(d.get('fecha') or '')
         return {'hay': True, 'fecha': '%s/%s/%s' % (fecha[8:10], fecha[5:7], fecha[:4]) if len(fecha) >= 10 else fecha,
-                'excel': d.get('excel') or '', 'totales': d.get('totales') or {}, 'incidencias': inc}
+                'excel': d.get('excel') or '', 'totales': d.get('totales') or {}, 'revisadas': d.get('revisadas') or {},
+                'marcar': not antigua and not _no_puede(cfg, en_curso=False), 'antigua': antigua,
+                'marcas_ilegibles': ilegibles, 'incidencias': inc}
+
+    def marcar_revisadas(self, claves, si=True, nota=None):
+        """Marca como revisadas (o les quita la marca) esas facturas de la última comparación. Devuelve cómo quedan los
+        totales y las marcas, para ponerlos al día sin volver a pedir la lista."""
+        from controlsii import equipo as E
+        from controlsii import revisadas as R
+        cfg = C.cargar()
+        d = _ultimo_cruce(cfg)
+        if d is None:
+            return {'ok': False, 'mensaje': 'Aún no hay ninguna comparación.'}
+        motivo = _no_puede(cfg, en_curso=False)
+        if motivo:
+            return {'ok': False, 'mensaje': motivo}
+        claves = [k for k in claves or [] if isinstance(k, str)]
+        try:
+            R.marcar(cfg, d, claves, bool(si), nota)
+            d = R.aplicar(d, R.leer(cfg))
+        except ValueError:  # el fichero está dañado: no se escribe encima, que se perderían las que haya
+            return {'ok': False, 'mensaje': 'No se puede leer el fichero de las facturas revisadas, así que no se cambia. '
+                                            'Está en «%s».' % os.path.join(E.carpeta(cfg), R.FICHERO)}
+        except OSError:
+            return {'ok': False, 'mensaje': 'No se ha podido guardar en «%s». Si está en OneDrive o en una unidad de red, '
+                                            'comprueba que hay conexión.' % E.carpeta(cfg)}
+        return {'ok': True, 'totales': d['totales'], 'revisadas': d['revisadas'],
+                'marcas': {x['clave']: x['revisada'] for x in d['incidencias'] or [] if x.get('revisada')}}
 
     # ---- sociedades y certificados
     def sociedades(self):

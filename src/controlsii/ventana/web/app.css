@@ -10,7 +10,7 @@
   --mono: 'Cascadia Mono', Consolas, 'Courier New', monospace;
   --curva: cubic-bezier(.22, 1, .36, 1);
   /* lo que no era variable, con el mismo valor (el modo oscuro, al final, los cambia) */
-  --accion: #1F4E79; --accion-2: #183F63; --tinta-texto: #1F4E79; --mal-texto: #B42318;
+  --accion: #1F4E79; --accion-2: #183F63; --tinta-texto: #1F4E79; --ok-texto: #2E7D4F; --mal-texto: #B42318;
   --hover: #E4E7EB; --pista: #E4E7EB; --campo: #FFFFFF; --elevado: #FFFFFF; --seg-activo: #FFFFFF;
   --btn2-hover: #F0F2F5; --menu-activa: #FFFFFF; --curso-borde: #B5BDC8; --espera: #D3D8DF; --prov: #6E3C8C;
   --linea-suave: rgba(20, 26, 35, .06); --rejilla: #EEF0F3; --zona: rgba(20, 26, 35, .04);
@@ -142,6 +142,35 @@ button.casilla:hover { outline: 2px solid var(--tinta); outline-offset: 1px; }
 .tabla-datos th:first-child, .tabla-datos td:first-child { padding-left: 16px; }
 .tabla-datos th:last-child, .tabla-datos td:last-child { padding-right: 16px; }
 .barra-datos { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
+/* comparar: el detalle se queda con el sitio que sobre. Las ya revisadas, más apagadas, con su marca bajo el detalle */
+.tabla-comp th { white-space: nowrap; }
+.tabla-comp td .nota { line-height: 18px; }
+.col-que { width: 136px; }
+.col-que .estado { align-items: baseline; white-space: normal; }
+.col-que .punto { position: relative; top: -1px; }
+.col-casilla { width: 72px; }
+.col-casilla input { display: block; margin: 1px 0 0; width: 16px; height: 16px; accent-color: var(--tinta); cursor: pointer; }
+.col-detalle { width: 34%; min-width: 220px; color: var(--texto-2); }
+.revisada td, .revisada .col-detalle > div:first-child { color: var(--texto-3); }
+.revisada .punto { opacity: .45; }
+.marca-revisada { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin-top: 4px; color: var(--texto-2); }
+.marca-revisada .campo { flex: 1 1 200px; width: auto; min-width: 0; height: 32px; font-size: 13px; }
+#comp-todas.confirma { flex: 1 1 100%; }
+#comp-todas .campo { flex: 1 1 240px; width: auto; min-width: 0; }
+@media (max-width: 1160px) {  /* con la ventana estrecha no cabe una columna más: el detalle, debajo de cada factura */
+  .tabla-comp, .tabla-comp thead, .tabla-comp tbody { display: block; }
+  .tabla-comp tr { display: grid; grid-template-columns: 11fr 13fr 11fr 13fr 128px; border-bottom: 1px solid var(--linea-suave); }
+  .tabla-comp.con-casilla tr { grid-template-columns: 72px 11fr 13fr 11fr 13fr 128px; }
+  .tabla-comp thead tr, .tabla-comp tr:last-child { border-bottom: 0; }
+  .tabla-comp th { line-height: 36px; }
+  .tabla-comp th:last-child { display: none; }
+  .tabla-comp td { width: auto; min-width: 0; border-bottom: 0; overflow-wrap: anywhere; }
+  .tabla-comp td.m { white-space: normal; }
+  .tabla-comp th:nth-last-child(2), .tabla-comp td.num { padding-right: 16px; }
+  .tabla-comp .col-detalle { grid-column: 1 / -1; padding-top: 0; }
+  .tabla-comp.con-casilla .col-detalle { grid-column: 2 / -1; }
+}
+.visto { display: inline-flex; margin-right: 6px; color: var(--ok-texto); }
 .vivo { animation: latido 1.6s ease-in-out infinite alternate; }
 @keyframes latido { from { opacity: 1; } to { opacity: .35; } }
 
@@ -194,8 +223,8 @@ select.campo { padding-right: 8px; }
 .apilada { display: flex; gap: 2px; height: 12px; }
 .tramo { height: 12px; border-radius: 3px; transition: opacity 150ms var(--curva); }
 .tramo.apagado { opacity: .25; }
-.leyenda-filtro { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 -12px; }
-.ley { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; height: 36px; padding: 0 12px;
+.leyenda-filtro { display: flex; flex-wrap: wrap; gap: 2px; margin: 0 -10px; }
+.ley { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; height: 36px; padding: 0 10px;
   border-radius: 8px; cursor: pointer; transition: background-color 150ms var(--curva); }
 .ley:hover { background: var(--realce); }
 .ley[aria-pressed="true"] { background: var(--realce); font-weight: 500; }
@@ -354,7 +383,7 @@ button.revisar:hover, button.parte:hover { background: var(--realce); }
     --texto: #E6E9EE; --texto-2: #B0B8C4; --texto-3: #8A93A0;
     --tinta: #4D9BF2; --tinta-clara: #35506F; --tinta-texto: #8FB6E3;
     --accion: #3A71A8; --accion-2: #31628F;
-    --ok: #0D8A54; --aviso: #CA9405; --mal: #D02A3A; --gris: #6F757B; --mal-texto: #F27A7F;
+    --ok: #0D8A54; --aviso: #CA9405; --mal: #D02A3A; --gris: #6F757B; --ok-texto: #4CC38A; --mal-texto: #F27A7F;
     --hover: #23272D; --pista: #2A2F36; --campo: #171A1F; --elevado: #2D323A; --seg-activo: #3B414B;
     --btn2-hover: #262A31; --menu-activa: #262B32; --curso-borde: #5A626D; --espera: #3C434B; --prov: #A651BF;
     --linea-suave: rgba(226, 232, 240, .06); --rejilla: rgba(226, 232, 240, .07); --zona: rgba(226, 232, 240, .05);
