@@ -16,17 +16,19 @@ import threading
 from datetime import date
 
 from controlsii import config as C
+from controlsii import cruce  # noqa: F401  (pone a mano los módulos del motor)
 from controlsii import extraer as X
 from controlsii.nif import normalizar as nif_norm
+from sii_consolidado import quien_expide
 
-VERSION = 1  # súbela si cambian las columnas o cómo se calculan: el índice de cada usuario se rehace solo
+VERSION = 2  # súbela si cambian las columnas o cómo se calculan: el índice de cada usuario se rehace solo
 FICHERO = 'facturas.sqlite'
 LIBROS = ('emitidas', 'recibidas')  # en este orden: así salen cuando se piden los dos (como antes, al leer los CSV)
 COLUMNAS = [('libro', 'TEXT'), ('nif_soc', 'TEXT'), ('sociedad', 'TEXT'), ('periodo', 'TEXT'), ('periodo_txt', 'TEXT'),
             ('expedicion', 'TEXT'), ('presentacion', 'TEXT'), ('registro', 'TEXT'), ('num', 'TEXT'),
             ('num_norm', 'TEXT'), ('tipo', 'TEXT'), ('nif', 'TEXT'), ('nif_norm', 'TEXT'), ('nombre', 'TEXT'),
             ('base', 'REAL'), ('cuota', 'REAL'), ('total', 'REAL'), ('recargo', 'REAL'), ('isp', 'REAL'),
-            ('deducible', 'REAL'), ('marca_isp', 'INTEGER'), ('estado', 'TEXT'), ('anulada', 'INTEGER'),
+            ('deducible', 'REAL'), ('marca_isp', 'INTEGER'), ('tercero', 'INTEGER'), ('estado', 'TEXT'), ('anulada', 'INTEGER'),
             ('cuadre', 'TEXT'), ('clave', 'TEXT')]
 # el de periodo lleva lo que suma «Datos descargados» y su orden: el recuento y las primeras filas salen solo del índice
 INDICES = {'f_periodo': 'libro, periodo, nif_soc, anulada, base, cuota, total, expedicion, num',
@@ -146,12 +148,13 @@ def _rehacer(db, fuentes):
     db.execute('DELETE FROM fuentes')
     insertar = 'INSERT INTO facturas VALUES (%s)' % ', '.join('?' * len(COLUMNAS))
     copia = os.path.join(C.DIR_INDICE, '~copia.csv')
+    tercero = quien_expide(os.path.dirname(fuentes['emitidas']))
     try:
         for lib in LIBROS:
             firma = _copiar(fuentes[lib], copia)
             n = [0]
             if firma != repr(None):
-                db.executemany(insertar, _filas(lib, copia, n))
+                db.executemany(insertar, _filas(lib, copia, n, tercero))
             db.execute('INSERT INTO fuentes VALUES (?, ?, ?, ?)', (lib, fuentes[lib], firma, n[0]))
     finally:
         try:
@@ -194,9 +197,9 @@ def _dia(v):
     return v
 
 
-def _filas(lib, ruta_csv, n):
+def _filas(lib, ruta_csv, n, tercero):
     """Las filas del índice de un CSV de facturas, en el orden del fichero (las incompletas, fuera, como al leer el
-    CSV en las pantallas). n[0]: cuántas."""
+    CSV en las pantallas). n[0]: cuántas. tercero: ver sii_consolidado.quien_expide."""
     cab, ix, filas = X.abrir_csv(ruta_csv)
     if not cab:
         return
@@ -206,11 +209,12 @@ def _filas(lib, ruta_csv, n):
         k = ix.get(nombre)
         return (lambda f: f[k].strip()) if k is not None else (lambda f: '')
     nif_t, soc, ejer, peri, fexp, fpre, freg, numf, norm, tipo, contra, nomb, base, cuota_c, isp_c, recargo, ded_c, \
-        total, marca, est, cuadre = map(col, (
+        total, marca, est, cuadre, expide = map(col, (
             'NIF_Titular', 'Sociedad', 'Ejercicio', 'Periodo', 'Fecha_Expedicion', 'Fecha_Presentacion',
             'Fecha_Registro_Contable', 'Num_Factura', 'Num_Factura_Norm', 'Tipo_Factura', 'Contraparte_ID',
             'Contraparte_Nombre', 'Base_Total', 'Cuota_Repercutida' if emitidas else 'Cuota_Soportada', 'Cuota_ISP',
-            'Cuota_Recargo', 'Cuota_Deducible', 'Total_Factura', 'ISP', 'Estado', 'Estado_Cuadre'))
+            'Cuota_Recargo', 'Cuota_Deducible', 'Total_Factura', 'ISP', 'Estado', 'Estado_Cuadre',
+            'Emitida_Por_Tercero'))
     for f in filas:
         if len(f) < largo:
             continue
@@ -226,7 +230,9 @@ def _filas(lib, ruta_csv, n):
         yield (lib, nif_t(f), soc(f), date(int(ej), mes, 1).isoformat() if mes and ej.isdigit() else None,
                '%s/%s' % (ej, per), _dia(fexp(f)), _dia(fpre(f)), None if emitidas else _dia(freg(f)), num, norm(f),
                tipo(f), nif, nif_norm(nif), nombre, _num(base(f)), cuota, _num(total(f)), _num(recargo(f)), isp,
-               deducible, int(not emitidas and marca(f) == 'S'), estado, int(estado.lower().startswith('anulad')),
+               deducible, int(not emitidas and marca(f) == 'S'),
+               int(emitidas and tercero(expide(f), nif_t(f), ej, per, num, nif)), estado,
+               int(estado.lower().startswith('anulad')),
                cuadre(f), X._plano(num + ' ' + nif + ' ' + nombre))
 
 
@@ -324,9 +330,9 @@ def por_mes(dir_cons, desde, hasta):
 # contable, la ISP y lo deducible no cuentan y van vacíos)
 _ESTADISTICAS = {
     'emitidas': 'nif_soc, sociedad, periodo, expedicion, presentacion, NULL, num, nif_norm, nombre, base, cuota, total, '
-                'recargo, 0.0, 0.0, estado, anulada, cuadre',
+                'recargo, 0.0, 0.0, estado, anulada, cuadre, tipo, tercero',
     'recibidas': 'nif_soc, sociedad, periodo, expedicion, presentacion, registro, num, nif_norm, nombre, base, cuota, '
-                 'total, recargo, isp, deducible, estado, anulada, cuadre'}
+                 'total, recargo, isp, deducible, estado, anulada, cuadre, tipo, 0'}
 
 
 class _Lectura:

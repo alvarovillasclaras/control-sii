@@ -3,8 +3,8 @@
 Resultados por factura del libro contable:
   OK                     está en el SII con los mismos importes (0,02 € de tolerancia)
   Importe distinto       está en el SII, pero la cuota o el total no coinciden
-  Pendiente (en plazo)   no está en el SII, pero aún no han pasado 4 días hábiles
-  FUERA DE PLAZO         no está en el SII y ya han pasado más de 4 días hábiles
+  Pendiente (en plazo)   no está en el SII, pero aún no han pasado 4 días hábiles (8 si la expide un tercero)
+  FUERA DE PLAZO         no está en el SII y ya han pasado más de 4 días hábiles (8 si la expide un tercero)
   En el SII solo anulada en el SII solo consta anulada
 Y además:
   Solo en el SII         registros del SII de los meses que cubre el libro que no están en la contabilidad
@@ -23,7 +23,6 @@ if MOTOR not in sys.path:
     sys.path.insert(0, MOTOR)
 
 TOL = 0.02
-PLAZO = 4  # días hábiles
 RETENCIONES = (0.15, 0.07, 0.19, 0.24, 0.01, 0.02, 0.35)
 LIBRO = {'E': 'Emitidas', 'R': 'Recibidas'}
 
@@ -72,12 +71,17 @@ def dias_habiles(d1, d2, festivos):
 # ------------------------------------------------------------------ SII descargado
 def cargar_sii(descargas):
     from sii_comun import leer_csv, carpeta_consolidado
+    from sii_consolidado import quien_expide
     cd = carpeta_consolidado(descargas)
 
     def tabla(fn):
         cab, filas = leer_csv(os.path.join(descargas, cd, fn))
         return [dict(zip(cab, f)) for f in filas] if cab else []
     emi, rec = tabla('SII_Emitidas_Facturas.csv'), tabla('SII_Recibidas_Facturas.csv')
+    tercero = quien_expide(os.path.join(descargas, cd))
+    for r in emi:
+        r['tercero'] = tercero(r.get('Emitida_Por_Tercero'), *(r[c].strip() for c in (
+            'NIF_Titular', 'Ejercicio', 'Periodo', 'Num_Factura', 'Contraparte_ID')))
     for libro, rows in (('E', emi), ('R', rec)):
         for r in rows:
             r['libro'] = libro
@@ -108,9 +112,21 @@ def _rango_meses(a, b):
     return out
 
 
+def _las_expide_un_tercero(emi):
+    """{(NIF de la sociedad, NIF del cliente)} de los clientes cuya última factura en el SII la expidió un tercero o el
+    propio cliente. La contabilidad no dice quién expide una factura, pero con un mismo cliente no suele cambiar: las que
+    aún no están en el SII tienen, como aquella, 8 días hábiles en lugar de 4."""
+    ultima = {}
+    for r in sorted((r for r in emi if r['fexp'] and r['cid'] and not r['anulada']), key=lambda r: r['fexp']):
+        ultima[(r['NIF_Titular'], r['cid'])] = r.get('tercero')
+    return {k for k, tercero in ultima.items() if tercero}
+
+
 def cruzar(facturas, emi, rec, hoy, festivos, desde):
     """facturas: las del libro contable (libros.extraer). desde: date del primer periodo descargado del SII.
     Devuelve (resultados, solo_sii, cobertura {(nif, libro): [meses]})."""
+    from sii_comun import plazo_sii
+    terceros = _las_expide_un_tercero(emi)
     ix_e, ix_r, ix_r2 = defaultdict(list), defaultdict(list), defaultdict(list)
     for r in emi:
         ix_e[(r['NIF_Titular'], r['Num_Factura_Norm'])].append(r)
@@ -152,11 +168,14 @@ def cruzar(facturas, emi, rec, hoy, festivos, desde):
         if s is None:
             anul = [c for c in cands if c['anulada']]
             dias = dias_habiles(fref, hoy, festivos) if fref else None
+            # un abono es casi siempre una rectificativa, que tiene 4 días la expida quien la expida
+            tercero = f['libro'] == 'E' and f['total'] >= 0 and (f['nif_tit'], f['nif']) in terceros
+            plazo = plazo_sii(f['libro'] == 'E', fref.year if fref else None, tercero=tercero)[0]
             fila['dias'] = dias
             if anul:
                 fila['resultado'] = 'En el SII solo anulada'
                 fila['periodo_sii'], fila['estado_sii'] = anul[0]['periodo'], anul[0]['Estado']
-            elif dias is not None and dias <= PLAZO:
+            elif dias is not None and dias <= plazo:
                 fila['resultado'] = 'Pendiente (en plazo)'
             else:
                 fila['resultado'] = 'FUERA DE PLAZO'
@@ -168,6 +187,8 @@ def cruzar(facturas, emi, rec, hoy, festivos, desde):
                 desde_txt = 'la fecha de la factura' if f['libro'] == 'E' or not f['f_contab'] else 'la fecha contable'
                 fila['detalle'] = '%d %s desde %s (%s)' % (dias, 'día hábil' if dias == 1 else 'días hábiles', desde_txt,
                                                          fref.strftime('%d/%m/%Y'))
+                if tercero:
+                    fila['detalle'] += '. Tiene 8 de plazo: las de este cliente las expide un tercero o el propio cliente'
         else:
             s['usada'] = True
             fila.update(periodo_sii=s['periodo'], fexp_sii=s['fexp'], base_sii=s['base'], cuota_sii=s['cuota'],

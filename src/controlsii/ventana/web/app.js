@@ -408,7 +408,7 @@ function kpisInicio(d, p) {
 
 // ---- lo que hay que revisar: cada línea lleva a donde se ve
 const FLECHA = 'M9 6l6 6-6 6';
-const PESO = { 'p-mal': 0, 'p-aviso': 1, 'p-curso': 2 };
+const PESO = { 'p-mal': 0, 'p-aviso': 1, 'p-curso': 2, 'p-gris': 3 };
 function revisarCertificados() {
   // las que están fuera del SII no lo necesitan
   const fuera = new Set(estado.datos.tiras.filter((t) => t.celdas[0].estado === 'fuera').map((t) => t.nif));
@@ -423,7 +423,7 @@ function revisarCertificados() {
 }
 
 function irARevisar(x) {
-  if (x.ir === 'datos') { verFacturas({ ver: x.filtro }); return; }
+  if (x.ir === 'datos') { verFacturas({ ver: x.filtro, libro: x.libro || 'ambos' }); return; }
   if (x.ir === 'comparar') estado.compFiltro = x.filtro || 'todas';
   ir(x.ir, 'vista');
 }
@@ -435,9 +435,12 @@ function tarjetaRevisar(p) {
     const xs = [...revisarCertificados(), ...p.revisar].sort((a, b) => PESO[a.clase] - PESO[b.clase]);
     if (!xs.length && !estado.socs) {  // hasta tener los certificados no se puede decir que no hay nada
       partes.push(el('div', { class: 'nota', text: 'Revisando los certificados…' }));
-    } else if (!xs.length) {
+    } else if (!xs.length && p.error) {
+      partes.push(el('div', { class: 'nota', text: 'No se han podido revisar las facturas descargadas' }));
+    } else if (!xs.length) {  // solo si también se ha comparado con la contabilidad: si no, la lista lo dice
       partes.push(el('div', { class: 'todo-bien' }, punto('p-ok'), el('div', {}, el('div', { text: 'Nada pendiente' }),
-        el('div', { class: 'nota', text: 'La última descarga fue bien, no falta ningún mes y no hay facturas que corregir' }))));
+        el('div', { class: 'nota', text: 'La última descarga fue bien, no falta ningún mes y tu contabilidad cuadraba con el SII el '
+          + p.comparacion.fecha }))));
     } else {
       partes.push(el('ul', { class: 'lista-revisar' }, ...xs.map((x) => {
         const dentro = [punto(x.clase), el('span', { class: 'revisar-texto' }, el('span', { text: x.texto }),
@@ -990,8 +993,10 @@ function tarjetaIva(r, todas) {
 
 // columnas finas por mes (o trimestre o año): devengado y deducible; detalle al pasar el ratón o con el teclado
 function graficoIva(g, W = 960, H = 248) {  // W y H: la medida del dibujo; cerca de la real, la letra sale a su tamaño
-  const IZQ = 72, DER = 8, ARR = 12, ABAJO = 32;
   const pts = g.puntos, caja = el('div', { class: 'grafico' });
+  // con meses de dos años («dic 25», «ene 26»…), el año va debajo y solo donde empieza: en cada columna no cabe
+  const conAnio = g.unidad === 'mes' && pts.some((p) => p.etiqueta.includes(' '));
+  const IZQ = 72, DER = 8, ARR = 12, ABAJO = conAnio ? 48 : 32;
   if (!pts.length) return caja;
   const vals = pts.flatMap((p) => [p.devengado, p.deducible]);
   let max = Math.max(0, ...vals), min = Math.min(0, ...vals);
@@ -1014,7 +1019,8 @@ function graficoIva(g, W = 960, H = 248) {  // W y H: la medida del dibujo; cerc
       'aria-label': p.etiqueta + ': devengado ' + eur(p.devengado) + ', deducible ' + eur(p.deducible) + ', resultado ' + eur(p.resultado) });
     grupo.append(svgEl('rect', { x: IZQ + i * banda, y: ARR, width: banda, height: alto + ABAJO - 4, class: 'zona' }),
       columna(x0 - grueso - 1, grueso, y(p.devengado), y(0), 'b-devengado'), columna(x0 + 1, grueso, y(p.deducible), y(0), 'b-deducible'),
-      svgTexto(x0, H - 10, p.etiqueta, 'middle', 'eje-x'));
+      svgTexto(x0, H - ABAJO + 22, conAnio ? p.etiqueta.split(' ')[0] : p.etiqueta, 'middle', 'eje-x'));
+    if (conAnio && (!i || p.periodo.endsWith('/01'))) s.append(svgTexto(x0, H - ABAJO + 38, p.periodo.slice(0, 4), 'middle', 'eje-x'));
     const mostrar = () => {
       const fila = (clase, valor, texto) => el('div', { class: 'info-fila' }, clase ? el('i', { class: 'clave-linea ' + clase }) : null,
         el('strong', { text: eur(valor) }), el('span', { text: texto }));
@@ -1041,7 +1047,7 @@ function tarjetaPlazos(r, todas) {
     segmentos(partes(x)), listaPartes(partes(x).filter(([n], i) => n || i < 2)),
     x.fuera ? el('div', { class: 'nota', text: 'Importe de las de fuera de plazo: ' + eur(x.importe_fuera) }) : null);
   const bloques = [el('h2', { text: 'Plazos de envío' }),
-    el('p', { class: 'nota', text: 'Emitidas: 4 días hábiles desde la expedición. Recibidas: 4 desde el registro contable y antes del día 16 del mes siguiente. En 2017 eran 8 días.' }),
+    el('p', { class: 'nota', text: 'Emitidas: 4 días hábiles desde la expedición, u 8 si las expide un tercero o el destinatario. Recibidas: 4 desde el registro contable. Unas y otras, antes del día 16 del mes siguiente. Rectificativas: 4 días, las expida quien las expida. En 2017 eran 8 para todas.' }),
     el('div', { class: 'dos-col' }, libro('Emitidas', p.emitidas), libro('Recibidas', p.recibidas))];
   if (todas && p.sociedades.length > 1) {
     bloques.push(el('h3', { text: 'Por sociedad' }), el('div', { class: 'lista-soc' }, ...p.sociedades.map((s) => el('div', { class: 'fila-soc' },

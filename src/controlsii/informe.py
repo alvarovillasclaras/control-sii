@@ -200,8 +200,8 @@ def escribir(ruta, res, solo_sii, prov, sociedades, ficheros, cobertura, hoy):
         return [linea(r) for r in res if r['resultado'] in estados]
 
     _hoja(wb, 'Sin enviar', cab, sel('FUERA DE PLAZO', 'En el SII solo anulada', 'Pendiente (en plazo)'), an, fm, 10,
-          nota='Facturas de la contabilidad que no están en el SII. Plazo: 4 días hábiles.', unidades=uds,
-          rotulo='Facturas sin enviar al SII')
+          nota='Facturas de la contabilidad que no están en el SII. Plazo: 4 días hábiles, u 8 si las expide un tercero.',
+          unidades=uds, rotulo='Facturas sin enviar al SII')
     _hoja(wb, 'Importe distinto', cab, sel('Importe distinto'), an, fm, 10,
           nota='Están en el SII pero la cuota o el total no coinciden (tolerancia 0,02 €).', unidades=uds,
           rotulo='Facturas con importe distinto')
@@ -237,6 +237,8 @@ def escribir(ruta, res, solo_sii, prov, sociedades, ficheros, cobertura, hoy):
         'Pendientes (en plazo): no están en el SII, pero aún no han pasado 4 días hábiles desde la fecha de la factura '
         '(emitidas) o desde la fecha contable (recibidas; si el libro no la trae, desde la fecha de la factura).',
         'Fuera de plazo: no están en el SII y ya han pasado más de 4 días hábiles.',
+        'En las emitidas que expide un tercero o el propio cliente son 8 días hábiles en lugar de 4. Se cuentan así las de '
+        'un cliente cuya última factura en el SII lleva esa marca: el libro contable no dice quién las expide.',
         'Solo en el SII: registros del SII, de los meses que cubre el libro contable, que no se han encontrado en él.',
         'Proveedores: facturas que tus proveedores han declarado a nombre de tus sociedades. «NO LA TENEMOS» = no está '
         'ni en el SII ni en el libro de recibidas.', '',

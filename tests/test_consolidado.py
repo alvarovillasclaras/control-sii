@@ -91,6 +91,30 @@ def test_si_las_facturas_no_caben_en_excel_queda_un_aviso_y_el_resumen_con_impor
     assert 'Hojas sin datos por volumen' in leeme and any(v and 'Recibidas (2 filas)' in v for v in leeme)
 
 
+def test_el_consolidado_dice_quien_expide_cada_emitida():
+    aeat = ['Ejercicio', 'Periodo', 'Nº Serie + Nº Factura', 'NIF Destinatario', 'Fecha Expedición', CONS.MARCA_TERCERO]
+    filas = [['2026', '01', 'F-%d' % i, 'A10000022', '10-01-2026', marca] for i, marca in enumerate(('S', 'N', ''), 1)]
+    fact, _ = CONS.emitidas(A, NOMBRES[A], aeat, filas)
+    i = CONS.CAB_EMI.index('Emitida_Por_Tercero')
+    assert [f[i] for f in fact] == ['S', 'N', 'N']  # nunca vacía: vacía quiere decir que aún no se ha mirado
+    assert CONS.CAB_EMI[-1] == 'Emitida_Por_Tercero'  # al final: las fórmulas del Excel van por letra de columna
+    assert [f[i] for f in CONS.emitidas(A, NOMBRES[A], aeat[:-1], [f[:-1] for f in filas])[0]] == ['N'] * 3
+
+
+def test_actualizar_una_sociedad_en_un_consolidado_sin_la_columna_nueva(tmp_path):
+    from sii_comun import leer_csv
+    base = str(tmp_path / 'base')
+    antigua = [c for c in CONS.CAB_EMI if c != 'Emitida_Por_Tercero']
+    for k, fn in CONS.FICHEROS.items():
+        escribir_csv(os.path.join(base, fn), antigua if k == 'emi' else CONS.CABECERAS[k],
+                     [_fila(antigua, ID=B + '-1', NIF_Titular=B, Num_Factura='F-9')] if k == 'emi' else [])
+    aeat = ['Ejercicio', 'Periodo', 'Nº Serie + Nº Factura', 'NIF Destinatario', CONS.MARCA_TERCERO]
+    CONS.actualizar_csvs(base, A, NOMBRES[A], None, [], aeat, [['2026', '01', 'F-1', 'A10000022', 'S']], str(tmp_path / 'nuevo'))
+    cab, filas = leer_csv(str(tmp_path / 'nuevo' / CONS.FICHEROS['emi']))
+    assert cab == CONS.CAB_EMI and all(len(f) == len(cab) for f in filas)
+    assert {f[cab.index('Num_Factura')]: f[-1] for f in filas} == {'F-9': '', 'F-1': 'S'}
+
+
 # ------------------------------------------------------------------ una sola reescritura al final de la descarga
 def _reg(cab, nif, i, **v):
     return _fila(cab, ID='%s-%s' % (nif, i), NIF_Titular=nif, Sociedad=nif, **v)

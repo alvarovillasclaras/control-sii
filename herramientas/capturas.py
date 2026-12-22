@@ -160,7 +160,7 @@ def datos():
                         Num_Factura=num, Num_Factura_Norm=num_factura_norm(num), Fecha_Expedicion=fexp.isoformat(),
                         Fecha_Presentacion=pres.isoformat(), Contraparte_ID=cliente_nif, Contraparte_Nombre=cliente,
                         Tipo_Factura='F1', Base_Total=base, Cuota_Repercutida=cuota, Total_Factura=total, Estado=estado,
-                        Estado_Cuadre=cuadre(CUADRE_EMI)))
+                        Estado_Cuadre=cuadre(CUADRE_EMI), Emitida_Por_Tercero='N'))
         cuenta[nif] = cuenta.get(nif, 0) + 1
         al_libro(nif, 'E', num, fexp, (cliente, cliente_nif), base, cuota)
         return num, fexp, base, cuota, total

@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """Modelo normalizado de la carpeta CONSOLIDADO (una fila por factura + una fila por tramo de IVA)."""
-import csv, os, re
+import csv, glob, io, os, re, shutil, tempfile
 from collections import Counter, OrderedDict
-from sii_comun import (leer_csv, escribir_csv, num, fnum, fecha, iso, num_factura_norm, r2)
+from sii_comun import (leer_csv, escribir_csv, num, fnum, fecha, iso, num_factura_norm, r2, sociedad_valida)
 
 CAB_REC = ['ID', 'Sociedad', 'NIF_Titular', 'Ejercicio', 'Periodo', 'Num_Factura', 'Num_Factura_Norm',
            'Fecha_Expedicion', 'Fecha_Operacion', 'Fecha_Registro_Contable', 'Fecha_Presentacion',
@@ -22,7 +22,7 @@ CAB_EMI = ['ID', 'Sociedad', 'NIF_Titular', 'Ejercicio', 'Periodo', 'Num_Factura
            'Clave_Regimen', 'Clave_Regimen_Adic', 'Tipo_Desglose', 'Base_Total', 'Base_S1', 'Base_S2_ISP',
            'Base_Exenta', 'Causas_Exencion', 'Base_No_Sujeta', 'Cuota_Repercutida', 'Cuota_Recargo',
            'Total_Factura', 'Importe_Total', 'Estado', 'Estado_Cuadre', 'Factura_Modificada', 'Descripcion',
-           'Clave_Cruce', 'Clave_Cruce_Fecha', 'Posible_Duplicado']
+           'Clave_Cruce', 'Clave_Cruce_Fecha', 'Posible_Duplicado', 'Emitida_Por_Tercero']
 CAB_EMI_IVA = ['ID', 'Sociedad', 'NIF_Titular', 'Ejercicio', 'Periodo', 'Num_Factura', 'Num_Factura_Norm',
                'Contraparte_ID', 'Contraparte_Nombre', 'Fecha_Expedicion', 'Tipo_Factura', 'Grupo', 'Linea',
                'Tipo_Operacion', 'Causa_Exencion', 'Tipo_IVA', 'Base', 'Cuota', 'Tipo_Recargo', 'Cuota_Recargo',
@@ -31,6 +31,7 @@ CAB_EMI_IVA = ['ID', 'Sociedad', 'NIF_Titular', 'Ejercicio', 'Periodo', 'Num_Fac
 FICHEROS = {'rec': 'SII_Recibidas_Facturas.csv', 'rec_iva': 'SII_Recibidas_Lineas_IVA.csv',
             'emi': 'SII_Emitidas_Facturas.csv', 'emi_iva': 'SII_Emitidas_Lineas_IVA.csv'}
 CABECERAS = {'rec': CAB_REC, 'rec_iva': CAB_REC_IVA, 'emi': CAB_EMI, 'emi_iva': CAB_EMI_IVA}
+MARCA_TERCERO = 'Factura emitida por terceros o destinatario'  # la columna de la AEAT, en el libro de cada sociedad
 
 
 def _fmt(v):
@@ -169,7 +170,7 @@ def emitidas(nif, sociedad, cab, filas):
                      g('Clave de Régimen Especial'), adic, g('Tipo Deglose'), r2(base), r2(b_s1), r2(b_s2), r2(b_ex),
                      ','.join(causas), r2(b_ns), r2(cuota), r2(crec), r2(total), _fmt(num(g('Importe Total'))),
                      g('Estado'), g('Estado Cuadre'), g('Factura Modificada'), g('Descripción Operación'),
-                     clave, clave_f, 'N'])
+                     clave, clave_f, 'N', 'S' if g(MARCA_TERCERO) == 'S' else 'N'])
         for (grp, k, top, ca, t, b, c, tr, cr) in lineas:
             lin.append([_id, sociedad, nif, g('Ejercicio'), g('Periodo'), numf, norm, cid,
                         g('Nombre o Razón Social Destinatario'), iso(fexp), g('Tipo de factura'), grp, k, top, ca,
@@ -184,6 +185,48 @@ def ordenar(X, filas):
         f = fecha(X.g(r, 'Fecha Expedición'))
         return (X.g(r, 'Ejercicio'), X.g(r, 'Periodo'), f or fecha('01-01-1900'), X.g(r, 'Nº Serie + Nº Factura'))
     return sorted(filas, key=k)
+
+
+def quien_expide(dir_cons):
+    """Función que dice si una emitida del consolidado la expide un tercero o el propio destinatario, que tiene más plazo
+    para llegar al SII (sii_comun.plazo_sii). Lo pone en su columna Emitida_Por_Tercero; si está vacía, porque lo escribió
+    una versión del programa que aún no la tenía, se mira en el libro de emitidas de la sociedad, que trae la marca de la
+    AEAT. Solo lee."""
+    _, socs = leer_csv(os.path.join(dir_cons, 'SII_Sociedades.csv'))
+    carpetas = {s[0]: os.path.join(os.path.dirname(dir_cons), s[2]) for s in socs
+                if len(s) > 2 and sociedad_valida(s[0], s[2])}
+    libros = {}
+
+    def tercero(marca, nif, ejercicio, periodo, num_factura, contraparte):
+        if marca:
+            return marca == 'S'
+        if nif not in libros:
+            libros[nif] = _de_terceros(carpetas[nif]) if nif in carpetas else frozenset()
+        return (ejercicio, periodo, num_factura, contraparte) in libros[nif]
+    return tercero
+
+
+def _de_terceros(carpeta):
+    """(ejercicio, periodo, nº, contraparte) de las facturas que el libro de emitidas de una sociedad marca como expedidas
+    por un tercero o por el destinatario. Sin ese libro, ninguna."""
+    rutas = glob.glob(os.path.join(glob.escape(carpeta), '*_Facturas_Emitidas*.csv'))
+    out = set()
+    if not rutas:
+        return out
+    try:
+        with tempfile.TemporaryFile() as copia:  # se lee una copia: con el libro abierto, una descarga no podría sustituirlo
+            with open(min(rutas, key=len), 'rb') as f:  # el nombre de ahora, sin años, es el más corto
+                shutil.copyfileobj(f, copia)
+            copia.seek(0)
+            filas = csv.reader(io.TextIOWrapper(copia, encoding='utf-8-sig', newline=''), delimiter=';')
+            X = _Idx(next(filas, None) or [])
+            for r in filas:
+                if X.g(r, MARCA_TERCERO) == 'S':
+                    out.add((X.g(r, 'Ejercicio'), X.g(r, 'Periodo'), X.g(r, 'Nº Serie + Nº Factura'),
+                             X.g(r, 'NIF Destinatario') or X.g(r, 'Identificador Destinatario')))
+    except (OSError, UnicodeDecodeError, csv.Error):
+        pass
+    return out
 
 
 def _duplicados(fact, cab):
@@ -205,11 +248,11 @@ def actualizar_csvs(dir_cons, nif, sociedad, cab_r, filas_r, cab_e, filas_e, dir
     """Sustituye en los 4 CSV consolidados las filas del NIF por las regeneradas y los escribe en dir_out.
     (La descarga ya no lo hace sociedad a sociedad: deja las filas pendientes y las fusiona al final, ver fusionar.)"""
     nuevos = nuevas_filas(nif, sociedad, cab_r, filas_r, cab_e, filas_e)
-    cabs = CABECERAS
     res = {}
     for k, fn in FICHEROS.items():
-        cab, filas = leer_csv(os.path.join(dir_cons, fn))
-        cab = cab or cabs[k]
+        cab_base, filas = leer_csv(os.path.join(dir_cons, fn))
+        cab = CABECERAS[k]
+        filas = list(map(_ajustar(cab_base or cab, cab), filas))
         i_nif = cab.index('NIF_Titular')
         resto = [f for f in filas if f[i_nif] != nif]
         todas = resto + nuevos[k]

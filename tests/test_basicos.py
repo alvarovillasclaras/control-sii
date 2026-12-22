@@ -69,6 +69,30 @@ def test_festivos_adicionales(tmp_path, monkeypatch):
     assert date(2027, 2, 28) in sii_comun.festivos([2027])
 
 
+@pytest.mark.parametrize('caso, esperado', [
+    (dict(emitida=True, anio=2026), (4, True)),
+    (dict(emitida=True, anio=2026, tercero=True), (8, True)),
+    (dict(emitida=False, anio=2026), (4, True)),
+    (dict(emitida=False, anio=2026, tercero=True), (4, True)),              # en las recibidas no cuenta quién la expide
+    (dict(emitida=True, anio=2026, tipo='R1', tercero=True), (4, False)),   # rectificativa: 4 siempre, y sin el tope
+    (dict(emitida=False, anio=2026, tipo='R4', deducible=-21.0), (4, False)),
+    (dict(emitida=False, anio=2026, tipo='R1', deducible=21.0), (4, True)),  # aumenta lo deducido: como las demás recibidas
+    (dict(emitida=True, anio=2017), (8, True)), (dict(emitida=False, anio=2017, tipo='R1'), (8, False)),
+    (dict(emitida=True, anio=None, tipo='F2'), (4, True))])
+def test_plazo_para_llevar_cada_factura_al_sii(caso, esperado):
+    from sii_comun import plazo_sii
+    assert plazo_sii(**caso) == esperado
+
+
+def test_ultimo_dia_para_el_sii_si_el_15_no_es_habil():
+    from sii_comun import limite_sii
+    fest = X.festivos_nacionales([2025, 2026, 2027])
+    assert limite_sii(2026, 11, fest) == date(2026, 12, 15)
+    assert limite_sii(2026, 12, fest) == date(2027, 1, 15)   # el año siguiente
+    assert limite_sii(2025, 7, fest) == date(2025, 8, 18)    # el ejemplo de la AEAT: el 15 de agosto es festivo, y viernes
+    assert limite_sii(2026, 10, fest) == date(2026, 11, 16)  # cae en domingo
+
+
 def test_dias_habiles_saltan_festivos_y_fines_de_semana():
     f = X.festivos_nacionales([2026, 2027])
     assert X.dias_habiles(date(2026, 12, 23), date(2026, 12, 31), f) == 5   # Navidad

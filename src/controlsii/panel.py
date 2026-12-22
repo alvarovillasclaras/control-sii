@@ -153,18 +153,40 @@ def _de_la_comparacion(comp):
     return out
 
 
-def revisar(res, tiras, comp, con_errores=0, dias=None, consulta=False):
+def _parciales(n):
+    """Las que la otra parte ha declarado con algún dato distinto. n: {'emitidas': cuántas, 'recibidas': cuántas}."""
+    n = {lib: k for lib, k in (n or {}).items() if k}
+    if not n:
+        return []
+    if len(n) == 1:
+        (libro, k), = n.items()
+        texto = _n(k, libro[:-1] + ' parcialmente contrastada', libro + ' parcialmente contrastadas')
+        detalle = 'El %s ha declarado en el SII algún dato distinto al tuyo' % (
+            'cliente' if libro == 'emitidas' else 'proveedor')
+    else:
+        libro, texto = 'ambos', '%s facturas parcialmente contrastadas' % D._n(sum(n.values()))
+        detalle = 'La otra parte ha declarado algún dato distinto al tuyo: ' + D._lista(
+            [_n(k, lib[:-1], lib) for lib, k in n.items()])
+    return [{'clase': 'p-aviso', 'texto': texto, 'detalle': detalle, 'ir': 'datos', 'filtro': 'parcial', 'libro': libro}]
+
+
+def revisar(res, tiras, comp, con_errores=0, dias=None, consulta=False, parciales=None):
     """Lo que hay que revisar, de lo más grave a lo menos: [{clase (el color), texto, detalle, ir (la pantalla donde se
-    ve, o None) y, si hace falta, filtro}]. Los certificados los añade la ventana: los lee Windows y tarda."""
+    ve, o None) y, si hace falta, filtro y libro}]. Los certificados los añade la ventana: los lee Windows y tarda."""
     out = _de_la_descarga(res, dias, consulta)
     ya = {str(x.get('sociedad')) for frases, ss in D.agrupar((res or {}).get('sociedades') or []) for x in ss}
     out += _sin_meses(tiras, ya, consulta) if res else []
     out += _de_la_comparacion(comp)
+    if res and comp is not None and not comp.get('hay'):  # sin comparar no se sabe si falta alguna por enviar
+        out.append({'clase': 'p-gris', 'ir': 'comparar', 'texto': 'Aún no se ha comparado el SII con la contabilidad'
+                    if consulta else 'Aún no has comparado el SII con tu contabilidad',
+                    'detalle': 'Así se ve qué falta por enviar y qué importes no coinciden'})
     if con_errores:
         out.append({'clase': 'p-aviso', 'texto': _n(con_errores, 'factura aceptada con errores',
                                                     'facturas aceptadas con errores'),
                     'detalle': 'La AEAT las tiene, pero con algún dato que hay que corregir', 'ir': 'datos',
                     'filtro': 'con_errores'})
+    out += _parciales(parciales)
     return sorted(out, key=lambda x: GRAVEDAD.get(x['clase'], 9))
 
 
@@ -194,5 +216,7 @@ def cifras(dir_cons, hasta, hoy, sociedades, festivos):
             'plazos': {'pct': round(en_plazo * 100.0 / (en_plazo + fuera), 1) if en_plazo + fuera else None,
                        'fuera': fuera, 'total': en_plazo + fuera, 'sancion': pl['sancion']['total']},
             'cuadre': r['estado']['cuadre'],
+            'parciales': {lib: sum(x['facturas'] for x in r['estado']['cuadre'][lib] if x['cuadre'] == S.CUADRES[1])
+                          for lib in ('emitidas', 'recibidas')},
             'con_errores': sum(x['facturas'] for lib in ('emitidas', 'recibidas') for x in r['estado'][lib]
                                if x['clave'] == 'aceptadaconerrores')}

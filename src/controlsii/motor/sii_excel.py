@@ -14,7 +14,8 @@ from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter as L
 from openpyxl.worksheet.filters import AutoFilter
 from openpyxl.worksheet.table import Table, TableColumn, TableStyleInfo
-from sii_comun import num, fnum, fecha, dias_habiles, LIBRO_R, LIBRO_E, config
+from sii_comun import num, fnum, fecha, dias_habiles, plazo_sii, limite_sii, LIBRO_R, LIBRO_E, config
+from sii_consolidado import MARCA_TERCERO
 
 AZUL, VERDE, NARANJA, MORADO, GRIS = '1F4E78', '375623', 'C65911', '7030A0', '7F7F7F'
 EUR = '#,##0.00;\\-#,##0.00;\\-'
@@ -173,8 +174,9 @@ def _escribir_incidencias(ws, inc):
     ws.sheet_properties.tabColor = NARANJA
     ws.append([_celda(ws, 'Incidencias y puntos a revisar', _estilo(ws, font=Font(bold=True, size=13, color=AZUL)))])
     ws.append([_celda(ws, 'Plazos: recibidas 4 días hábiles desde registro contable; emitidas 4 días hábiles desde '
-                          'expedición; excluidos sábados, domingos y festivos nacionales (pestaña Festivos). Límite: antes '
-                          'del día 16 del mes siguiente.', _estilo(ws, font=Font(italic=True, color='595959')))])
+                          'expedición (8 si las expide un tercero o el destinatario); excluidos sábados, domingos y '
+                          'festivos nacionales (pestaña Festivos). Límite: antes del día 16 del mes siguiente, salvo '
+                          'rectificativas.', _estilo(ws, font=Font(italic=True, color='595959')))])
     ws.append([])
     _cabecera_color(ws, CAB_INCIDENCIAS, NARANJA)
     estilos = {7: _estilo(ws, number_format=FECHA), 8: _estilo(ws, number_format=FECHA),
@@ -738,19 +740,24 @@ def incidencias(cab_r, filas_r, cab_e, filas_e, festivos, base_r, cuota_r, prov,
                 fecha(g(X, r, 'Fecha Registro Contable')) if freg else None, fecha(g(X, r, 'Fecha Presentación')),
                 round(fb(r), 2), round(fc(r), 2), detalle]
 
+    def tras_el_dia_15(X, r, fp):
+        """La fecha límite de su periodo si se presentó después; si no, None."""
+        ej, per = g(X, r, 'Ejercicio'), g(X, r, 'Periodo')
+        lim = limite_sii(int(ej), int(per), festivos) if ej.isdigit() and per.isdigit() and fp else None
+        return lim if lim and fp.date() > lim else None
+
     NR = 'Nombre o Razón Social Factura Emisor'
     for r in filas_r:
-        ej, per = g(XR, r, 'Ejercicio'), g(XR, r, 'Periodo')
         fp, frc, fex = fecha(g(XR, r, 'Fecha Presentación')), fecha(g(XR, r, 'Fecha Registro Contable')), fecha(g(XR, r, 'Fecha Expedición'))
-        if ej and per and fp:
-            y, m = (int(ej) + 1, 1) if int(per) == 12 else (int(ej), int(per) + 1)
-            lim = datetime(y, m, 15, 23, 59, 59)
-            if fp > lim:
-                out.append(fila('1. Presentada tras el día 15 del mes siguiente', 'Recibida', XR, r, prov, NR, base_r, cuota_r,
-                                'Límite: %s' % lim.strftime('%d/%m/%Y')))
+        plazo, tope = plazo_sii(False, frc.year if frc else None, g(XR, r, 'Tipo de factura'),
+                                deducible=fnum(g(XR, r, 'Cuota Deducible')))
+        lim = tras_el_dia_15(XR, r, fp) if tope else None
+        if lim:
+            out.append(fila('1. Presentada tras el día 15 del mes siguiente', 'Recibida', XR, r, prov, NR, base_r, cuota_r,
+                            'Límite: %s' % lim.strftime('%d/%m/%Y')))
         if frc and fp:
             n = dias_habiles(frc, fp, festivos)
-            if n and n > 4:
+            if n and n > plazo:
                 out.append(fila('2. Más de 4 días hábiles entre registro contable y presentación', 'Recibida', XR, r, prov, NR,
                                 base_r, cuota_r, '%d días hábiles' % n))
         if fex and frc and frc > fex + relativedelta(months=4):
@@ -779,11 +786,19 @@ def incidencias(cab_r, filas_r, cab_e, filas_e, festivos, base_r, cuota_r, prov,
     NE = 'Nombre o Razón Social Destinatario'
     for r in filas_e:
         fex, fp = fecha(g(XE, r, 'Fecha Expedición')), fecha(g(XE, r, 'Fecha Presentación'))
+        tercero = g(XE, r, MARCA_TERCERO) == 'S'
+        plazo, tope = plazo_sii(True, fex.year if fex else None, g(XE, r, 'Tipo de factura'), tercero)
+        lim = tras_el_dia_15(XE, r, fp) if tope else None
+        if lim:
+            out.append(fila('1. Presentada tras el día 15 del mes siguiente', 'Emitida', XE, r, cli, NE, base_e, cuota_e,
+                            'Límite: %s' % lim.strftime('%d/%m/%Y'), freg=False))
         if fex and fp:
             n = dias_habiles(fex, fp, festivos)
-            if n and n > 4:
+            if n and n > plazo:
+                por = '' if not tercero else (' (8 de plazo: la expide un tercero o el destinatario)' if plazo == 8 else
+                                              ' (4 de plazo: es rectificativa, aunque la expida un tercero)')
                 out.append(fila('6. Emitida presentada con más de 4 días hábiles desde su expedición', 'Emitida', XE, r, cli,
-                                NE, base_e, cuota_e, '%d días hábiles' % n, freg=False))
+                                NE, base_e, cuota_e, '%d días hábiles%s' % (n, por), freg=False))
         if g(XE, r, 'Factura Modificada') == 'Si':
             fu = fecha(g(XE, r, 'Fecha Última Modificación'))
             out.append(fila('7. Emitida modificada tras su presentación', 'Emitida', XE, r, cli, NE, base_e, cuota_e,
@@ -997,6 +1012,7 @@ def consolidado(sociedades, cab_soc, control, cab_ctl, datos, fecha_txt, cobertu
         '• Num_Factura_Norm: nº de factura en mayúsculas, sin espacios ni símbolos y sin ceros a la izquierda (p. ej. "F-2024/001" → "F2024001").',
         '• Clave_Cruce = NIF_Titular|Contraparte_ID|Num_Factura_Norm. Clave_Cruce_Fecha añade la fecha de expedición (AAAAMMDD) para desempatar numeraciones reutilizadas en años distintos.',
         '• Posible_Duplicado = S cuando dos registros comparten Clave_Cruce_Fecha (mismo proveedor, mismo nº normalizado y misma fecha, p. ej. "A/ 2" y "A/2"). Revisar.',
+        '• Emitida_Por_Tercero = S cuando la emitida la expide un tercero o el propio destinatario: tiene 8 días hábiles para llegar al SII, en lugar de 4. Vacía en las sociedades que no se han vuelto a descargar desde que existe esta columna.',
         '• Total_Factura = base + cuota (+ recargo y compensación REAGYP); en recibidas no incluye la cuota ISP autoliquidada. Importe_Total es el que informa la AEAT (casi siempre vacío).',
         'Lógica de cruce prevista',
         '• 1) Cruce exacto por Clave_Cruce (y fecha si hay varias). 2) Sin pareja: NIF + importe (±0,05) + fecha cercana. 3) Clasificar: Cuadra / Diferencia de importe / Distinto periodo / Solo en SII / Solo en la contabilidad.',

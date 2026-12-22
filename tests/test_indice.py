@@ -36,7 +36,8 @@ def _consolidado(carpeta, extra_emi=()):
     emi = [
         _emi(A, '2026', '01', 'F-2', Fecha_Expedicion='2026-01-20', Fecha_Presentacion='2026-01-22 10:00:00',
              Contraparte_ID='ES' + B, Contraparte_Nombre='Logística Álava, S.L.', Base_Total='200.0',
-             Cuota_Repercutida='42.0', Cuota_Recargo='1.5', Total_Factura='243.5', Estado_Cuadre='Contrastada'),
+             Cuota_Repercutida='42.0', Cuota_Recargo='1.5', Total_Factura='243.5', Estado_Cuadre='Contrastada',
+             Tipo_Factura='F1', Emitida_Por_Tercero='S'),
         _emi(A, '2026', '01', 'F-1', Fecha_Expedicion='2026-01-10', Contraparte_ID=B, Contraparte_Nombre='Otra del grupo',
              Base_Total='100.0', Cuota_Repercutida='21.0', Total_Factura='121.0'),
         _emi(A, '2026', '02', 'F-3', Fecha_Expedicion='', Contraparte_ID=Z, Contraparte_Nombre='Suministros Ruiz S.A.',
@@ -66,7 +67,7 @@ def _consolidado(carpeta, extra_emi=()):
 
 def _como_csv(t):
     """Una fila de filas_estadisticas con el estado y la marca de anulada como los da estadisticas.facturas."""
-    return t[:15] + (t[15].lower().replace(' ', ''), t[16] == 1, t[17])
+    return t[:15] + (t[15].lower().replace(' ', ''), t[16] == 1) + t[17:]
 
 
 def test_el_indice_da_lo_mismo_que_leer_el_csv(tmp_path):
@@ -79,6 +80,7 @@ def test_el_indice_da_lo_mismo_que_leer_el_csv(tmp_path):
     assert len(e) == 6 and len(r) == 3  # el periodo raro y la fila incompleta, fuera
     campo = S.CAMPOS.index
     assert r[0][campo('deducible')] == 19.0 and r[1][campo('isp')] == 63.0 and e[0][campo('nif')] == B  # sin el «ES»
+    assert [t[campo('num')] for t in e if t[campo('tercero')]] == ['F-2'] and e[0][campo('tipo')] == 'F1'
     with I.filas_estadisticas(d, date(2026, 2, 1), date(2026, 3, 31), nif=A) as (e2, r2):
         assert [t[campo('num')] for t in e2] == ['F-3'] and list(r2) == []
 
@@ -127,6 +129,40 @@ def test_entre_sociedades_del_grupo(tmp_path):
     assert [f['num'] for f in emi] == ['F-1'] and an_e == 0  # F-2 va a «ESB…» (no es un NIF del grupo); B-1, a sí misma
     assert [(f['titular'], f['otra'], f['isp']) for f in rec] == [(B, A, False)] and an_r == 1  # «b0…» en minúsculas
     assert emi[0]['fecha'] == date(2026, 1, 10) and emi[0]['periodo'] == '2026/01' and emi[0]['cuota'] == 21.0
+
+
+@pytest.mark.parametrize('columna', [True, False])
+def test_quien_expide_las_que_vienen_de_una_version_anterior(tmp_path, columna):
+    """Un consolidado escrito antes de la columna Emitida_Por_Tercero (o con ella vacía, tras fusionarlo): la marca se
+    lee del libro de emitidas de la sociedad, que trae la de la AEAT."""
+    base = tmp_path / '01. Descargas AEAT'
+    d = str(base / '00. CONSOLIDADO')
+    cab = CAB_EMI if columna else [c for c in CAB_EMI if c != 'Emitida_Por_Tercero']
+    filas = [_fila(cab, ID='E%d' % i, NIF_Titular=nif, Ejercicio='2026', Periodo='11', Num_Factura=num, Contraparte_ID=contra,
+                   Fecha_Expedicion='2026-11-02', Fecha_Presentacion='2026-11-12 09:00:00', Total_Factura='121.0')
+             for i, (nif, num, contra) in enumerate([(A, 'T-1', Z), (A, 'T-1', 'FR99'), (A, 'P-1', Z), (B, 'T-1', Z)])]
+    escribir_csv(os.path.join(d, 'SII_Emitidas_Facturas.csv'), cab, filas)
+    escribir_csv(os.path.join(d, 'SII_Recibidas_Facturas.csv'), CAB_REC, [])
+    escribir_csv(os.path.join(d, 'SII_Sociedades.csv'), C.CAB_SOCIEDADES,
+                 [[A, 'SOC A', '1. UNO', '', '', '', '', '', ''], [B, 'SOC B', '2. DOS', '', '', '', '', '', '']])
+    aeat = ['Ejercicio', 'Periodo', 'Nº Serie + Nº Factura', 'NIF  Destinatario', 'Identificador Destinatario',
+            'Factura emitida por terceros o destinatario']  # con algún espacio de más, como a veces los da la AEAT
+    escribir_csv(str(base / '1. UNO' / 'SII_UNO_Facturas_Emitidas.csv'), aeat, [
+        ['2026', '11', 'T-1', Z, '', 'S'], ['2026', '11', 'T-1', '', 'FR99', 'N'], ['2026', '11', 'P-1', Z, '', 'N']])
+    todo = (date(2026, 1, 1), date(2026, 12, 31))
+
+    def terceros():  # (NIF, nº, contraparte) de las que expide un tercero, según el índice y según el CSV
+        campo = S.CAMPOS.index
+        with I.filas_estadisticas(d, *todo) as (e, _):
+            del_indice = [(t[campo('nif_soc')], t[campo('num')], t[campo('nif')]) for t in e if t[campo('tercero')]]
+        assert del_indice == [(x['nif_soc'], x['num'], x['nif']) for x in S.facturas(d, 'emitidas') if x['tercero']]
+        return del_indice
+    assert terceros() == [(A, 'T-1', Z)]  # la del otro cliente con el mismo número, no; de B no hay libro
+    with I.filas_estadisticas(d, *todo) as (e, r):
+        assert S.calcular_filas(e, r, *todo, sociedades={}, festivos=[])['plazos']['emitidas']['fuera'] == 3  # de 4
+    os.remove(str(base / '1. UNO' / 'SII_UNO_Facturas_Emitidas.csv'))
+    I.borrar()
+    assert terceros() == []
 
 
 def test_se_rehace_solo_cuando_cambian_los_csv(tmp_path):

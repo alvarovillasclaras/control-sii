@@ -597,7 +597,8 @@ class Api:
             dias = None
         comp.pop('incidencias', None)  # la lista de facturas la pide su pantalla
         return dict(datos, ok=True, comparacion=comp, revisar=PA.revisar(
-            res, tiras(cfg, ctl, res, hoy), comp, datos.get('con_errores', 0), dias, E.es_consulta(cfg)))
+            res, tiras(cfg, ctl, res, hoy), comp, datos.get('con_errores', 0), dias, E.es_consulta(cfg),
+            datos.get('parciales')))
 
     def ultimo_resultado(self):
         """El resultado de la última descarga de este ordenador, como se vio al terminar: para volver a leer sus avisos."""

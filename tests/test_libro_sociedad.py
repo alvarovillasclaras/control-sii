@@ -130,6 +130,35 @@ def test_libro_de_la_sociedad(tmp_path):
     assert lb['Conclusiones']['A1'].value and lb['Festivos'].max_row > 5
 
 
+def test_incidencias_de_plazo_segun_la_factura():
+    """El plazo de cada factura es el de sii_comun.plazo_sii: 8 días para las que expide un tercero, 4 para el resto."""
+    def presentada(k, num, exp, pres, **v):
+        d = {'Nº Serie + Nº Factura': num, 'Ejercicio': 2026, 'Periodo': '11', 'Fecha Expedición': exp,
+             'Fecha Presentación': pres + ' 10:30:00', 'NIF Titular': NIF, 'Tipo de factura': 'F1', 'Estado': 'Correcta'}
+        if k == 'recibidas':
+            d['Fecha Registro Contable'] = exp
+        return _fila(cabs[k], dict(d, **v))
+    cabs = {k: _cabecera(k) for k in ('recibidas', 'emitidas')}
+    marca = {'Factura emitida por terceros o destinatario': 'S'}
+    rec = [presentada('recibidas', 'R-4', '02-11-2026', '06-11-2026'),
+           presentada('recibidas', 'R-5', '02-11-2026', '09-11-2026'),
+           presentada('recibidas', 'R-16', '14-12-2026', '16-12-2026'),
+           presentada('recibidas', 'R-ABONO', '14-12-2026', '16-12-2026', **{'Tipo de factura': 'R1', 'Cuota Deducible': '-21,00'}),
+           presentada('recibidas', 'R-AUMENTO', '14-12-2026', '16-12-2026', **{'Tipo de factura': 'R1', 'Cuota Deducible': '21,00'})]
+    emi = [presentada('emitidas', 'E-5', '02-11-2026', '09-11-2026'),
+           presentada('emitidas', 'T-8', '02-11-2026', '12-11-2026', **marca),
+           presentada('emitidas', 'T-9', '02-11-2026', '13-11-2026', **marca),
+           presentada('emitidas', 'T-R', '02-11-2026', '09-11-2026', **dict(marca, **{'Tipo de factura': 'R1'})),
+           presentada('emitidas', 'E-16', '14-12-2026', '16-12-2026')]
+    inc = XL.incidencias(cabs['recibidas'], rec, cabs['emitidas'], emi, festivos_nacionales([2026]),
+                         *[f for _ in range(2) for f in (lambda r: 0.0, lambda r: 0.0, lambda r: 'X')])
+    plazos = {(x[0][0], x[4]): x[-1] for x in inc if x[0][0] in '126'}
+    assert plazos == {('2', 'R-5'): '5 días hábiles', ('1', 'R-16'): 'Límite: 15/12/2026', ('1', 'R-AUMENTO'): 'Límite: 15/12/2026',
+                      ('6', 'E-5'): '5 días hábiles', ('1', 'E-16'): 'Límite: 15/12/2026',
+                      ('6', 'T-9'): '9 días hábiles (8 de plazo: la expide un tercero o el destinatario)',
+                      ('6', 'T-R'): '5 días hábiles (4 de plazo: es rectificativa, aunque la expida un tercero)'}
+
+
 def test_libro_grande_sin_recorrer_la_hoja_en_cada_fila(monkeypatch, tmp_path):
     """Hacer el libro de una sociedad no puede recorrer una hoja entera en cada fila (ws.max_row, ws[n]): con miles de
     facturas, eso convertía el guardado de una sociedad en minutos. Las veces no dependen de cuántas facturas haya."""

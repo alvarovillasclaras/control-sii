@@ -141,8 +141,8 @@ El informe (`3. Informes\Cruce SII-contabilidad <fecha>.xlsx`) separa:
 |:---|:---|
 | **Correctas** | está en el SII con los mismos importes (0,02 € de margen) |
 | **Importe distinto** | está en el SII, pero no coincide la cuota o el total |
-| **Pendientes (en plazo)** | no está en el SII, pero aún no han pasado 4 días hábiles |
-| **Fuera de plazo** | no está en el SII y ya han pasado más de 4 días hábiles |
+| **Pendientes (en plazo)** | no está en el SII, pero aún no han pasado 4 días hábiles (8 si las facturas de ese cliente las expide un tercero o el propio cliente) |
+| **Fuera de plazo** | no está en el SII y ya ha pasado ese plazo |
 | **Solo en el SII** | está en el SII, pero no en el libro contable de esos meses |
 | **Proveedores que no tenemos** | un proveedor la ha declarado a tu nombre y no está ni en el SII ni en tu libro |
 
@@ -193,7 +193,7 @@ Todo según lo registrado en el SII, no según la contabilidad: cada factura cue
 | Bloque | Qué enseña |
 |:---|:---|
 | **IVA según el SII** | por mes y por sociedad: el repercutido, el recargo de equivalencia, el IVA autoliquidado (inversión del sujeto pasivo e intracomunitarias), el deducible y el resultado, para cuadrar con el 303 o el 322 |
-| **Plazos de envío** | qué parte de las facturas llegó al SII en plazo (4 días hábiles; 8 en 2017) por libro, sociedad y mes, las que más tarde llegaron y la posible sanción por retraso |
+| **Plazos de envío** | qué parte de las facturas llegó al SII en plazo por libro, sociedad y mes, las que más tarde llegaron y la posible sanción por retraso (más abajo, [qué plazo tiene cada factura](#preguntas-frecuentes)) |
 | **Clientes y proveedores** | los diez que más te facturan y a los que más facturas, con su peso, marcando los del grupo |
 | **Estado en la AEAT y cuadre** | correctas, aceptadas con errores y anuladas, y qué parte han contrastado ya tus clientes y proveedores |
 
@@ -338,7 +338,24 @@ Mira si el libro está en la carpeta de la sociedad correcta, o si incluye meses
 </details>
 
 <details>
-<summary><b>¿Qué festivos cuenta para el plazo de 4 días hábiles?</b></summary>
+<summary><b>¿Qué plazo cuenta para cada factura?</b></summary>
+
+El del [artículo 69 bis del Reglamento del IVA](https://www.boe.es/buscar/act.php?id=BOE-A-1992-28925), que [la AEAT explica aquí](https://sede.agenciatributaria.gob.es/Sede/impuestos-tasas/iva/iva-libros-registro-iva-traves-aeat/preguntas-frecuentes.html). Los días son hábiles: no cuentan los sábados, los domingos ni los festivos nacionales.
+
+| Factura | Plazo | Límite |
+|:---|:---|:---|
+| **Emitida** | 4 días desde la expedición, u 8 si la expide un tercero o el destinatario | antes del día 16 del mes siguiente |
+| **Recibida** | 4 días desde el registro contable | antes del día 16 del mes siguiente |
+| **Rectificativa** | 4 días, la expida quien la expida | solo la recibida que aumenta el IVA que deduces: antes del día 16 del mes siguiente |
+
+Si el día 15 no es hábil, el límite pasa al primero que lo sea. En 2017, el primer año del SII, eran 8 días para todas.
+
+Quién expide cada emitida lo dice el propio libro del SII. Tu contabilidad no lo dice, así que en la comparación una factura que aún no está en el SII tiene 8 días si la última de ese cliente la expidió un tercero.
+
+</details>
+
+<details>
+<summary><b>¿Qué festivos cuenta para los plazos?</b></summary>
 
 Los nacionales, calculados para cualquier año (incluido el Viernes Santo). Si quieres descontar también los de tu comunidad o tu municipio, crea `%APPDATA%\ControlSII\festivos_adicionales.txt` con una fecha por línea (`2027-02-28`). Ese fichero no se toca al actualizar.
 
@@ -373,7 +390,7 @@ En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-s
   - **Los avisos**: el motor los deja en `ultimo_resultado.json` (`errores` y `no_copiados` de cada sociedad), y el resultado los cuenta en claro, agrupados por causa y con qué hacer (`descarga.explicar`); las sociedades con los mismos avisos salen juntas. Si la AEAT contesta con una página de error, el motivo lleva delante el código HTTP. El texto técnico queda en el registro de la descarga (`logs\sii_….log`), que la ventana abre con «Abrir el registro».
 - **Comparación**: `src/controlsii/libros.py` lee el libro (detecta la fila de títulos, los formatos de número y fecha españoles y las columnas por sinónimos; suma varias columnas de base o cuota y agrupa las líneas de una misma factura). Los formatos aprendidos se guardan en `%APPDATA%\ControlSII\perfiles_libros.json`. `src/controlsii/cruce.py` empareja por sociedad, nº de factura normalizado y, en recibidas, NIF del proveedor.
 - **Inicio**: `src/controlsii/panel.py` reúne lo que ya está en el ordenador: el índice de las facturas, las estadísticas y los resúmenes de la última descarga y de la última comparación. La ventana lo pide por partes para no hacer esperar: primero los meses descargados, después las cifras y, al final, los certificados, que los lee Windows. Un mes cuenta como pendiente cuando ya se puede cerrar, el día 16 del siguiente, y no antes.
-- **Estadísticas**: `src/controlsii/estadisticas.py` las calcula del consolidado, con las mismas reglas de plazo que el Excel del consolidado y los festivos nacionales (más los que añadas).
+- **Estadísticas**: `src/controlsii/estadisticas.py` las calcula del consolidado, con los festivos nacionales (más los que añadas) y la regla de plazos de `motor/sii_comun.py` (`plazo_sii` y `limite_sii`), la misma del Excel de cada sociedad y de la comparación. Si una emitida la expide un tercero o el destinatario lo dice la columna `Emitida_Por_Tercero` del consolidado; en lo descargado con una versión anterior, que no la tiene, se lee del libro de emitidas de la sociedad.
 - **Muchas facturas**: los CSV del consolidado son los datos de verdad, lo que se comparte y lo que abre Excel.
   - Las pantallas consultan un índice SQLite local (`src/controlsii/indice.py`, en `%LOCALAPPDATA%\ControlSII\indice`) que se rehace cuando cambian los CSV: al abrir la ventana y al terminar una descarga, en segundo plano.
   - Los Excel (`SII_Consolidado.xlsx`, el libro de cada sociedad y «Exportar a Excel») se escriben fila a fila (openpyxl en modo `write_only`, con lxml para el XML), leyendo los CSV en flujo: la memoria no crece con las facturas. En el libro de cada sociedad, las hojas pequeñas (resúmenes y análisis) se montan aparte y se copian; las de facturas y la de incidencias van fila a fila. Una hoja que no cabe en Excel (más de 1.048.576 filas) se sustituye por un aviso que remite a su CSV.

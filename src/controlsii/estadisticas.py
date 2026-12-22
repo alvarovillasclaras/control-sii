@@ -9,11 +9,12 @@ from collections import Counter, OrderedDict, defaultdict
 from datetime import date, timedelta
 from heapq import heappush, heapreplace
 
+from controlsii import cruce  # noqa: F401  (pone a mano los módulos del motor)
 from controlsii import extraer as X
 from controlsii.nif import normalizar as nif_norm
+from sii_comun import PLAZO, limite_sii, plazo_sii  # la regla del plazo, la misma que usa el Excel de cada sociedad
+from sii_consolidado import quien_expide
 
-PLAZO = 4       # días hábiles para llevar cada factura al SII (los mismos que revisa el Excel del consolidado)
-PLAZO_2017 = 8  # en 2017, el primer año del SII, eran ocho
 # sanción por llevar el SII con retraso (art. 200.3 de la Ley General Tributaria): un 0,5 % del importe de cada factura,
 # con un mínimo de 300 € y un máximo de 6.000 € por trimestre. Orientativa: sin reducciones.
 SANCION_PCT, SANCION_MIN, SANCION_MAX = 0.005, 300.0, 6000.0
@@ -34,6 +35,7 @@ def facturas(dir_cons, libro):
     esta lectura sirve de referencia en las pruebas. libro: 'emitidas' o 'recibidas'."""
     ruta = os.path.join(dir_cons, X.FICHEROS[libro][0])
     cab, ix, filas = X._leer(ruta)
+    tercero = quien_expide(dir_cons)
     out = []
     for f in filas:
         if len(f) < len(cab):
@@ -47,9 +49,12 @@ def facturas(dir_cons, libro):
              'expedicion': X._fecha_iso(g('Fecha_Expedicion')), 'presentacion': X._fecha_iso(g('Fecha_Presentacion')),
              'num': g('Num_Factura'), 'nif': nif_norm(g('Contraparte_ID')), 'nombre': g('Contraparte_Nombre'),
              'base': _num(g('Base_Total')), 'total': _num(g('Total_Factura')), 'recargo': _num(g('Cuota_Recargo')),
-             'estado': estado, 'anulada': estado.startswith('anulad'), 'cuadre': g('Estado_Cuadre')}
+             'estado': estado, 'anulada': estado.startswith('anulad'), 'cuadre': g('Estado_Cuadre'),
+             'tipo': g('Tipo_Factura')}
         if libro == 'emitidas':
             r['cuota'] = _num(g('Cuota_Repercutida'))
+            r['tercero'] = tercero(g('Emitida_Por_Tercero'), g('NIF_Titular'), ej, g('Periodo'), g('Num_Factura'),
+                                   g('Contraparte_ID'))
         else:
             r['cuota'], r['isp'] = _num(g('Cuota_Soportada')), _num(g('Cuota_ISP'))
             deducible = g('Cuota_Deducible')
@@ -99,61 +104,57 @@ def habiles(a, b, festivos):
 
 class _Plazos:
     """Mide el plazo de cada factura con lo que hace falta de cada fecha calculado una sola vez (las fechas, en texto
-    aaaa-mm-dd, que es como llegan del índice). festivos: lista ordenada de los que caen entre semana."""
+    aaaa-mm-dd, que es como llegan del índice)."""
 
     def __init__(self, festivos):
-        self.festivos = festivos
-        self.fechas = {}   # 'aaaa-mm-dd' -> (días hábiles acumulados hasta ese día, plazo de lo que empieza ese día)
-        self.limites = {}  # periodo 'aaaa-mm-01' -> el día 15 del mes siguiente, 'aaaa-mm-15'
+        self.festivos = sorted({f for f in festivos if f.weekday() < 5})  # un sábado o un domingo ya no cuenta de por sí
+        self.fechas = {}   # 'aaaa-mm-dd' -> los días hábiles acumulados hasta ese día
+        self.limites = {}  # periodo 'aaaa-mm-01' -> el último día para enviar lo de ese mes, 'aaaa-mm-dd'
 
     def _fecha(self, s):
         v = self.fechas.get(s)
         if v is None:
             d = date.fromisoformat(s)
-            v = self.fechas[s] = (_laborables(d) - bisect_right(self.festivos, d),
-                                  PLAZO_2017 if d.year == 2017 else PLAZO)
+            v = self.fechas[s] = _laborables(d) - bisect_right(self.festivos, d)
         return v
 
     def _limite(self, periodo):
         v = self.limites.get(periodo)
         if v is None:
             p = date.fromisoformat(periodo)
-            v = self.limites[periodo] = date(p.year + (p.month == 12), p.month % 12 + 1, 15).isoformat()
+            v = self.limites[periodo] = limite_sii(p.year, p.month, self.festivos).isoformat()
         return v
 
-    def retraso(self, libro, periodo, inicio, presentacion):
+    def retraso(self, libro, periodo, inicio, presentacion, tipo='', tercero=False, deducible=0.0):
         """Ver retraso(). inicio: la fecha de expedición (emitidas) o la del registro contable (recibidas)."""
-        if not presentacion:
+        emitida = libro == 'emitidas'
+        if not presentacion or (emitida and not inicio):
             return None
-        if libro == 'emitidas':
-            if not inicio:
-                return None
-            a, plazo = self._fecha(inicio)
-            n = self._fecha(presentacion)[0] - a if presentacion > inicio else 0
-            return n > plazo, n, 'desde la expedición'
-        n = None
+        n, desde = None, 'desde la expedición' if emitida else 'desde el registro contable'
         if inicio:
-            a, plazo = self._fecha(inicio)
-            n = self._fecha(presentacion)[0] - a if presentacion > inicio else 0
-            if n > plazo:
-                return True, n, 'desde el registro contable'
-        if presentacion > self._limite(periodo):
+            n = self._fecha(presentacion) - self._fecha(inicio) if presentacion > inicio else 0
+        antes_del_16 = not periodo or presentacion <= self._limite(periodo)
+        if antes_del_16 and (n is None or n <= PLAZO):
+            return False, n, desde  # lo normal: en plazo sea la factura que sea
+        plazo, tope = plazo_sii(emitida, int(inicio[:4]) if inicio else None, tipo, tercero, deducible)
+        if n is not None and n > plazo:
+            return True, n, desde
+        if tope and not antes_del_16:
             return True, n, 'después del día 15 del mes siguiente'
-        return False, n, 'desde el registro contable'
+        return False, n, desde
 
 
 def retraso(libro, r, festivos):
-    """(fuera de plazo, días hábiles hasta su registro en el SII, motivo) o None si falta la fecha de presentación.
-    Emitidas: 4 días hábiles desde la expedición. Recibidas: 4 desde el registro contable y, en todo caso, antes del
-    día 16 del mes siguiente a su periodo. r: una factura como las de facturas()."""
-    if libro == 'emitidas':
-        return _Plazos(festivos).retraso(libro, None, _iso(r['expedicion']), _iso(r['presentacion']))
-    return _Plazos(festivos).retraso(libro, _iso(r['periodo']), _iso(r.get('registro')), _iso(r['presentacion']))
+    """(fuera de plazo, días hábiles hasta su registro en el SII, motivo) o None si falta la fecha de presentación. El
+    plazo es el de sii_comun.plazo_sii. r: una factura como las de facturas()."""
+    inicio = r.get('expedicion' if libro == 'emitidas' else 'registro')
+    return _Plazos(festivos).retraso(libro, _iso(r.get('periodo')), _iso(inicio), _iso(r['presentacion']),
+                                     r.get('tipo', ''), r.get('tercero', False), r.get('deducible', 0.0))
 
 
 # Cada factura, para calcular_filas: una tupla con estos campos, en este orden, y las fechas en texto aaaa-mm-dd (o None)
 CAMPOS = ('nif_soc', 'sociedad', 'periodo', 'expedicion', 'presentacion', 'registro', 'num', 'nif', 'nombre', 'base',
-          'cuota', 'total', 'recargo', 'isp', 'deducible', 'estado', 'anulada', 'cuadre')
+          'cuota', 'total', 'recargo', 'isp', 'deducible', 'estado', 'anulada', 'cuadre', 'tipo', 'tercero')
 
 
 def tupla(libro, r):
@@ -162,10 +163,10 @@ def tupla(libro, r):
     if libro == 'emitidas':
         return (r['nif_soc'], r['sociedad'], _iso(r['periodo']), _iso(r['expedicion']), _iso(r['presentacion']), None,
                 r['num'], r['nif'], r['nombre'], r['base'], r['cuota'], r['total'], r['recargo'], 0.0, 0.0,
-                r['estado'], r['anulada'], r['cuadre'])
+                r['estado'], r['anulada'], r['cuadre'], r['tipo'], r['tercero'])
     return (r['nif_soc'], r['sociedad'], _iso(r['periodo']), _iso(r['expedicion']), _iso(r['presentacion']),
             _iso(r['registro']), r['num'], r['nif'], r['nombre'], r['base'], r['cuota'], r['total'], r['recargo'],
-            r['isp'], r['deducible'], r['estado'], r['anulada'], r['cuadre'])
+            r['isp'], r['deducible'], r['estado'], r['anulada'], r['cuadre'], r['tipo'], False)
 
 
 def calcular(emitidas, recibidas, desde, hasta, nif=None, sociedades=None, festivos=(), top=10):
@@ -202,7 +203,7 @@ class _Calculo:
 
     def __init__(self, desde, hasta, nif, sociedades, festivos, top):
         self.d0, self.h0, self.nif, self.sociedades, self.top = desde.isoformat(), hasta.isoformat(), nif, sociedades, top
-        self.plazos = _Plazos(sorted({f for f in festivos if f.weekday() < 5}))
+        self.plazos = _Plazos(festivos)
         # IVA según el SII: por mes y por sociedad (en el orden en que aparece cada una)
         self.iva_mes = OrderedDict((m.isoformat(), _vacio()) for m in meses(desde, hasta))
         self.iva_soc = defaultdict(_vacio)
@@ -226,7 +227,7 @@ class _Calculo:
         n = validas = sin = fuera = 0
         importe = 0.0
         for (nif_soc, soc, per, fexp, pres, reg, num, nif_c, nombre, base, cuota, total, recargo, isp, ded, estado,
-             anulada, estado_cuadre) in filas:
+             anulada, estado_cuadre, tipo, tercero) in filas:
             if per < d0 or per > h0 or (nif and nif_soc != nif):
                 continue
             n += 1
@@ -256,7 +257,7 @@ class _Calculo:
                 ds['autoliquidado'] += isp
                 ds['deducible'] += ded
             nombres[nif_soc] = soc
-            x = retraso_de(libro, per, fexp if emitidas else reg, pres)
+            x = retraso_de(libro, per, fexp if emitidas else reg, pres, tipo, tercero, ded)
             if x is None:
                 sin += 1
             else:

@@ -235,6 +235,38 @@ def dias_habiles(d1, d2, festivos):
     return n
 
 
+# ---------- plazo para llevar una factura al SII (art. 69 bis.1 del Reglamento del IVA) ----------
+# Los días son hábiles: no cuentan los sábados, los domingos ni los festivos nacionales.
+# - Emitidas: 4 desde la expedición, u 8 si la expide un tercero o el propio destinatario (letra a).
+# - Recibidas: 4 desde el registro contable (letra b).
+# - Unas y otras, en todo caso, antes del día 16 del mes siguiente: hasta el 15 o, si no es hábil, el primero que lo sea.
+# - Rectificativas: 4, las expida quien las expida, y sin ese tope; salvo la recibida que aumenta lo deducido, que va
+#   como las demás recibidas (letra d).
+# - En 2017, el primer año del SII, eran 8 para todas.
+PLAZO, PLAZO_TERCEROS, PLAZO_2017 = 4, 8, 8
+
+
+def plazo_sii(emitida, anio, tipo='', tercero=False, deducible=0.0):
+    """(días hábiles que tiene una factura para llegar al SII, si además tiene el tope del día 15). anio: el de su
+    expedición (emitidas) o el de su registro contable (recibidas). tipo: F1, R1… tercero: la expide un tercero o el
+    destinatario. deducible: su cuota deducible (recibidas)."""
+    rectificativa = tipo.startswith('R')
+    if anio == 2017:
+        dias = PLAZO_2017
+    else:
+        dias = PLAZO_TERCEROS if emitida and tercero and not rectificativa else PLAZO
+    return dias, not rectificativa or (not emitida and deducible > 0)
+
+
+def limite_sii(ejercicio, mes, festivos):
+    """El último día para llevar al SII una factura de ese periodo: el 15 del mes siguiente o, si no es hábil, el
+    primero que lo sea."""
+    d = date(ejercicio + (mes == 12), mes % 12 + 1, 15)
+    while d.weekday() > 4 or d in festivos:
+        d += timedelta(days=1)
+    return d
+
+
 # ---------- configuración ----------
 # La escribe el asistente («control-sii configurar») en %APPDATA%\ControlSII\config.json.
 # Se puede usar otra con la variable de entorno SII_CONFIG.

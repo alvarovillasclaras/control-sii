@@ -86,6 +86,39 @@ def test_plazo_de_4_dias_habiles(fecha, esperado):
     assert r['N1']['resultado'] == esperado
 
 
+def test_8_dias_para_los_clientes_a_los_que_factura_un_tercero():
+    """La contabilidad no dice quién expide la factura: se mira la última de ese cliente en el SII. Hoy es 16/12/2026."""
+    def ante(num, fexp, tercero, **v):
+        return dict(sii('E', num, 121, 21, fexp=fexp, **v), tercero=tercero)
+    otro, dia4, dia2 = cif('B', '5555555'), date(2026, 12, 4), date(2026, 12, 2)  # hace 7 y 9 días hábiles (el 8, festivo)
+    emi = [ante('T-1', date(2026, 10, 5), False), ante('T-2', date(2026, 11, 5), True),
+           ante('T-3', date(2026, 11, 20), False, estado='Anulada'),  # las anuladas no dicen nada
+           ante('P-1', date(2026, 10, 5), True, cid=otro), ante('P-2', date(2026, 11, 5), False, cid=otro)]
+    r, _, _ = cruzar([conta('E', 'N1', 121, 21, fecha=dia4), conta('E', 'N2', 121, 21, fecha=dia2),
+                      conta('E', 'N3', 121, 21, fecha=dia4, nif=otro), conta('E', 'N4', -50, -10, fecha=dia4),
+                      conta('R', 'N5', 121, 21, fecha=dia4, nif=CLI)], emi=emi)
+    assert r['N1']['resultado'] == 'Pendiente (en plazo)' and r['N1']['dias'] == 7
+    assert r['N1']['detalle'] == ('7 días hábiles desde la fecha de la factura (04/12/2026). Tiene 8 de plazo: las de este '
+                                  'cliente las expide un tercero o el propio cliente')
+    assert r['N2']['resultado'] == 'FUERA DE PLAZO' and r['N2']['dias'] == 9
+    assert r['N3']['resultado'] == 'FUERA DE PLAZO'  # las últimas de ese cliente las expide la sociedad
+    assert r['N4']['resultado'] == 'FUERA DE PLAZO' and 'Tiene 8' not in r['N4']['detalle']  # un abono: rectificativa, 4
+    assert r['N5']['resultado'] == 'FUERA DE PLAZO'  # en las recibidas no cuenta
+
+
+def test_cargar_sii_dice_quien_expide_cada_emitida(tmp_path):
+    from sii_comun import escribir_csv
+    from sii_consolidado import CAB_EMI
+    cons = tmp_path / '00. CONSOLIDADO'
+    filas = [[dict(NIF_Titular=TIT, Ejercicio='2026', Periodo='11', Num_Factura=n, Contraparte_ID=CLI, Emitida_Por_Tercero=m,
+                   Fecha_Expedicion='2026-11-03', Total_Factura='121.0').get(c, '') for c in CAB_EMI]
+             for n, m in (('T-1', 'S'), ('P-1', 'N'), ('V-1', ''))]
+    escribir_csv(str(cons / 'SII_Emitidas_Facturas.csv'), CAB_EMI, filas)
+    escribir_csv(str(cons / 'SII_Sociedades.csv'), ['NIF', 'Sociedad', 'Carpeta'], [[TIT, 'UNA', '1. UNA']])
+    emi, rec = X.cargar_sii(str(tmp_path))
+    assert [(r['Num_Factura'], r['tercero']) for r in emi] == [('T-1', True), ('P-1', False), ('V-1', False)] and rec == []
+
+
 def test_recibidas_cuentan_el_plazo_desde_la_fecha_contable():
     r, _, _ = cruzar([conta('R', 'R1', 121, 21, fecha=date(2026, 10, 1), f_contab=date(2026, 12, 15))])
     assert r['R1']['resultado'] == 'Pendiente (en plazo)'

@@ -60,9 +60,32 @@ OK = {'sociedades': [{'sociedad': 'UNO', 'estado': 'OK'}, {'sociedad': 'FUERA', 
 
 
 def test_sin_nada_que_revisar():
-    assert PA.revisar(OK, [_tira('UNO')], {'hay': False}, dias=2) == []  # estar fuera del SII no es un fallo
+    cuadra = {'hay': True, 'fecha': '20/12/2026', 'totales': {'facturas': 50, 'ok': 50}}
+    assert PA.revisar(OK, [_tira('UNO')], cuadra, dias=2) == []  # estar fuera del SII no es un fallo
     vacia = PA.revisar(None, [_tira('UNO', ['2026/11'])], {'hay': False})
     assert [x['texto'] for x in vacia] == ['Aún no se ha descargado nada']  # sin repetir que faltan los meses
+
+
+def test_sin_comparar_con_la_contabilidad_no_se_da_todo_por_bueno():
+    (x,) = PA.revisar(OK, [_tira('UNO')], {'hay': False}, dias=2)
+    assert (x['clase'], x['texto'], x['ir']) == ('p-gris', 'Aún no has comparado el SII con tu contabilidad', 'comparar')
+    (x,) = PA.revisar(OK, [_tira('UNO')], {'hay': False}, dias=2, consulta=True)  # no la hace ese ordenador
+    assert (x['texto'], x['ir']) == ('Aún no se ha comparado el SII con la contabilidad', 'comparar')
+
+
+def test_las_parcialmente_contrastadas():
+    def linea(**n):
+        (x,) = PA.revisar(OK, [], None, parciales=n)
+        assert (x['clase'], x['ir'], x['filtro']) == ('p-aviso', 'datos', 'parcial')
+        return x['texto'], x['detalle'], x['libro']
+    assert linea(emitidas=0, recibidas=1200) == (
+        '1.200 recibidas parcialmente contrastadas', 'El proveedor ha declarado en el SII algún dato distinto al tuyo', 'recibidas')
+    assert linea(emitidas=1, recibidas=0) == (
+        '1 emitida parcialmente contrastada', 'El cliente ha declarado en el SII algún dato distinto al tuyo', 'emitidas')
+    assert linea(emitidas=1, recibidas=3) == (
+        '4 facturas parcialmente contrastadas',
+        'La otra parte ha declarado algún dato distinto al tuyo: 1 emitida y 3 recibidas', 'ambos')
+    assert PA.revisar(OK, [], None, parciales={'emitidas': 0, 'recibidas': 0}) == []
 
 
 def test_avisos_de_la_ultima_descarga():
@@ -200,7 +223,12 @@ def test_el_panel_de_la_ventana(datos, tmp_path):
     json.dumps([i, p])  # todo lo que va a la ventana se puede mandar
     assert i['ultima']['nuevas'] == 5 and i['proxima'] == '' and i['cerrable'] == PA.ultimo_cerrable(date.today())
     assert p['ok'] and not p['vacio'] and p['comparacion'] == {'hay': False} and p['hasta'] == '2026/11'
-    assert any(x['texto'] == 'EMPRESA UNO, S.L.: aviso en la última descarga' for x in p['revisar'])
+    textos = [x['texto'] for x in p['revisar']]
+    assert 'EMPRESA UNO, S.L.: aviso en la última descarga' in textos and '1 emitida parcialmente contrastada' in textos
+    assert textos[-1] == 'Aún no has comparado el SII con tu contabilidad'  # lo menos grave, al final
+    parcial = next(x for x in p['revisar'] if x.get('filtro') == 'parcial')  # lleva a tantas como dice
+    filtro = {'libro': parcial['libro'], 'desde': p['desde'], 'hasta': p['hasta'], 'ver': parcial['filtro']}
+    assert [f['num'] for f in a.facturas(filtro)['filas']] == ['F-2']
     u = a.ultimo_resultado()  # a donde lleva esa línea
     assert u['hay'] and u['fecha'] == '20/12/2026 09:00' and 'ha tardado demasiado' in re.sub(r'\s+', ' ', u['html'])
 

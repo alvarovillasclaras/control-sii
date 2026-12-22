@@ -93,8 +93,9 @@ def guia(cfg):
                       'el resultado del IVA del último mes cerrado y qué parte llegó al SII en plazo.'),
                 ('h', 'Por revisar'),
                 ('p', 'Lo que pide atención, de lo más grave a lo menos: avisos de la última descarga, meses que faltan, '
-                      'certificados que caducan, facturas sin enviar o que no cuadran con tu contabilidad y las que la AEAT '
-                      'ha aceptado con errores. Pulsa una línea para ir a donde se ve.'),
+                      'certificados que caducan, facturas sin enviar o que no cuadran con tu contabilidad, las que la AEAT '
+                      'ha aceptado con errores y las que la otra parte ha declarado con algún dato distinto. Si aún no has '
+                      'comparado el SII con tu contabilidad, también lo dice. Pulsa una línea para ir a donde se ve.'),
                 ('h', 'Las sociedades y sus doce meses'),
                 ('p', 'Cada fila es una sociedad y cada casilla, uno de los últimos doce meses:'),
                 _tabla(['Casilla', 'Qué quiere decir'],
@@ -155,8 +156,9 @@ def guia(cfg):
                 _tabla(['Resultado', 'Qué quiere decir'],
                        ['Correcta', 'está en el SII con los mismos importes (con 2 céntimos de margen)'],
                        ['Importe distinto', 'está en el SII, pero la cuota o el total no coinciden'],
-                       ['Pendiente en plazo', 'aún no está en el SII, pero no han pasado 4 días hábiles'],
-                       ['Fuera de plazo', 'no está en el SII y ya han pasado más de 4 días hábiles'],
+                       ['Pendiente en plazo', 'aún no está en el SII, pero no han pasado 4 días hábiles (8 si las facturas '
+                                              'de ese cliente las expide un tercero o el propio cliente)'],
+                       ['Fuera de plazo', 'no está en el SII y ya ha pasado ese plazo'],
                        ['Solo en el SII', 'está en el SII pero no en tu libro de IVA'],
                        ['Proveedor que no tenemos', 'un proveedor la ha declarado a tu nombre y no está en tu contabilidad']),
                 ('p', 'La pantalla enseña la última comparación, con una barra por tipo y la lista de facturas para '
@@ -197,8 +199,10 @@ def guia(cfg):
                 ('lista', ['**IVA según el SII**: por mes y sociedad, el repercutido, el recargo, el IVA autoliquidado '
                            '(inversión del sujeto pasivo e intracomunitarias), el deducible y el resultado. Sirve para '
                            'cuadrar con el 303 o el 322.',
-                           '**Plazos de envío**: emitidas, 4 días hábiles desde la expedición; recibidas, 4 desde el '
-                           'registro contable y antes del día 16 del mes siguiente (en 2017 eran 8).',
+                           '**Plazos de envío**: emitidas, 4 días hábiles desde la expedición, u 8 si las expide un tercero '
+                           'o el destinatario (lo dice el propio libro del SII); recibidas, 4 desde el registro contable. '
+                           'Unas y otras, antes del día 16 del mes siguiente. Rectificativas: 4 días, las expida quien las '
+                           'expida. En 2017 eran 8 para todas.',
                            '**Clientes y proveedores** principales, marcando los del grupo.',
                            '**Estado en la AEAT y cuadre**: correctas, con errores y anuladas, y qué parte han contrastado '
                            'ya tus clientes y proveedores.']),
