@@ -76,7 +76,23 @@ def test_tira_de_meses():
     assert estados(dos) == ['ok'] * 8 + ['ultimo', 'falta', 'falta', 'curso'] and dos['texto'] == 'Cerrado hasta'
     assert estados(tres) == ['fuera'] * 12 and tres['texto'] == 'No está en el SII'
     assert estados(cuatro) == ['falta'] * 11 + ['curso'] and cuatro['texto'] == 'Sin meses cerrados'
-    assert [c['estado'] for c in A.tiras(cfg, ctl, res, hoy=date(2026, 3, 5))[0]['celdas']][3:] == ['futuro'] * 9
+    assert [t['faltan'] for t in (uno, dos, tres, cuatro)] == [0, 2, 0, 11]
+    # en enero se siguen viendo los meses que toca descargar entonces, no un año casi vacío
+    enero = A.tiras(cfg, ctl, res, hoy=date(2027, 1, 10))[0]
+    assert [enero['celdas'][i]['periodo'] for i in (0, -1)] == ['2026/02', '2027/01']
+    assert estados(enero) == ['ok'] * 9 + ['ultimo', 'curso', 'curso'] and enero['texto'] == 'Al día hasta'
+
+
+def test_un_mes_no_falta_hasta_que_se_puede_cerrar():
+    """Un mes se cierra el día 16 del siguiente: antes, el anterior sigue abierto. Contarlo como pendiente desde el día
+    1 decía «falta» en todas las sociedades la primera quincena de cada mes."""
+    cfg = {'sociedades': [{'nif': 'B00000001', 'nombre': 'UNO', 'carpeta': '1'}]}
+    ctl = {'B00000001': {'Rec_Cerrado_Hasta': '2026/10', 'Emi_Cerrado_Hasta': '2026/10'}}
+    dia15, dia16 = (A.tiras(cfg, ctl, {}, hoy=date(2026, 12, d))[0] for d in (15, 16))
+    assert (dia15['texto'], dia15['faltan']) == ('Al día hasta', 0)
+    assert [c['estado'] for c in dia15['celdas']][-3:] == ['ultimo', 'curso', 'curso']
+    assert (dia16['texto'], dia16['faltan']) == ('Cerrado hasta', 1)
+    assert [c['estado'] for c in dia16['celdas']][-3:] == ['ultimo', 'falta', 'curso']
 
 
 def test_datos_del_inicio(tmp_path):

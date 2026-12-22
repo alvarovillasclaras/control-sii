@@ -29,6 +29,17 @@ POR = OrderedDict([
 ])
 POR_CORTO = {'periodo': 'periodo', 'expedicion': 'fecha de expedición', 'presentacion': 'fecha de registro en el SII'}
 LIBROS = OrderedDict([('ambos', 'Emitidas y recibidas'), ('emitidas', 'Solo emitidas'), ('recibidas', 'Solo recibidas')])
+# lo que se puede pedir ver, por el estado en la AEAT o por el cuadre con la otra parte: (texto, columna, su valor en
+# minúsculas y sin espacios). Las del cuadre van sin las anuladas, como en las estadísticas
+VER = OrderedDict([
+    ('con_errores', ('Aceptadas con errores', 'Estado', 'aceptadaconerrores')),
+    ('anuladas', ('Anuladas', 'Estado', 'anulada')),
+    ('contrastada', ('Contrastadas', 'Estado_Cuadre', 'contrastada')),
+    ('parcial', ('Parcialmente contrastadas', 'Estado_Cuadre', 'parcialmentecontrastada')),
+    ('no_contrastada', ('No contrastadas', 'Estado_Cuadre', 'nocontrastada')),
+    ('no_contrastable', ('No contrastables', 'Estado_Cuadre', 'nocontrastable')),
+    ('en_proceso', ('En proceso de contraste', 'Estado_Cuadre', 'enprocesodecontraste')),
+])
 MESES_T = {'0A': 12, '1T': 3, '2T': 6, '3T': 9, '4T': 12}  # periodos no mensuales: el último mes que cubren
 FMT_PCT = '0.00'
 MAX_FILAS = 1_000_000  # lo que cabe en una hoja de Excel, con margen
@@ -194,10 +205,16 @@ def criterio(cab, ix, op):
     nifs = set(op['nifs']) if op.get('nifs') else None
     q = _plano(op.get('contraparte'))
     b = _plano(op.get('busca'))  # la búsqueda de la ventana: nº de factura, NIF o nombre
+    _, columna, valor = VER.get(op.get('ver'), ('', '', ''))
     n = len(cab)
+
+    def igual(f, col, v):
+        return f[ix[col]].lower().replace(' ', '') == v if col in ix else False
 
     def cumple(f):
         if len(f) < n or (nifs is not None and f[ix['NIF_Titular']] not in nifs):
+            return False
+        if valor and (not igual(f, columna, valor) or (columna != 'Estado' and igual(f, 'Estado', 'anulada'))):
             return False
         d = fecha_de(f, ix, op['por'])
         if d is None or not op['desde'] <= d <= op['hasta']:
@@ -295,7 +312,8 @@ def _procedencia(wb, op, resumen, avs, cfg, ctl):
         ('Desde', op['desde']),
         ('Hasta', op['hasta']),
         ('Cliente o proveedor', op.get('contraparte') or 'Todos'),
-    ] + ([('Búsqueda', op['busca'])] if op.get('busca') else []) + [
+    ] + ([('Búsqueda', op['busca'])] if op.get('busca') else []) + (
+        [('Solo', VER[op['ver']][0])] if op.get('ver') in VER else []) + [
         ('Facturas', ' · '.join('%s: %d' % (k.capitalize(), v['n']) for k, v in resumen.items())),
         ('Datos descargados de la AEAT', ', '.join(descargas) if descargas else 'sin fecha registrada'),
         ('Generado', datetime.now().strftime('%d/%m/%Y %H:%M')),

@@ -51,11 +51,10 @@ SALIDA = os.path.join(RAIZ, 'docs', 'capturas')
 PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'intragrupo', 'sociedades', 'equipo', 'unirse']
 # solo si se piden (para revisar avisos, no van al README): el de consulta mientras descarga el otro ordenador, el
 # que descargaba antes cuando otro ha tomado el relevo, qué sociedades descargar, la descarga esperando los
-# certificados, creando el Excel consolidado del final, terminada o vista desde el Inicio, y la primera pregunta de
-# «Enviar un problema»
-EXTRAS = ['descargando', 'relevo', 'descarga-elegir', 'descarga-espera', 'descarga-excel', 'descarga-fin', 'descarga-resultado',
-          'descarga-inicio',
-          'problema', 'problema-salir', 'ayuda', 'ayuda-carpetas']
+# certificados, creando el Excel consolidado del final, terminada o vista desde el Inicio, el resto del Inicio, el
+# resultado de la última descarga, y la primera pregunta de «Enviar un problema»
+EXTRAS = ['descargando', 'relevo', 'inicio-abajo', 'descarga-ultima', 'descarga-elegir', 'descarga-espera', 'descarga-excel',
+          'descarga-fin', 'descarga-resultado', 'descarga-inicio', 'problema', 'problema-salir', 'ayuda', 'ayuda-carpetas']
 HOY = date.today()
 CERRADO = (HOY.replace(day=1) - timedelta(days=1 if HOY.day >= 16 else 32)).replace(day=1)  # último mes cerrado
 MESES = list(range(1, CERRADO.month + 1)) if CERRADO.year == HOY.year else list(range(1, 13))
@@ -235,6 +234,12 @@ def datos():
     res = {'fecha': '%sT09:00:41' % (HOY - timedelta(days=2)).isoformat(), 'error_general': '',
            'sociedades': [{'sociedad': nom, 'nif': nif, 'estado': estados.get(nif, 'OK'),
                            'registros': 0 if fmt is None else rnd.randint(60, 240)} for nom, nif, fmt in GRUPO]}
+    mes = '%d/%02d' % (HOY.year, HOY.month)  # lo nuevo del mes en curso, además de lo que ya había
+    for x in res['sociedades']:
+        if x['registros']:
+            antes = otro.randint(4, 18)
+            x['periodos'] = [{'libro': 'Facturas emitidas', 'periodo': mes, 'estado': 'Parcial', 'registros': antes
+                              + otro.randint(1, 9), 'registros_antes': str(antes)}]
     # el aviso de la que va con avisos, para que el resultado de «descarga-fin» lo cuente como lo cuenta de verdad
     res['sociedades'][5]['errores'] = ['Facturas emitidas %d/%02d: Se excedió el tiempo de espera de la operación'
                                        % (CERRADO.year, CERRADO.month)]
@@ -438,12 +443,13 @@ def grabar(cfg):
     # el resumen de la descarga enseña la carpeta de las descargas: en la captura, la de Ana
     vista = dict(cfg, rutas=dict(cfg['rutas'], descargas_aeat=cfg['rutas']['descargas_aeat'].replace(
         DEMO, r'C:\Users\ana\Documents')))
-    grabado = {'inicio': a.inicio(), 'opciones': o, 'comparacion': a.comparacion(), 'sociedades': a.sociedades(),
+    grabado = {'inicio': a.inicio(), 'panel': a.panel(), 'opciones': o, 'comparacion': a.comparacion(), 'sociedades': a.sociedades(),
                'facturas': a.facturas({'libro': 'emitidas', 'nif': '', 'por': 'periodo', 'desde': o['desde'],
                                        'hasta': o['hasta'], 'busca': ''}, 500),
                'estadisticas': a.estadisticas({'nif': '', 'desde': o['desde'], 'hasta': o['hasta']}),
                'intragrupo': a.intragrupo(*intra), 'intra': intra,
                'eventos': eventos(A.pintado(lambda: D.resumen(A._estado_ultima(cfg), vista))),
+               'ultimo': dict(a.ultimo_resultado(), html=A.pintado(lambda: D.resumen(A._estado_ultima(cfg), vista))),
                'problema': primera_pregunta('problema'),
                # la ayuda trae las carpetas de este ordenador: en la captura, las de Ana (como CARPETA_LUIS)
                'ayuda': json.loads(json.dumps(a.ayuda(), ensure_ascii=False).replace(
@@ -455,7 +461,7 @@ def grabar(cfg):
         E.unirse(C.nueva(), cfg['carpeta_datos'])
         b = A.Api()
         revisar = dict(b.revisar_equipo(cfg['carpeta_datos']), carpeta=CARPETA_LUIS)
-        grabado.update({'inicio_equipo': b.inicio(), 'sociedades_equipo': b.sociedades(), 'revisar': revisar})
+        grabado.update({'inicio_equipo': b.inicio(), 'panel_equipo': b.panel(), 'sociedades_equipo': b.sociedades(), 'revisar': revisar})
     finally:
         os.environ['SII_CONFIG'] = propia
     return grabado
@@ -494,7 +500,8 @@ const INICIO = PANTALLA === 'equipo' ? DEMO.inicio_equipo
   : PANTALLA === 'descarga-inicio' ? Object.assign({}, DEMO.inicio, { descargando: { ventana: true } })
   : DEMO.inicio;
 window.pywebview = { api: {
-  inicio: () => copia(INICIO), actualizacion: () => copia({ hay: false }),
+  inicio: () => copia(INICIO), panel: () => copia(INICIO.modo === 'consulta' ? DEMO.panel_equipo : DEMO.panel),
+  ultimo_resultado: () => copia(DEMO.ultimo), actualizacion: () => copia({ hay: false }),
   opciones_datos: () => copia(DEMO.opciones), facturas: () => copia(DEMO.facturas),
   intragrupo: () => copia(DEMO.intragrupo), comparacion: () => copia(DEMO.comparacion),
   estadisticas: () => copia(DEMO.estadisticas),
@@ -516,6 +523,11 @@ window.pywebview = { api: {
 })();
 setTimeout(async () => {
   if (['inicio', 'equipo', 'descargando', 'relevo'].includes(PANTALLA)) return;
+  if (PANTALLA === 'inicio-abajo') {  // el resto del Inicio: Edge fotografía desde arriba
+    setTimeout(() => { const m = document.getElementById('contenido'); m.scrollTop = m.scrollHeight; }, 500);
+    return;
+  }
+  if (PANTALLA === 'descarga-ultima') { await ir('descargar', 'vista'); return; }  // el resultado de la última vez
   if (PANTALLA === 'unirse') {  // la página para unirse, con la carpeta ya comprobada
     await ir('configurar', 'vista');
     await new Promise((r) => setTimeout(r, 50));
@@ -593,19 +605,39 @@ def edge():
     sys.exit('No encuentro Microsoft Edge')
 
 
+ALTO = {'inicio': 1200}  # más alta que las demás: que se vean también las sociedades
+
+
+def _entera(png):
+    """La foto ya está escrita del todo: un PNG acaba siempre con su bloque IEND."""
+    try:
+        with open(png, 'rb') as f:
+            return b'IEND' in f.read()[-12:]
+    except OSError:
+        return False
+
+
 def fotografiar(indice, pantallas, salida=SALIDA, ancho=1600, alto=1000, escala=1.5, oscuro=False):
     """oscuro: con el modo oscuro (cada PNG con «-oscuro» en el nombre). Si no, en claro, aunque Windows esté en
     oscuro: Edge lo sigue, y las del README son las claras."""
     os.makedirs(salida, exist_ok=True)
     url = 'file:///' + indice.replace('\\', '/')
     for p in pantallas:
-        destino = os.path.join(salida, p + ('-oscuro' if oscuro else '') + '.png')
+        nombre = p + ('-oscuro' if oscuro else '') + '.png'
+        destino, foto = os.path.join(salida, nombre), os.path.join(DEMO, nombre)  # aparte: la de antes nunca pasa por nueva
         subprocess.run([edge(), '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run',
-                        '--disable-extensions', '--user-data-dir=' + os.path.join(DEMO, 'edge'),
+                        '--disable-extensions', '--user-data-dir=' + os.path.join(DEMO, 'edge', nombre),
                         '--blink-settings=preferredColorScheme=%d' % (0 if oscuro else 1),  # 0 oscuro, 1 claro
-                        '--force-device-scale-factor=%s' % escala, '--window-size=%d,%d' % (ancho, alto),
-                        '--virtual-time-budget=4000', '--screenshot=' + destino, url + '?p=' + p],
+                        '--force-device-scale-factor=%s' % escala, '--window-size=%d,%d' % (ancho, ALTO.get(p, alto)),
+                        '--virtual-time-budget=4000', '--screenshot=' + foto, url + '?p=' + p],
                        capture_output=True, timeout=120)
+        # Edge puede pasarle el trabajo a otro proceso y terminar enseguida: se espera a que la foto esté entera
+        limite = time.time() + 60
+        while not _entera(foto):
+            if time.time() > limite:
+                sys.exit('Edge no ha hecho la foto de «%s»' % p)
+            time.sleep(0.2)
+        shutil.copyfile(foto, destino)
         print('%-11s %s (%d KB)' % (p, destino, os.path.getsize(destino) // 1024))
 
 

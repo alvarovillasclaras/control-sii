@@ -88,17 +88,29 @@ def guia(cfg):
                       'descargado.')]),
         ]},
         {'grupo': 'Pantallas', 'temas': [
-            _tema('inicio', 'Inicio', 'Qué tienes descargado de cada sociedad, de un vistazo', [
-                ('p', 'Cada fila es una sociedad y cada casilla, un mes del año en curso:'),
+            _tema('inicio', 'Inicio', 'Cómo está el SII de tus sociedades y qué hay que revisar', [
+                ('p', 'Arriba, cuatro cifras: la última descarga (y cuándo toca la próxima), cuántas sociedades están al día, '
+                      'el resultado del IVA del último mes cerrado y qué parte llegó al SII en plazo.'),
+                ('h', 'Por revisar'),
+                ('p', 'Lo que pide atención, de lo más grave a lo menos: avisos de la última descarga, meses que faltan, '
+                      'certificados que caducan, facturas sin enviar o que no cuadran con tu contabilidad y las que la AEAT '
+                      'ha aceptado con errores. Pulsa una línea para ir a donde se ve.'),
+                ('h', 'Las sociedades y sus doce meses'),
+                ('p', 'Cada fila es una sociedad y cada casilla, uno de los últimos doce meses:'),
                 _tabla(['Casilla', 'Qué quiere decir'],
                        ['Descargado', 'ya tienes de Hacienda lo registrado en el SII ese mes'],
-                       ['Último mes cerrado', 'el último mes que ya no cambia: un mes se cierra el día 16 del siguiente'],
-                       ['Falta', 'falta descargarlo, o aún no estaba cerrado cuando se descargó'],
-                       ['Mes en curso', 'el mes de hoy, que sigue abierto'],
-                       ['No está en el SII', 'la AEAT dice que la sociedad no está dada de alta en el SII']),
-                ('p', 'Al lado tienes cuándo fue la **última descarga** y cómo terminó, la **descarga automática** que '
-                      'tienes programada y el botón **Descargar lo pendiente**, que descarga todas las sociedades.'),
-                ('nota', 'Pasa el ratón por una casilla para ver de qué mes es.')], ir=['inicio', 'vista']),
+                       ['Último cerrado', 'el último mes que ya no cambia: un mes se cierra el día 16 del siguiente'],
+                       ['Falta', 'el mes ya se ha cerrado, pero falta descargarlo'],
+                       ['Aún abierto', 'el mes en curso y, hasta el día 16, también el anterior'],
+                       ['Fuera del SII', 'la AEAT dice que la sociedad no está dada de alta en el SII']),
+                ('p', 'Al lado, su situación, sus facturas de esos doce meses, el resultado del IVA del último mes cerrado y '
+                      'hasta cuándo vale su certificado. Pulsa una casilla para ver las facturas de ese mes, o el nombre de la '
+                      'sociedad para ver las de los doce.'),
+                ('h', 'Los cuadres'),
+                ('p', 'Abajo, si tus clientes y proveedores han declarado en el SII lo mismo que tú y si tu contabilidad '
+                      'coincide con el SII, según la última comparación. Cada línea lleva a sus facturas.'),
+                ('nota', 'El IVA y los cuadres son de los doce meses que acaban en el último cerrado, o desde el primero que '
+                         'tengas descargado.')], ir=['inicio', 'vista']),
             _tema('descargar', 'Descargar de Hacienda', 'Pide a la AEAT los meses pendientes', [
                 ('h', 'Qué se descarga'),
                 ('lista', ['**La primera vez**, todos los meses desde la fecha que elegiste. Puede tardar un rato.',
@@ -166,6 +178,8 @@ def guia(cfg):
                                                 'inspección', [
                 ('lista', ['**Libro**: emitidas, recibidas o las dos.',
                            '**Sociedad**: una o todas.',
+                           '**Estado**: solo las aceptadas con errores, las anuladas o las que tienen un cuadre '
+                           '(por ejemplo, las no contrastadas).',
                            '**Fechas**: por periodo de liquidación, por fecha de expedición o por registro en el SII. En '
                            '«Desde» y «Hasta» vale un mes (`2026/01`), un día (`15/01/2026`) o un año.',
                            '**Buscar**: por número de factura, NIF o nombre.']),

@@ -144,6 +144,26 @@ def estado():
     return {'proxima': p[0], 'ultima': p[1], 'resultado': p[2]}
 
 
+def proxima(prog, ahora):
+    """Cuándo toca la próxima descarga automática (datetime) después de «ahora», o None si solo se lanza a mano."""
+    from datetime import timedelta
+    f = (prog or {}).get('frecuencia', 'manual')
+    if f not in ('diaria', 'semanal', 'mensual'):
+        return None
+    try:
+        h, m = (int(x) for x in str(prog['hora']).split(':'))
+        dia = int(prog.get('dia') or 0)
+        d = ahora.replace(hour=h, minute=m, second=0, microsecond=0)
+    except (KeyError, ValueError):
+        return None
+    toca = {'diaria': lambda x: True, 'semanal': lambda x: x.weekday() == dia, 'mensual': lambda x: x.day == dia}[f]
+    for _ in range(62):  # como mucho, dos meses: el día del mes va de 1 a 28
+        if d > ahora and toca(d):
+            return d
+        d += timedelta(days=1)
+    return None
+
+
 def describir(prog):
     f = (prog or {}).get('frecuencia', 'manual')
     if f == 'diaria':

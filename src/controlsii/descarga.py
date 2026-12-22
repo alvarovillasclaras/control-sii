@@ -426,6 +426,23 @@ def explicar(s):
     return frases
 
 
+def agrupar(socs):
+    """[(frases, sociedades)]: qué ha pasado (explicar) y a cuáles. Las que tienen los mismos avisos van juntas: si
+    falla la AEAT, suelen ser todas."""
+    grupos = {}
+    for s in socs:
+        frases = explicar(s)
+        if frases:
+            grupos.setdefault(tuple(frases), []).append(s)
+    return list(grupos.items())
+
+
+def quienes(ss, total):
+    """'Las 14 sociedades' si son todas las de la descarga (total); si no, sus nombres."""
+    nombres = [str(x.get('sociedad') or x.get('nif')) for x in ss]
+    return 'Las %d sociedades' % len(ss) if len(ss) == total > 1 else _lista(nombres, len(nombres))
+
+
 def explicar_consolidado(texto):
     """El aviso del consolidado (res['consolidado'] del motor, cuando no es 'OK' ni 'Sin cambios'), en claro."""
     t = str(texto or '')
@@ -517,23 +534,17 @@ def resumen(res, cfg):
         ui.consola.print()
         ui.texto(f'{len(socs)} {"sociedad" if len(socs) == 1 else "sociedades"}  [grey62]·[/]  {recuento(socs)}'
                  f'  [grey62]·[/]  {_n(total)} facturas')
-    grupos = {}  # las mismas frases -> las sociedades a las que les ha pasado (si falla la AEAT, suelen ser todas)
-    for s in socs:
-        frases = explicar(s)
-        if frases:
-            grupos.setdefault(tuple(frases), []).append(s)
+    grupos = agrupar(socs)
     if grupos:
         ui.consola.print()
-    for frases, ss in grupos.items():
-        nombres = [str(x.get('sociedad') or x.get('nif')) for x in ss]
-        quien = 'Las %d sociedades' % len(ss) if len(ss) == len(socs) > 1 else _lista(nombres, len(nombres))
+    for frases, ss in grupos:
         if all(x.get('estado') == 'NO ESTA EN EL SII' for x in ss):
             marca = 'nada'  # no es un error
         elif any(x.get('estado') in ('ERROR', 'SIN CONEXION', 'SIN CERTIFICADO') for x in ss):
             marca = 'error'
         else:
             marca = 'aviso'
-        ui.marca(marca, ui.escape(quien), tal_cual=True)  # «S.L.» con su punto
+        ui.marca(marca, ui.escape(quienes(ss, len(socs))), tal_cual=True)  # «S.L.» con su punto
         for f in frases:
             ui.marca('nada', f, sangria=4)
     generales = []  # lo que no es de una sociedad, separado de lo que sí

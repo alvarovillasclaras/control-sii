@@ -76,15 +76,17 @@ kbd { display: inline-block; padding: 0 6px; border-radius: 4px; background: var
   font: 12px/18px var(--mono); color: var(--texto-2); }
 
 /* tira de meses */
-.tira-fila { display: grid; grid-template-columns: minmax(140px, 1fr) auto 168px; gap: 16px; align-items: center; }
 .tira { display: flex; gap: 4px; }
 .casilla { width: 16px; height: 24px; border-radius: 4px; }
 .casilla.ok { background: var(--tinta-clara); }
 .casilla.ultimo { background: var(--tinta); }
 .casilla.falta { box-shadow: inset 0 0 0 1px var(--gris); }
 .casilla.curso { border: 1px dashed var(--curso-borde); }
-.casilla.futuro { background: transparent; box-shadow: inset 0 0 0 1px var(--linea); }
 .casilla.fuera { background: var(--realce); }
+/* un mes con facturas lleva a ellas */
+button.casilla { all: unset; box-sizing: border-box; flex: none; width: 16px; height: 24px; border-radius: 4px; cursor: pointer; }
+button.casilla:hover { outline: 2px solid var(--tinta); outline-offset: 1px; }
+.casilla.anio, .iniciales .anio { margin-left: 8px; }  /* aquí cambia el año */
 .iniciales { display: flex; gap: 4px; font: 11px var(--mono); color: var(--texto-3); }
 .iniciales span { width: 16px; text-align: center; }
 .leyenda { display: flex; flex-wrap: wrap; gap: 16px; font-size: 12px; color: var(--texto-3); }
@@ -133,7 +135,12 @@ kbd { display: inline-block; padding: 0 6px; border-radius: 4px; background: var
 .enlace { all: unset; cursor: pointer; color: var(--tinta-texto); font-size: 13px; line-height: 20px; }
 .enlace:hover { text-decoration: underline; }
 .enlace:focus-visible { outline: 2px solid var(--tinta); outline-offset: 2px; border-radius: 4px; }
-/* datos descargados: el resumen y la exportación, encima de la tabla */
+/* datos descargados: el resumen y la exportación, encima de la tabla. Son hasta diez columnas: más juntas, caben enteras
+   en la ventana de siempre (1440 de ancho) */
+.tabla-datos th { padding: 0 8px; }
+.tabla-datos td { padding: 12px 8px; }
+.tabla-datos th:first-child, .tabla-datos td:first-child { padding-left: 16px; }
+.tabla-datos th:last-child, .tabla-datos td:last-child { padding-right: 16px; }
 .barra-datos { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
 .vivo { animation: latido 1.6s ease-in-out infinite alternate; }
 @keyframes latido { from { opacity: 1; } to { opacity: .35; } }
@@ -281,6 +288,57 @@ h3 { margin: 8px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; }
 .chip { flex: none; padding: 0 6px; border-radius: 8px; background: var(--realce); color: var(--texto-2); font-size: 11px; line-height: 16px; }
 .fila-total td { font-weight: 500; border-top: 1px solid var(--linea-fuerte); }
 .recargando { opacity: .6; transition: opacity 150ms var(--curva); }
+
+/* inicio: cuatro cifras, lo que hay que revisar junto al IVA, y las sociedades con sus doce meses */
+.cabecera-inicio, .inicio { max-width: 1600px; }
+.inicio { display: flex; flex-direction: column; gap: 16px; }
+.inicio-dos { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; }
+.inicio-dos.al-reves { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+.inicio .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1160px) {
+  .inicio-dos, .inicio-dos.al-reves { grid-template-columns: minmax(0, 1fr); }
+  .inicio .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.grafico-hueco { position: relative; flex: 1 1 auto; min-height: 232px; }
+.grafico-hueco > .grafico { position: absolute; inset: 0; }
+.lista-revisar { display: flex; flex-direction: column; margin: -4px -12px -8px; padding: 0; list-style: none; }
+.revisar { all: unset; box-sizing: border-box; display: flex; align-items: flex-start; width: 100%; padding: 8px 12px;
+  border-radius: 8px; transition: background-color 150ms var(--curva); }
+.revisar > .punto, .todo-bien > .punto { margin: 6px 12px 0 0; }
+.revisar-texto { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.revisar svg { flex: none; margin: 2px 0 0 12px; color: var(--texto-3); }
+.todo-bien { display: flex; }
+.totales-iva { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; margin-top: auto; }
+button.revisar, button.parte { cursor: pointer; }
+button.revisar:hover, button.parte:hover { background: var(--realce); }
+.revisar:focus-visible, .parte:focus-visible, .enlace-soc:focus-visible { outline: 2px solid var(--tinta); outline-offset: 2px; }
+.lista-enlaces { display: flex; flex-direction: column; margin: 0 -8px; font-size: 13px; }
+.parte { all: unset; box-sizing: border-box; display: flex; align-items: center; width: 100%; padding: 4px 8px; border-radius: 8px;
+  transition: background-color 150ms var(--curva); }
+.dos-mitades { display: grid; grid-template-columns: repeat(auto-fit, minmax(232px, 1fr)); gap: 16px 32px; }
+/* la tabla de sociedades: dentro de su tarjeta, sin marco propio; el nombre se queda con el ancho que sobre */
+.tabla.llana { box-shadow: none; border-radius: 0; background: none; }
+.tabla.llana th { padding: 0 12px; white-space: nowrap; }
+.tabla.llana td { padding: 6px 12px; vertical-align: middle; }
+.tabla.llana th:first-child, .tabla.llana td:first-child { padding-left: 0; }
+.tabla.llana th:last-child, .tabla.llana td:last-child { padding-right: 0; }
+.tarjeta-soc { container-type: inline-size; }
+.tarjeta-soc .leyenda .casilla { height: 12px; }
+.col-soc { width: 100%; min-width: 168px; max-width: 0; }
+.col-soc > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.col-cert { white-space: nowrap; }
+.enlace-soc { all: unset; box-sizing: border-box; max-width: 100%; cursor: pointer; border-radius: 4px; }
+.col-soc > .enlace-soc { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.enlace-soc:hover { text-decoration: underline; }
+@container (max-width: 900px) { .col-cert { display: none; } }
+@container (max-width: 760px) { .col-fac { display: none; } }
+@container (max-width: 700px) {
+  .tarjeta-soc td .casilla, .iniciales span { width: 12px; }
+  .tarjeta-soc .tira, .iniciales { gap: 3px; }
+  .tabla.llana th { padding: 0 8px; }
+  .tabla.llana td { padding: 6px 8px; }
+  .col-soc { min-width: 128px; }
+}
 
 /* modo oscuro: el que tenga Windows («Elige el modo de la app»); pywebview pone también oscura la barra de título.
    Grises grafito del mismo tono frío que el modo claro; las superficies ganan claridad en vez de llevar sombra.

@@ -13,7 +13,7 @@ import queue
 import re
 import threading
 import time
-from datetime import date
+from datetime import date, datetime
 
 from rich.console import Console
 from rich.terminal_theme import TerminalTheme
@@ -212,38 +212,36 @@ def _estado_ultima(cfg):
 
 
 def tiras(cfg, ctl, res, hoy=None):
-    """Una fila por sociedad con 12 casillas (enero a diciembre del año en curso): ok, ultimo, falta, curso, futuro
-    o fuera (no está en el SII)."""
+    """Una fila por sociedad con una casilla por mes, los últimos doce: ok, ultimo (el último cerrado), falta, curso
+    (aún abierto: un mes no se cierra hasta el día 16 del siguiente) o fuera (no está en el SII)."""
+    from controlsii import panel as PA
     hoy = hoy or date.today()
+    meses, cerrable = PA.ventana(hoy), PA.ultimo_cerrable(hoy)
     fuera = {s.get('sociedad') for s in (res or {}).get('sociedades') or [] if s.get('estado') == 'NO ESTA EN EL SII'}
     out = []
     for s in cfg.get('sociedades') or []:
         f = ctl.get(s['nif']) or {}
-        meses = [x for x in (f.get('Rec_Cerrado_Hasta'), f.get('Emi_Cerrado_Hasta')) if x]
-        cerr = min(meses) if len(meses) == 2 else ''
+        hasta = [x for x in (f.get('Rec_Cerrado_Hasta'), f.get('Emi_Cerrado_Hasta')) if x]
+        cerr = min(hasta) if len(hasta) == 2 else ''
         celdas = []
-        for m in range(1, 13):
-            p = '%d/%02d' % (hoy.year, m)
+        for p in meses:
             if s['nombre'] in fuera:
                 e = 'fuera'
-            elif m > hoy.month:
-                e = 'futuro'
-            elif m == hoy.month:
-                e = 'curso'
             elif cerr and p <= cerr:
                 e = 'ultimo' if p == cerr else 'ok'
             else:
-                e = 'falta'
+                e = 'falta' if p <= cerrable else 'curso'
             celdas.append({'estado': e, 'periodo': p})
         if s['nombre'] in fuera:
             texto, periodo = 'No está en el SII', ''
         elif not cerr:
             texto, periodo = 'Sin meses cerrados', ''
-        elif cerr >= '%d/%02d' % ((hoy.year, hoy.month - 1) if hoy.month > 1 else (hoy.year - 1, 12)):
+        elif cerr >= cerrable:
             texto, periodo = 'Al día hasta', cerr
         else:
             texto, periodo = 'Cerrado hasta', cerr
-        out.append({'nombre': s['nombre'], 'nif': s['nif'], 'celdas': celdas, 'texto': texto, 'periodo': periodo})
+        out.append({'nombre': s['nombre'], 'nif': s['nif'], 'celdas': celdas, 'texto': texto, 'periodo': periodo,
+                    'faltan': sum(c['estado'] == 'falta' for c in celdas)})
     return out
 
 
@@ -299,6 +297,15 @@ def _filtro(filtro):
         raise ValueError('«Hasta» es anterior a «Desde».')
     return (['emitidas', 'recibidas'] if libro == 'ambos' else [libro]), (filtro.get('nif') or '').strip(), por, d, h, \
         (filtro.get('busca') or '').strip()
+
+
+def _ver(filtro):
+    """Lo que se pide ver por estado o por cuadre (una clave de extraer.VER), o ''. ValueError si no vale."""
+    from controlsii import extraer as X
+    ver = (filtro or {}).get('ver') or ''
+    if ver and ver not in X.VER:
+        raise ValueError('Filtro no válido')
+    return ver
 
 
 def estado_cert(c):
@@ -511,6 +518,7 @@ class Api:
         from controlsii import descarga as D
         from controlsii import equipo as E
         from controlsii import extraer as X
+        from controlsii import panel as PA
         from controlsii import programar as P
         cfg = C.cargar()
         # la descarga de esta ventana; la de otro ordenador (o la automática de este) va más abajo, con el candado
@@ -529,22 +537,27 @@ class Api:
         if res:
             fecha = str(res.get('fecha') or '')
             ultima = {'fecha': '%s/%s/%s %s' % (fecha[8:10], fecha[5:7], fecha[:4], fecha[11:16]) if fecha else '',
-                      'resumen': _plano(D.recuento(res.get('sociedades') or [])),
+                      'resumen': _plano(D.recuento(res.get('sociedades') or [])), 'nuevas': PA.nuevas(res),
                       'error': res.get('error_general') or ''}
         desde = str(cfg.get('desde') or '')
         datos.update({'sociedades': len(cfg['sociedades']), 'desde': desde.replace('-', '/'),
                       'carpeta': cfg.get('carpeta_datos') or '', 'programa': P.describir(cfg.get('programacion')),
-                      'ultima': ultima, 'anio': date.today().year, 'tiras': tiras(cfg, ctl, res),
+                      'ultima': ultima, 'cerrable': PA.ultimo_cerrable(date.today()), 'tiras': tiras(cfg, ctl, res),
                       'modo': 'consulta' if E.es_consulta(cfg) else 'descarga'})
+        prog = cfg.get('programacion')
         if E.es_consulta(cfg):
             info = E.leer(cfg, E.EQUIPO) or {}
             datos['equipo'] = {'quien': E.texto_quien(info), 'publicado': bool(info)}
-            datos['programa'] = P.describir(info.get('programacion')) if info else 'la decide el ordenador que descarga'
+            prog = info.get('programacion')
+            datos['programa'] = P.describir(prog) if info else 'la decide el ordenador que descarga'
             if not os.path.isdir(cfg.get('carpeta_datos') or ''):
                 datos['error_equipo'] = ('No encuentro la carpeta del equipo (%s). Si está en SharePoint o en Teams, '
                                          'comprueba que OneDrive la está sincronizando.' % cfg.get('carpeta_datos'))
         else:
             datos['aviso'] = E.puede_descargar(cfg, en_curso=False)  # la descarga ahora otro ordenador
+        ahora = datetime.now()
+        toca = P.proxima(prog, ahora)
+        datos['proxima'] = PA.cuando(toca, ahora) if toca else ''
         c = E.candado(cfg)
         if c and not self._descargando:  # una descarga en marcha: de otro, o la automática de este
             datos['descargando'] = {'quien': E.texto_quien({'descarga': c}), 'desde': str(c.get('inicio'))[11:16],
@@ -555,6 +568,48 @@ class Api:
         except ValueError:
             datos['dias_ultima'] = None
         return datos
+
+    def panel(self):
+        """Las cifras del Inicio y lo que hay que revisar (panel.py). Va aparte de inicio(): si han cambiado los datos,
+        antes hay que poner al día el índice, y mientras tanto ya se ven los meses descargados de cada sociedad."""
+        from controlsii import cruce
+        from controlsii import equipo as E
+        from controlsii import extraer as X
+        from controlsii import indice
+        from controlsii import panel as PA
+        cfg = C.cargar()
+        if cfg is None:
+            return {'ok': False}
+        hoy, res, comp = date.today(), _estado_ultima(cfg), self.comparacion()
+        ctl, datos = {}, {'vacio': True, 'por_mes': {}}
+        try:
+            cons = X.carpeta_consolidado(cfg)
+            ctl = X.control(cons)
+            datos = PA.cifras(cons, X._hasta_propuesto(cfg), hoy, {s['nif']: s['nombre'] for s in cfg['sociedades']},
+                              cruce.festivos_nacionales(range(hoy.year - 2, hoy.year + 2)))
+        except (X.SinDatos, OSError):  # sin nada descargado, o la carpeta del equipo no está
+            pass
+        except indice.SinIndice as e:
+            datos['error'] = str(e)
+        try:
+            dias = (hoy - date.fromisoformat(str((res or {}).get('fecha') or '')[:10])).days
+        except ValueError:
+            dias = None
+        comp.pop('incidencias', None)  # la lista de facturas la pide su pantalla
+        return dict(datos, ok=True, comparacion=comp, revisar=PA.revisar(
+            res, tiras(cfg, ctl, res, hoy), comp, datos.get('con_errores', 0), dias, E.es_consulta(cfg)))
+
+    def ultimo_resultado(self):
+        """El resultado de la última descarga de este ordenador, como se vio al terminar: para volver a leer sus avisos."""
+        from controlsii import descarga as D
+        from controlsii import equipo as E
+        cfg = C.cargar()
+        res = _estado_ultima(cfg) if cfg and not E.es_consulta(cfg) else None
+        if not res:
+            return {'hay': False}
+        f = str(res.get('fecha') or '')
+        return {'hay': True, 'fecha': '%s/%s/%s %s' % (f[8:10], f[5:7], f[:4], f[11:16]) if f else '',
+                'html': pintado(lambda: D.resumen(res, cfg))}
 
     def texto(self, clave):
         """Pantallas de solo lectura, en HTML: sociedades (certificados)."""
@@ -685,7 +740,7 @@ class Api:
         try:
             libros, nif, por, d, h, busca = _filtro(filtro or {})
             res = indice.facturas(X.carpeta_consolidado(cfg), libros, nif, por, d, h, busca,
-                                  max(1, min(int(limite or 500), 5000)))
+                                  max(1, min(int(limite or 500), 5000)), _ver(filtro))
         except (ValueError, X.SinDatos, indice.SinIndice) as e:
             return {'ok': False, 'mensaje': str(e)}
         filas = []
@@ -730,7 +785,7 @@ class Api:
             op = {'nifs': [nif] if nif else None, 'libros': 'ambos' if len(libros) == 2 else libros[0], 'por': por,
                   'desde': d, 'hasta': h, 'texto_desde': str(filtro.get('desde')).strip(),
                   'texto_hasta': str(filtro.get('hasta')).strip(), 'contraparte': '', 'busca': busca,
-                  'desglose': bool(desglose)}
+                  'ver': _ver(filtro), 'desglose': bool(desglose)}
             ruta, res, avs = X.extraer(cfg, op)
         except (ValueError, X.SinDatos) as e:
             return {'ok': False, 'mensaje': str(e)}

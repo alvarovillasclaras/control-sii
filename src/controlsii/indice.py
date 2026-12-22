@@ -257,9 +257,9 @@ def _tabla(db, where_rango, args, libros):
     return 'facturas NOT INDEXED' if en_rango > total * MUCHAS else 'facturas'
 
 
-def facturas(dir_cons, libros, nif, por, desde, hasta, busca='', limite=500):
+def facturas(dir_cons, libros, nif, por, desde, hasta, busca='', limite=500, ver=''):
     """Lo que enseña «Datos descargados»: cuántas facturas cumplen el filtro, cuántas de ellas están anuladas, la suma
-    de las que no y las primeras «limite» (por fecha de expedición y nº)."""
+    de las que no y las primeras «limite» (por fecha de expedición y nº). ver: una clave de extraer.VER, o ''."""
     where = ['libro IN (%s)' % ', '.join('?' * len(libros)), '%s BETWEEN ? AND ?' % FECHAS[por]]
     args = list(libros) + [desde.isoformat(), hasta.isoformat()]
     rango, args_rango = ' AND '.join(where), list(args)
@@ -270,12 +270,17 @@ def facturas(dir_cons, libros, nif, por, desde, hasta, busca='', limite=500):
     if q:
         where.append('clave LIKE ?')
         args.append('%' + q + '%')
+    if ver:
+        _, columna, valor = X.VER[ver]
+        where.append("LOWER(REPLACE(%s, ' ', '')) = ?%s" % (('estado', '') if columna == 'Estado'
+                                                            else ('cuadre', ' AND anulada = 0')))
+        args.append(valor)
     w = ' AND '.join(where)
     orden = 'ORDER BY expedicion, num, libro, rowid'
     db = _consulta(dir_cons)
     try:
-        # por periodo y sin buscador, el índice f_periodo lo tiene todo; si no, puede convenir recorrer la tabla
-        tabla = _tabla(db, rango, args_rango, libros) if q or por != 'periodo' else 'facturas'
+        # por periodo y sin buscador ni estado, el índice f_periodo lo tiene todo; si no, puede convenir la tabla
+        tabla = _tabla(db, rango, args_rango, libros) if q or ver or por != 'periodo' else 'facturas'
         n, anuladas, base, cuota, total = db.execute(
             'SELECT COUNT(*), TOTAL(anulada), TOTAL(CASE WHEN anulada = 0 THEN base END), TOTAL(CASE WHEN anulada = 0 '
             'THEN cuota END), TOTAL(CASE WHEN anulada = 0 THEN total END) FROM %s WHERE %s' % (tabla, w), args).fetchone()
@@ -293,6 +298,26 @@ def facturas(dir_cons, libros, nif, por, desde, hasta, busca='', limite=500):
         f['expedicion'] = _fecha(f['expedicion'])
     return {'total': n, 'anuladas': int(anuladas), 'filas': filas,
             'suma': {'base': round(base, 2), 'cuota': round(cuota, 2), 'total': round(total, 2)}}
+
+
+def por_mes(dir_cons, desde, hasta):
+    """{NIF de la sociedad: {'aaaa/mm': {'emitidas': n, 'recibidas': n, 'iva': resultado}}} de los periodos del SII que
+    van de desde a hasta, sin las anuladas. El resultado del IVA, como el de las estadísticas: repercutido, recargo y
+    autoliquidado, menos lo deducible."""
+    db = _consulta(dir_cons)
+    try:
+        filas = db.execute(
+            'SELECT libro, nif_soc, periodo, COUNT(*), TOTAL(cuota), TOTAL(recargo), TOTAL(isp), TOTAL(deducible) '
+            "FROM facturas WHERE libro IN ('emitidas', 'recibidas') AND periodo BETWEEN ? AND ? AND anulada = 0 "
+            'GROUP BY libro, nif_soc, periodo', [desde.isoformat(), hasta.isoformat()]).fetchall()
+    finally:
+        db.close()
+    out = {}
+    for lib, nif, per, n, cuota, recargo, isp, deducible in filas:
+        x = out.setdefault(nif, {}).setdefault('%s/%s' % (per[:4], per[5:7]), {'emitidas': 0, 'recibidas': 0, 'iva': 0.0})
+        x[lib] = n
+        x['iva'] = round(x['iva'] + (cuota + recargo if lib == 'emitidas' else isp - deducible), 2)
+    return out
 
 
 # lo que lee filas_estadisticas de cada libro, en el orden de estadisticas.CAMPOS (en las emitidas, el registro

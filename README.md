@@ -15,7 +15,7 @@ Todo se trabaja en tu ordenador: **ni tus facturas ni tus certificados salen de 
 
 [Instalación](#instalación-2-minutos) · [Uso](#uso) · [Tus datos](#tus-datos-no-salen-de-tu-ordenador) · [Preguntas frecuentes](#preguntas-frecuentes) · [Para técnicos](#para-técnicos)
 
-<img src="docs/capturas/inicio.png" alt="Inicio de Control SII: una tira de doce meses por sociedad con lo que ya está descargado, la última descarga y la descarga automática" width="100%">
+<img src="docs/capturas/inicio.png" alt="Inicio de Control SII: la última descarga, las sociedades al día, el resultado del IVA y los envíos en plazo; lo que hay que revisar, el IVA de cada mes y una fila por sociedad con sus doce meses" width="100%">
 
 <sub>Las capturas son de la aplicación real con un grupo de sociedades inventado.</sub>
 
@@ -95,7 +95,7 @@ Haz doble clic en **Control SII**, en el escritorio. Se abre una ventana normal 
 
 | Pantalla | Qué hace |
 |:---|:---|
-| **Inicio** | una tira de 12 meses por sociedad con lo que ya tienes descargado, la última descarga y la descarga automática |
+| **Inicio** | lo que hay que revisar, de lo más grave a lo menos; las cifras clave (última descarga, sociedades al día, IVA del último mes cerrado, envíos en plazo); el IVA de cada mes, y cada sociedad con sus 12 últimos meses, sus facturas, su IVA y su certificado. Cada línea y cada mes llevan a sus facturas |
 | **Descargar de Hacienda** | descarga lo pendiente de todas las sociedades o solo de las que elijas, con una barra que avanza mes a mes y el tiempo que lleva; ves cada sociedad pasar de «Descargando» a «Correcta», «Con avisos» o «Fuera del SII», con sus facturas |
 | **Comparar con mi contabilidad** | el resultado de la última comparación (barra por tipo, filtros y lista de facturas para revisar); desde ahí se vuelve a comparar |
 | **Cruce intragrupo** | lo que cada sociedad emitió a otra del grupo frente a lo que la otra tiene recibido |
@@ -173,7 +173,7 @@ El Excel (`3. Informes\Cruce intragrupo <desde> a <hasta>.xlsx`) trae la diferen
 
 Cuando te piden las facturas de unas fechas concretas (una auditoría, una inspección), entra en **Datos descargados**:
 
-1. Elige el libro (emitidas, recibidas o los dos) y la sociedad, o todas.
+1. Elige el libro (emitidas, recibidas o los dos) y la sociedad, o todas. Si quieres, solo las de un estado o un cuadre: las aceptadas con errores, las no contrastadas…
 2. La fecha por la que filtrar: el **periodo de liquidación** (el ejercicio y mes con que se declaró en el SII; es la opción por defecto), la **fecha de expedición** o la **fecha de registro en el SII** (para revisar plazos).
 3. Desde y hasta: un mes (`2026/03`), un día (`15/03/2026`) o un año (`2026`). El buscador encuentra un número de factura, un NIF o parte de un nombre.
 4. Pulsa **Exportar a Excel**, si quieres con el desglose por tipo de IVA.
@@ -207,7 +207,7 @@ Para cada sociedad, el certificado que usa y hasta cuándo vale (avisa cuando le
 
 ### Trabajar en equipo
 
-<p align="center"><img src="docs/capturas/equipo.png" alt="Inicio de un ordenador en modo consulta: ve lo mismo que el que descarga y quién lo hace" width="100%"></p>
+<p align="center"><img src="docs/capturas/equipo.png" alt="Inicio de un ordenador en modo consulta: ve las mismas cifras y lo mismo por revisar que el que descarga, y quién lo hace" width="100%"></p>
 
 Varias personas del departamento pueden ver lo mismo. Un ordenador, el que tiene los certificados, descarga en una carpeta compartida: una biblioteca de SharePoint o los Archivos de un canal de Teams, sincronizada con OneDrive, o una unidad de red. Los demás instalan Control SII y, en **Volver a configurar**, eligen **Consulta lo que descarga mi equipo** y esa carpeta.
 
@@ -217,7 +217,7 @@ Si cambias el ordenador que descarga, configura el nuevo como «Descarga de Haci
 
 ### Modo oscuro
 
-<p align="center"><img src="docs/capturas/inicio-oscuro.png" alt="El inicio de Control SII en modo oscuro: los mismos meses, la última descarga y la descarga automática, sobre fondo gris grafito" width="100%"></p>
+<p align="center"><img src="docs/capturas/inicio-oscuro.png" alt="El inicio de Control SII en modo oscuro: las mismas cifras, lo que hay que revisar y el IVA de cada mes, sobre fondo gris grafito" width="100%"></p>
 
 Si tu Windows tiene las aplicaciones en modo oscuro (Configuración > Personalización > Colores > «Elige el modo de la app»), Control SII también, barra de título incluida. Cambia solo cuando lo cambias en Windows; no hay nada que ajustar.
 
@@ -372,6 +372,7 @@ En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-s
     Los tests lo prueban contra una AEAT falsa en `127.0.0.1` (`CONTROLSII_SEDE_PRUEBA`, que no admite otra dirección) con un certificado que solo vive en memoria (`CONTROLSII_CERT_PRUEBA`).
   - **Los avisos**: el motor los deja en `ultimo_resultado.json` (`errores` y `no_copiados` de cada sociedad), y el resultado los cuenta en claro, agrupados por causa y con qué hacer (`descarga.explicar`); las sociedades con los mismos avisos salen juntas. Si la AEAT contesta con una página de error, el motivo lleva delante el código HTTP. El texto técnico queda en el registro de la descarga (`logs\sii_….log`), que la ventana abre con «Abrir el registro».
 - **Comparación**: `src/controlsii/libros.py` lee el libro (detecta la fila de títulos, los formatos de número y fecha españoles y las columnas por sinónimos; suma varias columnas de base o cuota y agrupa las líneas de una misma factura). Los formatos aprendidos se guardan en `%APPDATA%\ControlSII\perfiles_libros.json`. `src/controlsii/cruce.py` empareja por sociedad, nº de factura normalizado y, en recibidas, NIF del proveedor.
+- **Inicio**: `src/controlsii/panel.py` reúne lo que ya está en el ordenador: el índice de las facturas, las estadísticas y los resúmenes de la última descarga y de la última comparación. La ventana lo pide por partes para no hacer esperar: primero los meses descargados, después las cifras y, al final, los certificados, que los lee Windows. Un mes cuenta como pendiente cuando ya se puede cerrar, el día 16 del siguiente, y no antes.
 - **Estadísticas**: `src/controlsii/estadisticas.py` las calcula del consolidado, con las mismas reglas de plazo que el Excel del consolidado y los festivos nacionales (más los que añadas).
 - **Muchas facturas**: los CSV del consolidado son los datos de verdad, lo que se comparte y lo que abre Excel.
   - Las pantallas consultan un índice SQLite local (`src/controlsii/indice.py`, en `%LOCALAPPDATA%\ControlSII\indice`) que se rehace cuando cambian los CSV: al abrir la ventana y al terminar una descarga, en segundo plano.
@@ -401,7 +402,7 @@ En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-s
 ### Desarrollo
 
 - **Tests**: `uv run --group dev pytest` (con datos inventados; la CI los pasa en Windows con Python 3.10, 3.12 y 3.13). `tests/formatos_erp.py` reproduce el libro de IVA tal como lo exportan 14 programas y variantes, con la fuente de cada formato.
-- **Capturas de este README**: `uv run python herramientas/capturas.py` monta un grupo de sociedades inventado (con NIF de código de provincia 00, que Hacienda no asigna), pide los datos de cada pantalla a la API real de la ventana y la fotografía con Edge sin abrirla. La de «Comparar» sale de una comparación de verdad, con el libro de IVA de cada sociedad en el formato de un programa contable distinto, y la de «Descargar», de los mismos avisos que manda la descarga de verdad. `descarga-elegir`, `descarga-espera`, `descarga-excel`, `descarga-fin`, `descarga-resultado` (bajando hasta el resultado y sus botones) y `descarga-inicio` sacan, solo si se piden, el resto de momentos de una descarga para revisarlos; `problema`, `problema-salir`, `ayuda` y `ayuda-carpetas`, la primera pregunta de «Enviar un problema», qué pasa al salir de ella y la ayuda. El icono sale de `herramientas/hacer_icono.py`. Ninguna de las dos usa librerías externas.
+- **Capturas de este README**: `uv run python herramientas/capturas.py` monta un grupo de sociedades inventado (con NIF de código de provincia 00, que Hacienda no asigna), pide los datos de cada pantalla a la API real de la ventana y la fotografía con Edge sin abrirla. La de «Comparar» sale de una comparación de verdad, con el libro de IVA de cada sociedad en el formato de un programa contable distinto, y la de «Descargar», de los mismos avisos que manda la descarga de verdad. `descarga-elegir`, `descarga-espera`, `descarga-excel`, `descarga-fin`, `descarga-resultado` (bajando hasta el resultado y sus botones) y `descarga-inicio` sacan, solo si se piden, el resto de momentos de una descarga para revisarlos; `inicio-abajo` y `descarga-ultima`, el resto del Inicio y el resultado de la última descarga; `problema`, `problema-salir`, `ayuda` y `ayuda-carpetas`, la primera pregunta de «Enviar un problema», qué pasa al salir de ella y la ayuda. El icono sale de `herramientas/hacer_icono.py`. Ninguna de las dos usa librerías externas.
 - **Comandos**: `control-sii [configurar | descargar [--nif ...] [--todo] | cruzar | intragrupo --desde ... | extraer --desde ... | problema | actualizar | certificados | programar | estado | abrir | desinstalar]`.
 
 ---
