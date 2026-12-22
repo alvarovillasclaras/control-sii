@@ -158,6 +158,11 @@ def nombre_carpeta(i, nombre):
     return '%02d. %s' % (i, limpio)
 
 
+def para_fichero(texto):
+    """El texto sin lo que Windows no admite en el nombre de un fichero ni, los corchetes, Excel en el de un libro."""
+    return re.sub(r'[\\/:*?"<>|\[\]\x00-\x1f]', '-', ' '.join(texto.split()))
+
+
 def sincronizar_sociedades(cfg):
     """Escribe 00. CONSOLIDADO/SII_Sociedades.csv con las sociedades de la configuración, conservando
     lo que el motor de descarga ya había apuntado de cada una (meses cerrados, fechas…)."""

@@ -469,9 +469,7 @@ def ruta_por_defecto(cfg, op):
 
     def con(filtros=()):
         partes = ['Facturas SII %s a %s' % (op['texto_desde'], op['texto_hasta'])] + [f for f in filtros if f]
-        nombre = ' '.join(('%s (%s).xlsx' % (' - '.join(partes), POR_CORTO[op['por']])).split())
-        # sin lo que Windows no admite en el nombre de un fichero ni, los corchetes, Excel en el de un libro
-        return os.path.join(d, re.sub(r'[\\/:*?"<>|\[\]\x00-\x1f]', '-', nombre))
+        return os.path.join(d, C.para_fichero('%s (%s).xlsx' % (' - '.join(partes), POR_CORTO[op['por']])))
 
     entera = con(filtros(len(soc) + len(busca)))
     posibles = [entera] + [con(filtros(n)) for n in range(MAX_RUTA, -1, -1)] + [con()]  # cada vez más cortas

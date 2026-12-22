@@ -171,13 +171,14 @@ $m = $o.CreateItem(0)
 $m.To = $env:CONTROLSII_PARA
 $m.Subject = $env:CONTROLSII_ASUNTO
 $m.Body = $env:CONTROLSII_CUERPO
-[void]$m.Attachments.Add($env:CONTROLSII_ADJUNTO)
+if ($env:CONTROLSII_ADJUNTO) { [void]$m.Attachments.Add($env:CONTROLSII_ADJUNTO) }
 $m.Display()
 '''
 
 
-def abrir_correo(para, asunto, cuerpo, adjunto):
-    """Abre el correo de la persona con el mensaje preparado; no envía nada. Devuelve 'outlook', 'correo' o None."""
+def abrir_correo(para, asunto, cuerpo, adjunto=''):
+    """Abre el correo de la persona con el mensaje preparado, con un fichero adjunto si se da; no envía nada. Devuelve
+    'outlook', 'correo' o None."""
     if os.environ.get('CONTROLSII_SIN_VENTANAS'):
         return None
     env = dict(os.environ, CONTROLSII_PARA=para, CONTROLSII_ASUNTO=asunto, CONTROLSII_CUERPO=cuerpo,
@@ -192,7 +193,8 @@ def abrir_correo(para, asunto, cuerpo, adjunto):
         pass
     try:  # sin Outlook: el correo predeterminado (no admite adjuntos) y la carpeta con el informe marcado
         os.startfile('mailto:%s?subject=%s&body=%s' % (quote(para), quote(asunto), quote(cuerpo)))
-        subprocess.Popen(['explorer', '/select,', adjunto])
+        if adjunto:
+            subprocess.Popen(['explorer', '/select,', adjunto])
         return 'correo'
     except OSError:
         return None

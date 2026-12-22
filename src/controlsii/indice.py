@@ -366,6 +366,37 @@ def por_mes(dir_cons, desde, hasta):
     return out
 
 
+def terceros(dir_cons, anio):
+    """Lo que suma cada cliente y proveedor en los periodos de un año, sin las anuladas, para contestar el 347 (m347.py):
+    una fila por sociedad, libro y NIF, con el nombre de su última factura y los totales con IVA de cada trimestre."""
+    trimestres = ', '.join("TOTAL(CASE WHEN periodo BETWEEN '%04d-%02d-01' AND '%04d-%02d-01' THEN total END)"
+                           % (anio, 3 * q + 1, anio, 3 * q + 3) for q in range(4))
+    db = _consulta(dir_cons)
+    try:  # con un solo MAX, SQLite saca las columnas sueltas (el nombre y el NIF como se escribió) de esa misma fila
+        filas = db.execute(
+            'SELECT libro, nif_soc, sociedad, nif_norm, nif, nombre, COUNT(*), %s, MAX(expedicion) FROM facturas WHERE '
+            "anulada = 0 AND libro IN ('emitidas', 'recibidas') AND nif_norm <> '' AND periodo BETWEEN ? AND ? "
+            'GROUP BY libro, nif_soc, nif_norm' % trimestres, ['%04d-01-01' % anio, '%04d-12-01' % anio]).fetchall()
+    finally:
+        db.close()
+    return [{'libro': lib, 'nif_soc': ns, 'sociedad': s, 'nif': n, 'nif_escrito': escrito, 'nombre': nom, 'facturas': k,
+             'trimestres': t} for lib, ns, s, n, escrito, nom, k, *t, _ in filas]
+
+
+def facturas_de_tercero(dir_cons, libro, nif_soc, nif, anio):
+    """Las facturas de un cliente o proveedor con una sociedad, sin las anuladas: las del año y, por si están al otro lado
+    del cambio de año, las del último trimestre del anterior y las del siguiente. Por fecha."""
+    db = _consulta(dir_cons)
+    try:
+        filas = db.execute(
+            'SELECT num, expedicion, registro, periodo, tipo, base, cuota, total FROM facturas WHERE anulada = 0 AND '
+            'libro = ? AND nif_soc = ? AND nif_norm = ? AND periodo BETWEEN ? AND ? ORDER BY expedicion, num, rowid',
+            [libro, nif_soc, nif, '%04d-10-01' % (anio - 1), '%04d-12-01' % (anio + 1)]).fetchall()
+    finally:
+        db.close()
+    return [dict(zip(('num', 'expedicion', 'registro', 'periodo', 'tipo', 'base', 'cuota', 'total'), f)) for f in filas]
+
+
 # lo que lee filas_estadisticas de cada libro, en el orden de estadisticas.CAMPOS (en las emitidas, el registro
 # contable, la ISP y lo deducible no cuentan y van vacíos)
 _ESTADISTICAS = {

@@ -9,6 +9,7 @@ pisan un fichero. Al guardar la configuración, al terminar cada descarga y cada
     ultimo_resultado.json  la última descarga, sin las rutas de su ordenador
     ultimo_cruce.json      la última comparación con la contabilidad, con la ruta del informe relativa a la carpeta
     revisadas.json         las facturas de la comparación que ya se han mirado y no cuentan (revisadas.py)
+    respuestas_347.json    quién ha pedido confirmar importes del 347 y qué se le ha contestado (m347.py)
     descarga_en_curso.json el candado: mientras descarga, quién y desde cuándo (se renueva cada minuto)
 
 Solo descarga (y compara, que escribe el informe) el ordenador que figura en equipo.json: el que guardó la
@@ -34,8 +35,8 @@ CANDADO = 'descarga_en_curso.json'
 LATIDO = 60  # segundos entre renovaciones del candado
 VIGENCIA = 15 * 60  # sin renovar en este tiempo, la descarga se cortó a medias (un apagón): el candado no cuenta
 LEEME = ('Esta carpeta la usa Control SII para que todo el equipo vea lo mismo: quién descarga, la última descarga, la '
-         'última comparación con la contabilidad y qué facturas de ella ya se han revisado.\r\nLa escribe solo el '
-         'ordenador que descarga. No borres ni cambies nada.\r\n')
+         'última comparación con la contabilidad, qué facturas de ella ya se han revisado y las respuestas del 347.\r\nLa '
+         'escribe solo el ordenador que descarga. No borres ni cambies nada.\r\n')
 
 
 def es_consulta(cfg):

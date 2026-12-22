@@ -58,6 +58,8 @@ def guia(cfg):
                             'mes.'),
                       ('p', 'Si además le das el **libro de IVA** de tu programa contable, lo compara con el SII y te dice '
                             'qué facturas no se han enviado, cuáles llegaron fuera de plazo y cuáles tienen otro importe.'),
+                      ('p', 'Y cuando un cliente o un proveedor te pide confirmar los importes del **347**, los compara con '
+                            'los del SII y te deja escrita la respuesta.'),
                       ('nota', '**Solo consulta**: nunca envía, modifica ni presenta nada en la AEAT ni en tu contabilidad.'),
                       ('p', 'Control SII %s · hecho por Álvaro Villasclaras · licencia MIT. No es una herramienta oficial '
                             'de la AEAT ni está respaldada por ella.' % __version__)]),
@@ -80,6 +82,7 @@ def guia(cfg):
                            '**Con GitHub**, para ver si hay una versión nueva. Al instalar o actualizar se baja también el '
                            'propio programa y lo que necesita para funcionar (Python y sus librerías).',
                            '**Si trabajas en equipo**, los datos van a la carpeta compartida que elijas, y a ningún otro sitio.',
+                           '**Las respuestas del 347** se abren en tu correo, con el texto escrito: solo salen si tú las envías.',
                            '**«Enviar un problema»** prepara un informe con los datos tapados y lo abre en tu correo: solo '
                            'sale si tú lo envías.']),
                 ('p', 'Lo descargado se guarda sin cifrar, para que puedas abrirlo con Excel. Para protegerlo, cifra el disco '
@@ -97,7 +100,7 @@ def guia(cfg):
                 ('p', 'Lo que pide atención, de lo más grave a lo menos: avisos de la última descarga, meses que faltan, '
                       'certificados que caducan, facturas sin enviar o que no cuadran con tu contabilidad, las que la AEAT '
                       'ha aceptado con errores, las enviadas fuera de plazo y las que la otra parte ha declarado con algún '
-                      'dato distinto. Si aún no has comparado el SII con tu contabilidad, también lo dice. Las facturas que '
+                      'dato distinto. Al final, las peticiones del 347 que tienes por contestar. Si aún no has comparado el SII con tu contabilidad, también lo dice. Las facturas que '
                       'marques como revisadas en la comparación dejan de contar. Pulsa una línea para ir a donde se ve.'),
                 ('p', 'Las enviadas fuera de plazo salen en cuanto se descargan, sin esperar a que se cierre el mes. Cuentan '
                       'por el día en que llegaron al SII, sean del mes que sean.'),
@@ -201,6 +204,30 @@ def guia(cfg):
                        ['Número distinto', 'casan por fecha e importe, con el número escrito de otra forma'],
                        ['Solo emitida', 'la emisora la tiene y la receptora no'],
                        ['Solo recibida', 'la receptora la tiene y la emisora no'])], ir=['intragrupo', 'vista']),
+            _tema('cartas', 'Respuestas del 347', 'Contestar a los clientes y proveedores que te piden confirmar importes', [
+                ('p', 'Las sociedades que están en el SII no presentan el 347, pero sus clientes y proveedores puede que sí. Antes '
+                      'de presentarlo, en febrero, preguntan si los importes coinciden. Aquí ves si coinciden, qué lo explica si '
+                      'no, y sale escrita la respuesta.'),
+                ('pasos', ['**Anota la petición**: quién pregunta, a qué sociedad y los importes que te dice, por trimestres o en '
+                           'total. Ves al momento si coinciden con los tuyos.',
+                           '**Mira qué lo explica**: una factura que cada uno tiene en un trimestre distinto, una que les falta, un '
+                           'abono que no han descontado o unos importes sin IVA. Las facturas quedan señaladas.',
+                           '**Envía la respuesta** desde tu correo, con un Excel de las facturas si quieres, o guárdala en PDF. '
+                           'Antes puedes cambiar el texto. Control SII no envía nada.',
+                           '**Márcala** como contestada, o como «Esperando su respuesta» si les has pedido el detalle.']),
+                ('p', 'Las que coinciden se contestan de una vez: se abre un correo por cada una (hasta diez) y, de las que no '
+                      'tienen dirección, se guarda la carta en PDF.'),
+                ('h', 'De dónde salen los importes'),
+                ('p', 'De lo descargado del SII: el total de cada factura, con IVA, en el trimestre en que la registraste. Las '
+                      'compras y las ventas van por separado y las anuladas no cuentan. Es lo que pide el 347.'),
+                ('h', 'Las facturas con retención'),
+                ('p', 'No van en el 347, porque se declaran en el 190 o en el 180. El SII no dice cuáles la llevan: márcalo en la '
+                      'petición y la respuesta lo explica.'),
+                ('nota', 'Una diferencia de trimestre no es un error. En una compra, el proveedor cuenta la fecha de su factura y '
+                         'tú, la del día en que la registras.'),
+                ('p', '**En equipo**, los demás ordenadores ven las peticiones y pueden sacar la respuesta, pero solo las anota y '
+                      'las marca el que descarga.')],
+                ir=['cartas', 'vista']),
             _tema('datos', 'Datos descargados', 'Las facturas del SII, con filtros, y su Excel para una auditoría o una '
                                                 'inspección', [
                 ('lista', ['**Libro**: emitidas, recibidas o las dos.',
@@ -276,7 +303,7 @@ def guia(cfg):
                       'lo que los demás necesitan, en la subcarpeta `.control-sii`, que no hay que tocar.'),
                 ('p', '**Los demás** instalan Control SII y, en «Volver a configurar», eligen «Consulta lo que descarga mi '
                       'equipo» y la carpeta compartida. Ven el inicio, los datos descargados, la última comparación, el '
-                      'cruce intragrupo y los certificados del ordenador que descarga, y sacan sus propios Excel, que se '
+                      'cruce intragrupo, las respuestas del 347 y los certificados del ordenador que descarga, y sacan sus propios Excel, que se '
                       'guardan en su carpeta Documentos. No descargan, no programan ni comparan: así nadie pisa los ficheros '
                       'de otro. Mientras descarga el otro ordenador, el Inicio lo dice.'),
                 ('nota', 'Para que otro ordenador pase a descargar, configúralo como el que descarga, con la misma carpeta, '
@@ -343,7 +370,8 @@ def guia(cfg):
                        ['Festivos adicionales', '`%s`' % r['festivos']],
                        ['Índice de las facturas', '`%s`' % r['indice']]),
                 ('p', 'En las descargas, cada sociedad tiene su carpeta con dos CSV (emitidas y recibidas) y un Excel con el '
-                      'análisis. En «00. CONSOLIDADO» están todas juntas.'),
+                      'análisis. En «00. CONSOLIDADO» están todas juntas. En los informes, las cartas del 347 van en una '
+                      'carpeta por año.'),
                 ('p', 'El índice es solo de este ordenador: si lo borras, se rehace la próxima vez que abras «Datos '
                       'descargados», «Estadísticas» o el cruce intragrupo.')], ir=['carpeta', 'accion']),
             _tema('teclado', 'Teclado', 'Para hacerlo todo sin ratón', [

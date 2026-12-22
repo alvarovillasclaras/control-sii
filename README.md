@@ -34,6 +34,8 @@ Lo deja todo en Excel, por sociedad y consolidado, y lo actualiza solo, cada sem
 
 Y si le das **el libro de IVA de tu programa contable** (cualquiera: basta un Excel o CSV exportado), lo compara con el SII y te dice qué facturas **no se han enviado**, cuáles se enviaron **con otro importe** y qué facturas de proveedores **no tienes contabilizadas**.
 
+Cuando un cliente o un proveedor te pide confirmar los importes del **modelo 347**, compara los suyos con los del SII, te dice qué facturas explican la diferencia y te deja escrita la respuesta.
+
 En la ventana tienes además **estadísticas según el SII**: el IVA de cada mes y sociedad para cuadrar el 303 o el 322, los plazos de envío con la posible sanción, tus principales clientes y proveedores, y qué parte de las facturas ha contrastado ya la otra parte. Y en la ayuda, **las dudas más habituales sobre el SII**, resumidas de las preguntas frecuentes de la AEAT.
 
 > Solo consulta: no presenta, no envía y no modifica nada en Hacienda.
@@ -49,6 +51,7 @@ Todo esto es posible gracias a los servicios que la **Agencia Tributaria (AEAT)*
 - **Con quién se conecta**: con la AEAT, para pedir tus propios libros, y con GitHub, para ver si hay una versión nueva. Al instalar o actualizar baja también el propio programa y lo que necesita para funcionar (Python y sus librerías). Nunca manda tus facturas ni tus certificados.
 - **Si trabajas en equipo**: los datos van a la carpeta compartida que elijas (por ejemplo, la de SharePoint o Teams de tu empresa), y a ningún otro sitio.
 - **El índice de las facturas**: para que las pantallas respondan al momento aunque tengas cientos de miles de facturas, Control SII guarda una copia para consultar (un índice SQLite) en la carpeta local de tu usuario, nunca en OneDrive ni en la carpeta compartida. Tampoco sale del ordenador, y se puede borrar sin perder nada: se rehace solo.
+- **Las respuestas del 347**: Control SII las escribe y las abre en tu correo. Solo salen si tú las envías.
 - **Si algo falla**: «Enviar un problema» prepara un informe con los datos tapados y lo abre en tu correo. Solo sale si tú lo envías.
 
 ## En qué se diferencia
@@ -99,6 +102,7 @@ Haz doble clic en **Control SII**, en el escritorio. Se abre una ventana normal 
 | **Descargar de Hacienda** | descarga lo pendiente de todas las sociedades o solo de las que elijas, con una barra que avanza mes a mes y el tiempo que lleva; ves cada sociedad pasar de «Descargando» a «Correcta», «Con avisos» o «Fuera del SII», con sus facturas |
 | **Comparar con mi contabilidad** | el resultado de la última comparación (barra por tipo, filtros y lista de facturas para revisar). Las que ya has visto se marcan como revisadas y dejan de contar. Desde ahí se vuelve a comparar |
 | **Cruce intragrupo** | lo que cada sociedad emitió a otra del grupo frente a lo que la otra tiene recibido |
+| **Respuestas del 347** | los clientes y proveedores que te piden confirmar importes: si coinciden con el SII, qué facturas explican la diferencia y la respuesta ya escrita, para enviarla desde tu correo o en PDF |
 | **Datos descargados** | las facturas del SII con filtros y buscador, con su estado en la AEAT y su cuadre (si el cliente o el proveedor la ha declarado igual); «Exportar a Excel» saca lo filtrado con su hoja de procedencia (auditorías, inspecciones) |
 | **Sociedades y certificados** | el certificado de cada sociedad, cómo fue su última descarga y hasta qué mes está cerrada |
 | **Volver a configurar** | el asistente por pasos: carpeta, desde cuándo, sociedades, descarga automática; nada se guarda hasta el último paso. También sirve para unirse a la carpeta de tu equipo |
@@ -170,6 +174,23 @@ Si tienes varias sociedades de un mismo grupo, **Cruce intragrupo** comprueba qu
 
 El Excel (`3. Informes\Cruce intragrupo <desde> a <hasta>.xlsx`) trae la diferencia por pareja de sociedades, útil para las eliminaciones de la consolidación, la lista de facturas para revisar y las que cuadran. Con inversión del sujeto pasivo solo compara la base. Las anuladas no se cruzan. También sin preguntas: `control-sii intragrupo --desde 2026/01 --hasta 2026/06`.
 
+### Respuestas del 347
+
+<p align="center"><img src="docs/capturas/cartas-ficha.png" alt="Un proveedor que pregunta por el 347: sus importes y los del SII por trimestre, la factura que explica la diferencia, señalada en la lista, y la respuesta ya escrita" width="100%"></p>
+
+Las sociedades que están en el SII no presentan el modelo 347, pero sus clientes y proveedores puede que sí, y en febrero preguntan si los importes coinciden. En **Respuestas del 347** anotas quién pregunta y qué importes te dice (por trimestres o solo el total) y ves al momento si coinciden con lo que hay en el SII.
+
+Si no coinciden, busca qué lo explica:
+
+- una factura que cada uno tiene en **un trimestre distinto**: el proveedor cuenta la fecha de su factura y tú, la del día en que la registras. No hay nada que corregir;
+- una factura que **les falta**, o un **abono** que no han descontado;
+- unos importes que van **sin IVA**;
+- y, si ninguna factura tuya lo explica, lo dice, y la respuesta les pide el detalle.
+
+La respuesta sale escrita con todo eso. La puedes cambiar, abrir en tu correo (con un Excel de las facturas, si quieres) o guardar como carta en PDF, y la firma la pones tú una vez para todas. Las que coinciden se contestan de una vez. **Control SII no envía nada**: el correo lo envías tú, y aquí marcas si está contestada o esperas su respuesta.
+
+Las facturas con retención no van en el 347, porque se declaran en el 190 o en el 180. El SII no dice cuáles la llevan: se marca en la petición y la respuesta lo explica.
+
 ### Datos descargados y Excel por periodos
 
 <p align="center"><img src="docs/capturas/datos.png" alt="Datos descargados: las facturas emitidas del año con sus filtros, el total, el estado de cada una en el SII y su cuadre" width="100%"></p>
@@ -222,7 +243,7 @@ Son un resumen de las [preguntas frecuentes de la Agencia Tributaria](https://se
 
 Varias personas del departamento pueden ver lo mismo. Un ordenador, el que tiene los certificados, descarga en una carpeta compartida: una biblioteca de SharePoint o los Archivos de un canal de Teams, sincronizada con OneDrive, o una unidad de red. Los demás instalan Control SII y, en **Volver a configurar**, eligen **Consulta lo que descarga mi equipo** y esa carpeta.
 
-Los ordenadores que consultan ven el inicio, los datos descargados, la última comparación con lo ya revisado, el cruce intragrupo y los certificados del ordenador que descarga, y sacan sus propios Excel, que se guardan en su carpeta Documentos. No descargan, no programan nada ni comparan: solo escribe en la carpeta compartida el ordenador que descarga, y así nadie pisa los ficheros de otro. Mientras descarga, los demás lo ven («Descargando ahora…»), y lo que escribe llega entero: nunca un fichero a medias.
+Los ordenadores que consultan ven el inicio, los datos descargados, la última comparación con lo ya revisado, el cruce intragrupo, las respuestas del 347 y los certificados del ordenador que descarga, y sacan sus propios Excel, que se guardan en su carpeta Documentos. No descargan, no programan nada ni comparan: solo escribe en la carpeta compartida el ordenador que descarga, y así nadie pisa los ficheros de otro. Mientras descarga, los demás lo ven («Descargando ahora…»), y lo que escribe llega entero: nunca un fichero a medias.
 
 Si cambias el ordenador que descarga, configura el nuevo como «Descarga de Hacienda» con la misma carpeta. Desde ese momento el anterior deja de descargar (si tenía la descarga automática, Windows avisa de que no se ha hecho) y ofrece pasar a solo consultar con un clic.
 
@@ -242,6 +263,7 @@ Control SII\
 ├── 2. Libros contables\
 │   └── 01. EMPRESA A\      aquí dejas el libro de IVA de tu programa contable
 └── 3. Informes\            el resultado de cada comparación y cada Excel
+    └── Respuestas del 347 de 2026\    las cartas en PDF y los Excel que se adjuntan
 ```
 
 Cada ordenador guarda además su **índice de facturas** en `%LOCALAPPDATA%\ControlSII\indice`: una copia de lo descargado para que las pantallas vayan rápidas. Se puede borrar cuando quieras; se rehace solo.
@@ -402,12 +424,13 @@ En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-s
 - **Comparación**: `src/controlsii/libros.py` lee el libro (detecta la fila de títulos, los formatos de número y fecha españoles y las columnas por sinónimos; suma varias columnas de base o cuota y agrupa las líneas de una misma factura). Los formatos aprendidos se guardan en `%APPDATA%\ControlSII\perfiles_libros.json`. Lo que el fichero no dice (si un tipo de transacción es una venta o una compra, de qué sociedad es un nombre) lo deduce buscando sus facturas en el SII ya descargado (`Formato.segun_el_sii`). `src/controlsii/cruce.py` empareja por sociedad, nº de factura normalizado y, en recibidas, NIF del proveedor. `src/controlsii/revisadas.py` guarda las facturas marcadas en `<carpeta de datos>\.control-sii\revisadas.json`: la marca lleva qué le pasaba a la factura y sus importes, así que, si algo de eso cambia, vuelve a salir.
 - **Inicio**: `src/controlsii/panel.py` reúne lo que ya está en el ordenador: el índice de las facturas, las estadísticas y los resúmenes de la última descarga y de la última comparación. La ventana lo pide por partes para no hacer esperar: primero los meses descargados, después las cifras y, al final, los certificados, que los lee Windows. Un mes cuenta como pendiente cuando ya se puede cerrar, el día 16 del siguiente, y no antes. Las cifras van por periodo de liquidación y solo con los meses cerrados; las enviadas fuera de plazo después se cuentan aparte, por el día en que llegaron al SII, para avisar en cuanto se descargan.
 - **Estadísticas**: `src/controlsii/estadisticas.py` las calcula del consolidado, con los festivos nacionales (más los que añadas) y la regla de plazos de `motor/sii_comun.py` (`plazo_sii` y `limite_sii`), la misma del Excel de cada sociedad y de la comparación. Si una emitida la expide un tercero o el destinatario lo dice la columna `Emitida_Por_Tercero` del consolidado; en lo descargado con una versión anterior, que no la tiene, se lee del libro de emitidas de la sociedad.
+- **Respuestas del 347**: `src/controlsii/m347.py`. Lo que suma cada tercero sale del índice, por el periodo en que se declaró cada factura, que es el de su anotación en los libros. Para explicar una diferencia prueba, por este orden, si los importes van sin IVA, qué facturas pueden estar en otro trimestre (en las compras, por su fecha de expedición; en las ventas, las de los últimos 45 días del trimestre) y si lo que queda es justo una factura o dos. La carta en PDF la escribe `src/controlsii/pdf.py`, sin librerías.
 - **Muchas facturas**: los CSV del consolidado son los datos de verdad, lo que se comparte y lo que abre Excel.
   - Las pantallas consultan un índice SQLite local (`src/controlsii/indice.py`, en `%LOCALAPPDATA%\ControlSII\indice`) que se rehace cuando cambian los CSV: al abrir la ventana y al terminar una descarga, en segundo plano.
   - Los Excel (`SII_Consolidado.xlsx`, el libro de cada sociedad y «Exportar a Excel») se escriben fila a fila (openpyxl en modo `write_only`, con lxml para el XML), leyendo los CSV en flujo: la memoria no crece con las facturas. En el libro de cada sociedad, las hojas pequeñas (resúmenes y análisis) se montan aparte y se copian; las de facturas y la de incidencias van fila a fila. Una hoja que no cabe en Excel (más de 1.048.576 filas) se sustituye por un aviso que remite a su CSV.
   - Las estadísticas recorren una sola vez las facturas del periodo, según las va leyendo el índice, sin guardarlas: la memoria tampoco crece con ellas. Los días hábiles se calculan sin contar los días uno a uno.
   - La descarga deja preparadas las filas de cada sociedad y reescribe los cuatro CSV del consolidado una sola vez al final, en una pasada, en lugar de una vez por sociedad.
-- **Modo equipo**: `src/controlsii/equipo.py`. El ordenador que descarga publica en `<carpeta de datos>\.control-sii` quién descarga, su descarga automática, la caducidad de sus certificados y el resumen de la última descarga y de la última comparación, sin rutas de su ordenador, y las facturas marcadas como revisadas. Los de consulta leen de ahí y sacan las sociedades del `SII_Sociedades.csv` de la carpeta. Solo descarga, compara y programa el ordenador que figura en `equipo.json`; mientras descarga, un candado (`descarga_en_curso.json`, renovado cada minuto y caducado a los 15 sin renovar) se lo dice a los demás. Todo lo que se escribe en la carpeta pasa por un temporal `~$…`, que OneDrive no sincroniza, y se sustituye de una vez.
+- **Modo equipo**: `src/controlsii/equipo.py`. El ordenador que descarga publica en `<carpeta de datos>\.control-sii` quién descarga, su descarga automática, la caducidad de sus certificados y el resumen de la última descarga y de la última comparación, sin rutas de su ordenador, las facturas marcadas como revisadas y las peticiones del 347. Los de consulta leen de ahí y sacan las sociedades del `SII_Sociedades.csv` de la carpeta. Solo descarga, compara y programa el ordenador que figura en `equipo.json`; mientras descarga, un candado (`descarga_en_curso.json`, renovado cada minuto y caducado a los 15 sin renovar) se lo dice a los demás. Todo lo que se escribe en la carpeta pasa por un temporal `~$…`, que OneDrive no sincroniza, y se sustituye de una vez.
 - **Actualizaciones**: al abrir el menú o la ventana se consulta la última versión en la API de GitHub, por el número fijo del repositorio y no por su nombre (2 s como máximo; si no hay conexión, no se hace nada). Con la ventana abierta se vuelve a mirar cada 4 horas, hasta que avisa. La variable `CONTROLSII_SIN_ACTUALIZAR` lo desactiva. Si aceptas, se instala exactamente la versión que se te ha enseñado: el instalador se vuelve a lanzar sin consola, enseña el progreso en una ventana propia, espera a que el programa se cierre, lo actualiza y lo abre (`CONTROLSII_SIN_VENTANA` lo hace en una consola, como antes). Cuenta como abierto todo lo de Control SII: los lanzadores, lo que hay en su carpeta, el Python que ejecuta un lanzador y lo que han abierto ellos. Si a los 15 s sigue abierto y nada de eso tiene ventana, ofrece el botón «Cerrar Control SII». Además, si la ventana no llega a verse en un minuto (WebView2 colgado al arrancar, que pasa a veces mientras Windows instala algo o justo después de actualizar), abre otra en un proceso nuevo (`pythonw -m controlsii ventana`, marcado para no repetirlo), cierra el suyo y lo anota en `ventana.log`. Cada versión publica el instalador dos veces, con los mismos bytes: `instalar.ps1`, el de la instalación, y `actualizar.ps1`, el que baja la actualización. Así el contador de descargas de GitHub separa las instalaciones nuevas de las actualizaciones, sin que el programa envíe nada.
 
 ### Seguridad

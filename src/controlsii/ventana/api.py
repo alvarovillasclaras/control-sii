@@ -341,6 +341,25 @@ def estado_cert(c):
             'hasta': c['hasta'].strftime('%d/%m/%Y')}
 
 
+POR_TANDA = 10  # correos que se abren a la vez al contestar las del 347 que coinciden
+
+
+def _correo(t):
+    from controlsii.problema import correo_valido
+    return correo_valido(str(t or ''))
+
+
+def _trimestres347(mios, suyos):
+    """Los importes de cada trimestre y del año, nuestros y suyos, en euros. Si solo han dado el total, los suyos de cada
+    trimestre van a None."""
+    from controlsii.m347 import ORDINAL
+    e = lambda c: None if c is None else c / 100  # noqa: E731
+    q = [suyos[i] if suyos and len(suyos) == 4 else None for i in range(4)]
+    return {'trimestres': [{'nombre': ORDINAL[i], 'nuestro': e(mios[i]), 'suyo': e(q[i]), 'dif': e(None if q[i] is None else mios[i] - q[i])}
+                           for i in range(4)],
+            'total': {'nuestro': e(sum(mios)), 'suyo': e(sum(suyos) if suyos else None), 'dif': e(sum(mios) - sum(suyos) if suyos else None)}}
+
+
 def _dentro(ruta, carpetas):
     r = os.path.normcase(os.path.realpath(ruta))
     return any(c and r.startswith(os.path.normcase(os.path.realpath(c)) + os.sep) for c in carpetas)
@@ -593,6 +612,7 @@ class Api:
         from controlsii import estadisticas as S
         from controlsii import extraer as X
         from controlsii import indice
+        from controlsii import m347 as M
         from controlsii import panel as PA
         cfg = C.cargar()
         if cfg is None:
@@ -615,7 +635,7 @@ class Api:
         comp.pop('incidencias', None)  # la lista de facturas la pide su pantalla
         return dict(datos, ok=True, comparacion=comp, revisar=PA.revisar(
             res, tiras(cfg, ctl, res, hoy), comp, datos.get('con_errores', 0), dias, E.es_consulta(cfg),
-            datos.get('parciales'), datos.get('tarde')))
+            datos.get('parciales'), datos.get('tarde'), M.sin_contestar(cfg, hoy)))
 
     def ultimo_resultado(self):
         """El resultado de la última descarga de este ordenador, como se vio al terminar: para volver a leer sus avisos."""
@@ -924,6 +944,142 @@ class Api:
                                             'comprueba que hay conexión.' % E.carpeta(cfg)}
         return {'ok': True, 'totales': d['totales'], 'revisadas': d['revisadas'],
                 'marcas': {x['clave']: x['revisada'] for x in d['incidencias'] or [] if x.get('revisada')}}
+
+    # ---- respuestas del 347 (m347.py)
+    def _347(self, hacer, escribe=False):
+        """Lo común de todas: la configuración, si este ordenador puede cambiar algo y los errores, con un mensaje para la
+        persona. hacer(m347, cfg, carpeta del consolidado) devuelve lo que se añade a {'ok': True}."""
+        from controlsii import extraer as X
+        from controlsii import m347 as M
+        cfg = C.cargar()
+        if cfg is None:
+            return {'ok': False, 'mensaje': 'Control SII aún no está configurado.'}
+        motivo = _no_puede(cfg, en_curso=False) if escribe else ''
+        if motivo:
+            return {'ok': False, 'mensaje': motivo}
+        try:
+            return dict({'ok': True}, **(hacer(M, cfg, X.carpeta_consolidado(cfg)) or {}))
+        except (ValueError, X.SinDatos) as e:
+            return {'ok': False, 'mensaje': str(e)}
+        except PermissionError:
+            return {'ok': False, 'mensaje': 'No se ha podido guardar: ¿está abierto el fichero?'}
+        except OSError as e:
+            return {'ok': False, 'mensaje': 'No se ha podido guardar en «%s». Si está en OneDrive o en una unidad de red, '
+                                            'comprueba que hay conexión.' % (e.filename or cfg.get('carpeta_datos') or '')}
+
+    def respuestas347(self, anio=None):
+        """Las peticiones de un año (el que toca contestar, si no se dice), con lo que suma cada una según el SII."""
+        def hacer(M, cfg, cons):
+            hoy = date.today()
+            de = int(anio) if anio else M.anio_propuesto(hoy)
+            r = M.lista(cfg, cons, de)
+            return {'anio': de, 'anios': list(range(hoy.year, max(2017, int(str(cfg.get('desde') or '2017')[:4])) - 1, -1)),
+                    'pasan': r['pasan'], 'puede': not _no_puede(cfg, en_curso=False), 'plazo': M.dia(M.plazo(de).isoformat()),
+                    'quedan': (M.plazo(de) - hoy).days,
+                    'filas': [{'clave': f['clave'], 'nombre': f['nombre'], 'nif': f['nif'], 'sociedad': f['sociedad'],
+                               'son': M.LIBROS[f['libro']], 'nuestro': f['nuestro'] / 100, 'facturas': f['facturas'],
+                               'suyo': None if f['suyo'] is None else f['suyo'] / 100, 'resultado': f['resultado'],
+                               'dif': None if f['suyo'] is None else (f['nuestro'] - f['suyo']) / 100, 'correo': f.get('correo') or '',
+                               'estado': f.get('estado') or M.ESTADOS[0], 'desde': M.dia(f.get('desde') or '')} for f in r['filas']]}
+        return self._347(hacer)
+
+    def buscar347(self, anio, texto):
+        """Los clientes y proveedores del año cuyo nombre o NIF contiene el texto, para elegir quién pregunta."""
+        return self._347(lambda M, cfg, cons: {'filas': [
+            {'nif': t['nif'], 'nombre': t['nombre'], 'nif_soc': t['nif_soc'], 'sociedad': t['sociedad'], 'libro': t['libro'],
+             'son': M.LIBROS[t['libro']], 'total': round(sum(t['trimestres']), 2)} for t in M.buscar(cons, int(anio), str(texto or ''))]})
+
+    def probar347(self, d):
+        """Lo que se está escribiendo en «Anotar una petición», ya comparado, sin guardarlo."""
+        def hacer(M, cfg, cons):
+            from controlsii import indice
+            anio, nif = int(d.get('anio') or 0), M.nif_norm(d.get('nif'))
+            mal, suyos = '', None
+            try:
+                suyos = M.leer_importes(d.get('suyos'))
+            except ValueError as e:
+                mal = str(e)
+            mios = M.nuestros(indice.facturas_de_tercero(cons, d.get('libro'), d.get('nif_soc'), nif, anio) if nif else [], anio)
+            return dict(_trimestres347(mios, suyos), resultado='mal' if mal else 'retencion' if d.get('retencion')
+                        else M.comparar(mios, suyos), mal=mal)
+        return self._347(hacer)
+
+    def guardar347(self, d):
+        return self._347(lambda M, cfg, cons: {'clave': M.guardar(cfg, d or {})}, escribe=True)
+
+    def ficha347(self, clave):
+        """Una petición entera: los trimestres, qué explica la diferencia, las facturas y la respuesta propuesta."""
+        def hacer(M, cfg, cons):
+            f = M.ficha(cfg, cons, clave)
+            p = f['peticion']
+            return dict(_trimestres347(f['mios'], f['suyos']), resultado=f['resultado'], puede=not _no_puede(cfg, en_curso=False),
+                        peticion=dict({k: p.get(k) for k in ('clave', 'anio', 'nombre', 'nif', 'nif_soc', 'sociedad', 'libro', 'por',
+                                                             'correo', 'estado', 'retencion')},
+                                      son=M.LIBROS[p['libro']], llegada=M.dia(p.get('llegada') or ''), desde=M.dia(p.get('desde') or ''),
+                                      suyos=None if p.get('suyos') is None else [x / 100 for x in p['suyos']]),
+                        explicacion=[{'clase': c, 'titulo': t, 'detalle': x} for c, t, x in f['explicacion']],
+                        poco=max(abs(sum(f['mios'])), abs(sum(f['suyos'] or [0]))) <= M.UMBRAL, asunto=f['asunto'], texto=f['texto'], propuesto=f['propuesto'], firma=f['firma'],
+                        facturas=[{'num': x['num'], 'fecha': M.dia(x['expedicion'] or ''), 'registro': M.dia(x['registro'] or ''),
+                                   'q': x['trimestre'], 'trimestre': M.nombre_trimestre(x['trimestre'], p['anio']).replace(' trimestre', ''),
+                                   'total': x['total'], 'senalada': x['senalada']} for x in f['facturas']])
+        return self._347(hacer)
+
+    def cambiar347(self, claves, cambios):
+        """Cambia el estado, el texto o el correo de unas peticiones."""
+        permitidos = {k: v for k, v in (cambios or {}).items() if k in ('estado', 'texto', 'correo') and isinstance(v, (str, type(None)))}
+        return self._347(lambda M, cfg, cons: {'cambiadas': M.cambiar(cfg, [k for k in claves or [] if isinstance(k, str)], **permitidos)},
+                         escribe=True)
+
+    def borrar347(self, clave):
+        return self._347(lambda M, cfg, cons: {'borrada': M.borrar(cfg, clave)}, escribe=True)
+
+    def firma347(self, texto):
+        return self._347(lambda M, cfg, cons: {'firma': M.poner_firma(cfg, texto)}, escribe=True)
+
+    def correo347(self, clave, para, texto, adjuntar=False):
+        """Abre el correo de la persona con la respuesta escrita y, si se pide, el Excel con las facturas. No envía nada."""
+        def hacer(M, cfg, cons):
+            from controlsii import problema
+            f = M.ficha(cfg, cons, clave)
+            adjunto = M.escribir_excel(cfg, f) if adjuntar and any(0 <= x['trimestre'] <= 3 for x in f['facturas']) else ''
+            como = problema.abrir_correo(str(para or '').strip(), f['asunto'], str(texto or f['texto']), adjunto)
+            return {'como': como or '', 'adjunto': adjunto}
+        if para and not _correo(para):
+            return {'ok': False, 'mensaje': '«%s» no parece una dirección de correo.' % str(para)[:60]}
+        return self._347(hacer)
+
+    def pdf347(self, clave, texto):
+        """La respuesta como carta en PDF, en «3. Informes», y la abre."""
+        def hacer(M, cfg, cons):
+            from controlsii import extraer as X
+            f = M.ficha(cfg, cons, clave)
+            ruta = M.escribir_pdf(cfg, f, str(texto or f['texto']))
+            X.abrir(ruta)
+            return {'ruta': ruta}
+        return self._347(hacer)
+
+    def contestar347(self, anio):
+        """Prepara de una vez la respuesta de las que coinciden y están por contestar: en el correo, las que tienen dirección
+        (como mucho POR_TANDA) y en PDF, las demás. Devuelve sus claves, para marcarlas cuando la persona las haya enviado."""
+        def hacer(M, cfg, cons):
+            from controlsii import problema
+            filas = [f for f in M.lista(cfg, cons, int(anio))['filas'] if f['resultado'] == 'igual' and f.get('estado', 'pendiente') == 'pendiente']
+            hechas, correos, cartas, carpeta = [], 0, 0, ''
+            for x in filas:
+                f = M.ficha(cfg, cons, x['clave'])
+                if x.get('correo') and correos < POR_TANDA:
+                    if problema.abrir_correo(x['correo'], f['asunto'], f['texto']):
+                        correos += 1
+                        hechas.append(x['clave'])
+                        continue
+                if not x.get('correo') or correos < POR_TANDA:  # sin dirección, o no se ha podido abrir el correo
+                    carpeta = os.path.dirname(M.escribir_pdf(cfg, f, f['texto']))
+                    cartas += 1
+                    hechas.append(x['clave'])
+            if carpeta and not os.environ.get('CONTROLSII_SIN_VENTANAS'):
+                os.startfile(carpeta)
+            return {'claves': hechas, 'correos': correos, 'cartas': cartas, 'quedan': len(filas) - len(hechas)}
+        return self._347(hacer)
 
     # ---- sociedades y certificados
     def sociedades(self):

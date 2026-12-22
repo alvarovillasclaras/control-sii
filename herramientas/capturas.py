@@ -9,6 +9,7 @@ Deja los PNG en docs/capturas. Los certificados también son inventados: no se m
 pantallas «equipo» y «unirse» son las de un segundo ordenador que consulta la carpeta (modo equipo). Nunca toca el
 Programador de tareas ni enseña el usuario de Windows de quien la ejecuta.
 """
+import csv
 import json
 import os
 import random
@@ -48,16 +49,16 @@ E.quien = lambda: {'pc': 'PC-FISCAL', 'usuario': 'Ana'}  # quien descarga, inven
 E.documentos = lambda: os.path.join(DEMO, 'luis', 'Documentos')
 CARPETA_LUIS = r'C:\Users\luis\Arbea\Fiscal - Documentos\Control SII'  # la que se ve en pantalla
 SALIDA = os.path.join(RAIZ, 'docs', 'capturas')
-PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'intragrupo', 'sociedades', 'ayuda-sii', 'equipo',
-             'unirse']
+PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'intragrupo', 'cartas-ficha', 'sociedades', 'ayuda-sii',
+             'equipo', 'unirse']
 # solo si se piden (para revisar avisos, no van al README): el de consulta mientras descarga el otro ordenador, el
 # que descargaba antes cuando otro ha tomado el relevo, qué sociedades descargar, la descarga esperando los
 # certificados, creando el Excel consolidado del final, terminada o vista desde el Inicio, el resto del Inicio, el
 # resultado de la última descarga, la primera pregunta de «Enviar un problema», la ayuda del programa, una búsqueda en
-# toda la ayuda y las facturas ya revisadas
+# toda la ayuda, las facturas ya revisadas y la lista de quienes preguntan por el 347
 EXTRAS = ['descargando', 'relevo', 'inicio-abajo', 'descarga-ultima', 'descarga-elegir', 'descarga-espera', 'descarga-excel',
           'descarga-fin', 'descarga-resultado', 'descarga-inicio', 'problema', 'problema-salir', 'ayuda', 'ayuda-carpetas',
-          'ayuda-buscar', 'comparar-revisadas']
+          'ayuda-buscar', 'comparar-revisadas', 'cartas']
 HOY = date.today()
 CERRADO = (HOY.replace(day=1) - timedelta(days=1 if HOY.day >= 16 else 32)).replace(day=1)  # último mes cerrado
 MESES = list(range(1, CERRADO.month + 1)) if CERRADO.year == HOY.year else list(range(1, 13))
@@ -347,6 +348,63 @@ def comparar(cfg, hoy):
     return CMP.ultimo
 
 
+def peticiones_347(cfg):
+    """Quién ha pedido confirmar los importes del 347: unos coinciden, a otros les falta o les sobra algo, uno lleva retención
+    y otros ya están contestados. Lo que «dicen» sale de lo que hay en el SII. Va lo último de todo: añade una factura
+    registrada en el trimestre siguiente al de su fecha, y las demás pantallas no la llevan."""
+    from controlsii import indice
+    from controlsii import m347 as M
+    cons = os.path.join(cfg['rutas']['descargas_aeat'], C.CONSOLIDADO)
+    ebro, m0 = 'Suministros Industriales Ebro, S.L.', (CERRADO.month - 1) // 3 * 3 + 1
+    ruta, fexp = os.path.join(cons, 'SII_Recibidas_Facturas.csv'), date(ANIO, m0, 1) - timedelta(days=3)
+    with open(ruta, encoding='utf-8-sig', newline='') as f:
+        cab, *filas = list(csv.reader(f, delimiter=';'))
+    filas.append(fila(cab, ID='R347', Sociedad=GRUPO[1][0], NIF_Titular=GRUPO[1][1], Ejercicio=ANIO, Periodo='%02d' % m0,
+                      Num_Factura='SUM-9120', Num_Factura_Norm='SUM9120', Fecha_Expedicion=fexp.isoformat(),
+                      Fecha_Registro_Contable=date(ANIO, m0, 5).isoformat(), Fecha_Presentacion=date(ANIO, m0, 7).isoformat(),
+                      Contraparte_ID=NIF_EXT[ebro], Contraparte_Nombre=ebro, Tipo_Factura='F1', ISP='N', Base_Total=2000,
+                      Cuota_Soportada=420, Total_Factura=2420, Estado='Correcta', Estado_Cuadre='Contrastada'))
+    escribir_csv(ruta, cab, filas)
+    todos = {(t['nif_soc'], t['libro'], t['nif']): t for t in indice.terceros(cons, ANIO)}
+    q = (CERRADO.month - 1) // 3
+
+    def pide(i, libro, quien, dias, correo='', por='correo', cambia=None, estado=None, total=False, **mas):
+        t = todos[(GRUPO[i][1], libro, NIF_EXT[quien])]
+        suyos = [round(x, 2) for x in t['trimestres']]
+        suyos = cambia(suyos, t) if cambia else suyos
+        k = M.guardar(cfg, dict({'anio': ANIO, 'nif_soc': GRUPO[i][1], 'libro': libro, 'nif': NIF_EXT[quien], 'nombre': quien,
+                                 'llegada': (HOY - timedelta(days=dias)).strftime('%d/%m/%Y'), 'por': por, 'correo': correo,
+                                 'suyos': [sum(suyos)] if total else suyos}, **mas))
+        if estado:
+            M.cambiar(cfg, [k], hoy=HOY - timedelta(days=dias - 1), estado=estado)
+        return k
+
+    def ebro_dice(s, t):  # ellos la ponen en el trimestre de su fecha y, además, tienen otra que aquí no está
+        s[q] -= 2420
+        if q:
+            s[q - 1] += 2420
+        s[max(q - 1, 0)] += 1210
+        return s
+
+    def sin_iva(s, t):
+        fs = indice.facturas_de_tercero(cons, 'recibidas', t['nif_soc'], t['nif'], ANIO)
+        return [x / 100 for x in M.nuestros([dict(f, total=f['base']) for f in fs], ANIO)]
+
+    def pierde_una(s, t):
+        f = next(x for x in indice.facturas_de_tercero(cons, 'emitidas', t['nif_soc'], t['nif'], ANIO) if x['periodo'][:4] == str(ANIO))
+        s[(int(f['periodo'][5:7]) - 1) // 3] -= f['total']
+        return s
+    clave = pide(1, 'recibidas', ebro, 6, 'administracion@suministrosebro.example', cambia=ebro_dice)
+    pide(0, 'recibidas', 'Arrendamientos Vega, S.L.', 5, 'alquileres@vega.example', retencion=True)
+    pide(1, 'recibidas', 'Talleres Alcázar, S.L.', 4, 'contabilidad@talleresalcazar.example')
+    pide(3, 'recibidas', 'Limpiezas Brillante, S.L.', 3, por='carta', total=True)
+    pide(4, 'emitidas', 'Hoteles Saler, S.A.', 2, 'proveedores@hotelessaler.example', cambia=pierde_una)
+    pide(5, 'recibidas', 'Combustibles Moncayo, S.L.', 9, 'facturas@moncayo.example', cambia=sin_iva, estado='esperando')
+    pide(2, 'emitidas', 'Supermercados Alfaro, S.L.', 11, 'compras@alfaro.example', estado='contestada')
+    pide(6, 'recibidas', 'Telecom Cierzo, S.A.', 12, por='carta', estado='contestada')
+    return clave
+
+
 def certificados():
     """Certificados inventados: uno a punto de caducar y Canarias sin el suyo en este ordenador."""
     out = []
@@ -469,6 +527,9 @@ def grabar(cfg):
         grabado.update({'inicio_equipo': b.inicio(), 'panel_equipo': b.panel(), 'sociedades_equipo': b.sociedades(), 'revisar': revisar})
     finally:
         os.environ['SII_CONFIG'] = propia
+    clave = peticiones_347(cfg)
+    lista = a.respuestas347(ANIO)
+    grabado['r347'] = {'clave': clave, 'lista': lista, 'fichas': {f['clave']: a.ficha347(f['clave']) for f in lista['filas']}}
     return grabado
 
 
@@ -510,6 +571,7 @@ window.pywebview = { api: {
   opciones_datos: () => copia(DEMO.opciones), facturas: () => copia(DEMO.facturas),
   intragrupo: () => copia(DEMO.intragrupo), comparacion: () => copia(DEMO.comparacion),
   estadisticas: () => copia(DEMO.estadisticas),
+  respuestas347: () => copia(DEMO.r347.lista), ficha347: (k) => copia(DEMO.r347.fichas[k]),
   marcar_revisadas: (claves, si, nota) => {  // como revisadas.py, sobre los datos de la captura
     const c = DEMO.comparacion;
     for (const x of c.incidencias) {
@@ -597,6 +659,11 @@ setTimeout(async () => {
     }
     return;
   }
+  if (PANTALLA === 'cartas-ficha') {  // un proveedor que pregunta: con una factura en otro trimestre y otra que falta
+    await ir('cartas', 'vista');
+    await ficha347(DEMO.r347.clave);
+    return;
+  }
   await ir(PANTALLA, 'vista');
   if (PANTALLA === 'intragrupo') {
     await new Promise((r) => setTimeout(r, 50));
@@ -631,7 +698,7 @@ def edge():
     sys.exit('No encuentro Microsoft Edge')
 
 
-ALTO = {'inicio': 1200}  # más alta que las demás: que se vean también las sociedades
+ALTO = {'inicio': 1200, 'cartas-ficha': 1290}  # más altas: que se vean también las sociedades, o la respuesta entera
 
 
 def _entera(png):

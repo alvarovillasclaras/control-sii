@@ -65,15 +65,18 @@ const ICONOS = {
   carpeta: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   programar: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 7v5l3 2',
   configurar: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4',
+  cartas: 'M4 5h16v14H4zM4 6l8 7 8-7',
   ayuda: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h.01',
   problema: 'M4 5h16v11H8l-4 4zM12 8v3M12 13.5h.01',
   abrir: 'm6 9 6 6 6-6',
+  volver: 'm15 6-6 6 6 6',
   fuera: 'M8 6h10v10M18 6 6 18',
 };
 // [clave, texto, tipo]: vista (pantalla propia), flujo (preguntas), texto (solo lectura), accion
 const MENU = [
   ['Trabajo', [['inicio', 'Inicio', 'vista'], ['descargar', 'Descargar de Hacienda', 'vista'],
                ['comparar', 'Comparar con mi contabilidad', 'vista'], ['intragrupo', 'Cruce intragrupo', 'vista']]],
+  ['Impuestos', [['cartas', 'Respuestas del 347', 'vista']]],
   ['Consultar', [['datos', 'Datos descargados', 'vista'], ['estadisticas', 'Estadísticas', 'vista'],
                  ['sociedades', 'Sociedades y certificados', 'vista'],
                  ['carpeta', 'Abrir la carpeta', 'accion']]],
@@ -87,6 +90,7 @@ const TITULOS = {
   intragrupo: ['Cruce intragrupo', 'Lo que cada sociedad emitió a otra del grupo frente a lo que la otra tiene recibido'],
   datos: ['Datos descargados', 'Las facturas que Hacienda tiene en el SII. Fíltralas y sácalas a Excel para una auditoría o una inspección'],
   estadisticas: ['Estadísticas', 'Según el SII: el IVA de cada mes, los plazos de envío, clientes y proveedores, y el estado en la AEAT'],
+  cartas: ['Respuestas del 347', 'Los clientes y proveedores que presentan el 347 te piden confirmar importes. Aquí se comparan con lo que tienes en el SII y sale escrita la respuesta'],
   sociedades: ['Sociedades y certificados', 'Qué certificado usa cada sociedad, hasta cuándo vale y cómo fue su última descarga'],
   programar: ['Descarga automática', 'Que la descarga se haga sola, sin abrir el programa'],
   configurar: ['Volver a configurar', 'La carpeta, las sociedades y si este ordenador descarga o solo consulta'],
@@ -121,6 +125,8 @@ const estado = {
   comp: null, compFiltro: 'todas', compBusca: '',  // la última comparación, qué facturas se ven y lo buscado
   compTocadas: new Set(),  // las que se han marcado o desmarcado en la lista que se ve: siguen a la vista hasta que cambie
   compNota: null, compConfirma: null,  // la factura cuya nota se escribe; al marcar toda la lista, la nota para todas
+  // respuestas del 347: el año, sus peticiones, cuáles se ven, qué pantalla (lista, nueva o ficha) y lo que lleva cada una
+  r347: { anio: 0, r: null, filtro: 'todas', que: 'lista', nueva: null, ficha: null, todas: false, adjuntar: false, firma: null, borrar: false, lote: null, contestando: false },
   ultimo: null,
   socs: null,
   est: { f: null, r: null, cargando: false },  // estadísticas
@@ -221,6 +227,7 @@ async function ir(clave, tipo) {
     if (clave === 'ayuda') prepararAyuda();
     if (clave === 'intragrupo') prepararIntra();
     if (clave === 'comparar') cargarComparacion();
+    if (clave === 'cartas') { Object.assign(estado.r347, { que: 'lista', nueva: null, ficha: null }); cargar347(); }
     if (clave === 'sociedades' && !estado.socs) cargarSociedades();
     if (clave === 'configurar') { const p = estado.confPaso; estado.confPaso = null; prepararConfig(p); }
   }
@@ -243,6 +250,7 @@ function pintar() {
     intragrupo: vistaIntra, sociedades: vistaSociedades, ayuda: vistaAyuda, configurar: vistaConfig };
   if (estado.nueva && !estado.nuevaOculta) c.append(avisoVersion());
   if (v === 'flujo') c.append(cabecera(estado.flujo.clave), vistaFlujo());
+  else if (v === 'cartas') c.append(...vista347());  // cada una de sus pantallas lleva su propio título
   else if (vistas[v]) c.append(cabecera(v, v === 'inicio' ? accionInicio() : null), vistas[v]());
 }
 
@@ -1369,6 +1377,272 @@ function ponerFilaComp(tr, x) {
     partes.push(el('div', { class: 'marca-revisada', text: 'Revisada el ' + x.cambio + ', pero ha cambiado desde entonces' }));
   }
   tr.querySelector('.col-detalle').replaceChildren(...partes);
+}
+
+// ------------------------------------------------------------------ respuestas del 347
+// quién pide confirmar importes, si coinciden con el SII y la respuesta ya escrita (m347.py). Tres pantallas en una:
+// la lista, «Anotar una petición» y la ficha de cada una
+const RESULTADO_347 = { distinta: ['No coincide', 'p-mal'], reparto: ['Otro trimestre', 'p-aviso'], retencion: ['Lleva retención', 'p-gris'],
+  sin: ['No dicen importes', 'p-gris'], igual: ['Coincide', 'p-curso'], mal: ['Importe sin entender', 'p-aviso'] };
+const ESTADOS_347 = [['pendiente', 'Por contestar'], ['esperando', 'Esperando su respuesta'], ['contestada', 'Contestada']];
+const FILTROS_347 = [['todas', 'Todas', 'p-espera'], ['mirar', 'Por mirar', 'p-mal'], ['igual', 'Coinciden', 'p-curso'],
+  ['esperando', 'Esperando', 'p-aviso'], ['contestada', 'Contestadas', 'p-ok']];
+const grupo347 = (f) => (f.estado !== 'pendiente' ? f.estado : f.resultado === 'igual' ? 'igual' : 'mirar');
+const espera = (ms, f) => { clearTimeout(espera.t); espera.t = setTimeout(f, ms); };  // lo último que se escribe, no cada letra
+
+async function cargar347(anio) {
+  const R = estado.r347;
+  R.cargando = true;
+  if (anio) { R.anio = anio; R.r = null; R.lote = null; pintar(); }
+  const r = await api().respuestas347(R.anio || null);
+  R.cargando = false; R.r = r;
+  if (r.ok) R.anio = r.anio;
+  if (estado.vista === 'cartas') pintar();
+}
+const volver347 = () => { estado.r347.que = 'lista'; estado.r347.ficha = estado.r347.nueva = null; cargar347(); pintar(); };
+
+function cabecera347(titulo, sub, accion) {
+  return el('div', { class: 'cabecera' }, el('div', { class: 'cabecera-texto' }, titulo ? el('button', { class: 'enlace volver', onclick: volver347 }, svg(ICONOS.volver, 14), 'Respuestas del 347') : null,
+    el('h1', { text: titulo || TITULOS.cartas[0] }), el('p', { class: 'sub', text: sub || TITULOS.cartas[1] })), accion);
+}
+
+function vista347() {
+  const R = estado.r347;
+  if (R.que === 'nueva') return vistaNueva347();
+  if (R.que === 'ficha') return R.ficha ? vistaFicha347() : [cabecera347(' '), cargando('Preparando la respuesta…')];
+  return vistaLista347();
+}
+
+// ---- la lista
+function vistaLista347() {
+  const R = estado.r347, r = R.r;
+  if (!r) return [cabecera347(), cargando('Sumando las facturas del año…')];
+  if (!r.ok) return [cabecera347(), el('div', { class: 'tarjeta', text: r.mensaje })];
+  const anotar = r.puede ? el('button', { class: 'btn', onclick: () => nueva347() }, 'Anotar una petición') : null;
+  const accion = el('div', { class: 'botones' }, el('label', { class: 'rotulo' }, 'Año', el('select', { class: 'campo', style: 'width: 96px',
+    onchange: (ev) => cargar347(Number(ev.target.value)) }, ...r.anios.map((a) => el('option', { value: a, text: a, selected: a === r.anio })))), anotar);
+  const n = (k) => r.filas.filter((f) => k === 'todas' || grupo347(f) === k).length, iguales = n('igual'), mirar = n('mirar');
+  if (!r.filas.length) {
+    return [cabecera347(null, null, accion), el('div', { class: 'tarjeta pila' }, el('h2', { text: 'Nadie te ha preguntado todavía por ' + r.anio }),
+      el('div', { style: 'max-width: 720px', text: 'Cuando un cliente o un proveedor te escriba para confirmar sus importes, anótalo aquí: ves al momento si coinciden con lo que tienes en el SII y, si no, qué facturas lo explican.' }),
+      el('div', { class: 'nota', text: (r.pasan ? 'En ' + r.anio + ' hay ' + ent(r.pasan) + (r.pasan === 1 ? ' cliente o proveedor que pasa' : ' clientes y proveedores que pasan') + ' de 3.005,06 €, y cualquiera de ellos puede preguntar.'
+        : 'Con lo que tienes descargado de ' + r.anio + ', ningún cliente ni proveedor pasa de 3.005,06 €.') + ' Tus sociedades, como están en el SII, no presentan el 347.' }))];
+  }
+  const kpis = el('div', { class: 'kpis' },
+    kpi('Peticiones de ' + r.anio, ent(r.filas.length), 'De ' + ent(r.pasan) + ' posibles: las que pasan de 3.005,06 €'),
+    kpi('Por contestar', ent(iguales + mirar), iguales + mirar ? (iguales ? ent(iguales) + (iguales === 1 ? ' coincide' : ' coinciden') : 'Ninguna coincide') + (mirar ? ' y ' + ent(mirar) + (mirar === 1 ? ' hay que mirarla' : ' hay que mirarlas') : '') : 'Están todas contestadas'),
+    kpi('Esperando su respuesta', ent(n('esperando')), n('esperando') ? 'Les has pedido el detalle' : 'Ninguna'),
+    kpi('Plazo de su 347', r.plazo, r.quedan < 0 ? 'Ya ha terminado' : r.quedan === 0 ? 'Termina hoy' : 'Quedan ' + ent(r.quedan) + ' días', 'Lo presentan ellos, en febrero'));
+  const filtros = el('div', { class: 'leyenda-filtro' }, ...FILTROS_347.map(([k, t, c]) => el('button', { class: 'ley', 'aria-pressed': R.filtro === k ? 'true' : 'false',
+    disabled: !n(k) && R.filtro !== k, onclick: () => { R.filtro = k; pintar(); } }, punto(c), t, el('span', { class: 'm cuenta', text: ent(n(k)) }))));
+  const lote = !r.puede || !iguales || R.lote ? null : el('button', { class: 'btn2', disabled: R.contestando, onclick: contestarLote347 },
+    R.contestando ? 'Preparando las respuestas…' : iguales === 1 ? 'Contestar la que coincide' : 'Contestar las ' + ent(iguales) + ' que coinciden');
+  const filas = r.filas.filter((f) => R.filtro === 'todas' || grupo347(f) === R.filtro);
+  return [cabecera347(null, null, accion), el('div', { class: 'pila' }, kpis, R.lote ? avisoLote347() : null,
+    el('div', { class: 'barra-datos' }, filtros, lote),
+    filas.length ? el('div', { class: 'desliza' }, el('table', { class: 'tabla tabla-datos' },
+      el('thead', {}, el('tr', {}, ...['Quién pregunta', 'A qué sociedad', 'Son', 'Según el SII', 'Según ellos', 'Diferencia', 'Estado'].map((h, i) => el('th', { text: h, style: i > 2 && i < 6 ? 'text-align: right' : null })))),
+      el('tbody', {}, ...filas.map((f) => {
+        const [t, c] = f.estado === 'esperando' ? ['Esperando', 'p-aviso'] : f.estado === 'contestada' ? ['Contestada', 'p-ok'] : RESULTADO_347[f.resultado];
+        return el('tr', {}, el('td', {}, el('button', { class: 'enlace', onclick: () => ficha347(f.clave) }, f.nombre), el('div', { class: 'm nota', text: f.nif })),
+          el('td', { text: f.sociedad }), el('td', { text: f.son }), el('td', { class: 'num', text: f.resultado === 'retencion' ? 'No va' : eur(f.nuestro) }),
+          el('td', { class: 'num', text: f.suyo === null ? '' : eur(f.suyo) }), el('td', { class: 'num', text: f.dif === null || f.resultado === 'retencion' ? '' : eur(f.dif) }),
+          el('td', {}, el('span', { class: 'estado' }, punto(c), t), el('div', { class: 'nota', text: f.estado === 'pendiente' ? 'Por contestar' : (f.estado === 'esperando' ? 'Desde el ' : 'El ') + f.desde })));
+      })))) : el('div', { class: 'nota', text: 'Ninguna aquí' }),
+    el('div', { class: 'nota', text: 'Importes con IVA, como en el 347. Las sociedades que están en el SII no lo presentan; quien te pregunta, sí.' }))];
+}
+
+async function contestarLote347() {
+  const R = estado.r347;
+  R.contestando = true; pintar();
+  const r = await api().contestar347(R.anio);
+  R.contestando = false;
+  if (!r.ok) cs.aviso(r.mensaje); else R.lote = r;
+  pintar();
+}
+function avisoLote347() {
+  const R = estado.r347, l = R.lote, n = l.claves.length;
+  const que = [l.correos ? ent(l.correos) + (l.correos === 1 ? ' correo abierto' : ' correos abiertos') : '', l.cartas ? ent(l.cartas) + (l.cartas === 1 ? ' carta en PDF' : ' cartas en PDF') + ', en «3. Informes»' : ''].filter(Boolean).join(' y ');
+  const marcar = async () => { const r = await api().cambiar347(l.claves, { estado: 'contestada' }); if (!r.ok) { cs.aviso(r.mensaje); return; } R.lote = null; cargar347(); };
+  return el('div', { class: 'tarjeta barra-datos', role: 'status' }, el('div', {}, el('strong', { text: 'Preparadas: ' + (que || 'ninguna') }),
+    el('div', { class: 'nota', text: 'Nada se ha enviado todavía. Cuando las envíes, márcalas como contestadas.' + (l.quedan ? ' Quedan ' + ent(l.quedan) + ' más para la próxima tanda.' : '') })),
+    el('div', { class: 'botones' }, n ? el('button', { class: 'btn', onclick: marcar }, n === 1 ? 'Marcarla como contestada' : 'Marcar las ' + ent(n) + ' como contestadas') : null,
+      el('button', { class: 'btn2', onclick: () => { R.lote = null; pintar(); } }, 'Ahora no')));
+}
+
+// ---- anotar una petición
+function nueva347(p) {
+  const R = estado.r347, hoy = new Date(), s = (v) => (v === null || v === undefined ? '' : fmt.format(v)), x = (p && p.suyos) || [];
+  R.nueva = { anio: R.anio, nif: '', nombre: '', nif_soc: '', libro: 'recibidas', por: 'correo', correo: '', retencion: false,
+    llegada: String(hoy.getDate()).padStart(2, '0') + '/' + String(hoy.getMonth() + 1).padStart(2, '0') + '/' + hoy.getFullYear(),
+    ...(p || {}), modo: !p || x.length === 4 ? 'trimestres' : x.length ? 'total' : 'nada',
+    t: x.length === 4 ? x.map(s) : ['', '', '', ''], total: x.length === 1 ? s(x[0]) : '', suelto: !!p && p.nombre === p.nif, busca: p ? quien347(p) : '', cambia: !!p, prueba: null };
+  R.que = 'nueva';
+  opciones().then(() => { if (!R.nueva) return; if (!R.nueva.nif_soc && estado.opciones.ok) R.nueva.nif_soc = estado.opciones.sociedades[0].nif; if (R.que === 'nueva') pintar(); });
+  pintar(); probar347();
+  const c = $('#r347-quien'); if (c && !p) c.focus();
+}
+const quien347 = (n) => (n.nombre === n.nif ? n.nif : n.nombre + ' · ' + n.nif);
+const suyos347 = (n) => (n.modo === 'trimestres' ? n.t : n.modo === 'total' ? [n.total] : []);
+
+function probar347() {
+  const n = estado.r347.nueva;
+  if (!n) return;
+  if (!n.nif) { n.prueba = null; resultado347(); return; }
+  espera(120, async () => {
+    const r = await api().probar347({ anio: n.anio, nif: n.nif, nif_soc: n.nif_soc, libro: n.libro, retencion: n.retencion, suyos: suyos347(n) });
+    if (estado.r347.nueva !== n) return;
+    n.prueba = r; resultado347();
+  });
+}
+
+function vistaNueva347() {
+  const R = estado.r347, n = R.nueva, o = estado.opciones, rot = (t, x, base) => el('label', { class: 'campo-r', style: base ? 'flex-basis: ' + base : null }, el('span', { class: 'etiqueta', text: t }), x);
+  const pon = (k) => (ev) => { n[k] = ev.target.value; }, prueba = (k) => (ev) => { n[k] = ev.target.value; probar347(); };
+  const elegir = (k, xs, otro) => el('select', { class: 'campo', onchange: otro || pon(k) }, ...xs.map(([v, t]) => el('option', { value: v, text: t, selected: n[k] === v })));
+  const lista = el('div', { id: 'r347-lista', class: 'sugerencias', hidden: true });
+  const quien = campo({ id: 'r347-quien', type: 'search', value: n.busca, placeholder: 'Escribe su nombre o su NIF', autocomplete: 'off', disabled: n.cambia, oninput: (ev) => buscar347(ev.target.value) });
+  const caja = el('div', { class: 'pila', id: 'r347-resultado' });
+  const importes = n.modo === 'nada' ? el('div', { class: 'nota', text: 'La respuesta les dará tus importes.' })
+    : el('div', { class: 'campos' }, ...(n.modo === 'total' ? [rot('Total del año', campo({ class: 'campo importe', inputmode: 'decimal', value: n.total, oninput: prueba('total') }))]
+      : ['1.er trimestre', '2.º trimestre', '3.er trimestre', '4.º trimestre'].map((t, i) => rot(t, campo({ class: 'campo importe', inputmode: 'decimal', value: n.t[i], oninput: (ev) => { n.t[i] = ev.target.value; probar347(); } }), '120px'))));
+  const izquierda = el('div', { class: 'pila' },
+    el('section', { class: 'tarjeta pila' }, el('h2', { text: 'Quién pregunta' }),
+      el('div', { class: 'campos' }, el('div', { class: 'campo-r', style: 'flex-basis: 320px; position: relative' }, el('label', { class: 'etiqueta', for: 'r347-quien', text: 'Cliente o proveedor' }), quien, lista),
+        n.suelto ? rot('Su nombre', campo({ value: n.nombre === n.nif ? '' : n.nombre, placeholder: 'Como saldrá en la respuesta', oninput: pon('nombre') })) : null,
+        rot('A qué sociedad', elegir('nif_soc', o && o.ok ? o.sociedades.map((s) => [s.nif, s.nombre]) : [], prueba('nif_soc')))),
+      el('div', { class: 'campos' }, rot('Para ti son', elegir('libro', [['recibidas', 'Compras'], ['emitidas', 'Ventas']], prueba('libro')), '120px'),
+        rot('Cómo ha llegado', elegir('por', [['correo', 'Correo'], ['carta', 'Carta'], ['llamada', 'Llamada']]), '120px'), rot('Cuándo', campo({ value: n.llegada, oninput: pon('llegada') }), '120px'),
+        rot('Su correo, para contestar', campo({ type: 'email', value: n.correo, placeholder: 'Si lo tienes', oninput: pon('correo') }), '220px'))),
+    el('section', { class: 'tarjeta pila' }, el('div', { class: 'cab-tarjeta' }, el('h2', { text: 'Qué importes dicen ellos' }),
+      el('div', { class: 'segmentado', role: 'group', 'aria-label': 'Cómo dan los importes' }, ...[['trimestres', 'Por trimestres'], ['total', 'Solo el total'], ['nada', 'No los dicen']].map(([k, t]) =>
+        el('button', { class: 'seg', 'aria-pressed': n.modo === k ? 'true' : 'false', onclick: () => { n.modo = k; pintar(); probar347(); } }, t)))),
+      n.modo === 'nada' ? null : el('div', { style: 'color: var(--texto-2)', text: 'Con IVA, tal como vienen en su carta.' }), importes,
+      el('label', { class: 'casilla-texto' }, el('input', { type: 'checkbox', checked: n.retencion, onchange: (ev) => { n.retencion = ev.target.checked; probar347(); } }), n.libro === 'recibidas' ? 'Sus facturas llevan retención' : 'Tus facturas llevan retención'),
+      el('div', { class: 'nota', text: (n.libro === 'recibidas' && /^[\dXYZ]\d{7}[A-Z]$/.test(n.nif) ? 'Su NIF es de una persona: si es un profesional o te alquila un local, lo normal es que la lleven. ' : '')
+        + 'Con retención no van en el 347: se declaran en el 190 o en el 180. El SII no lo dice, así que tienes que marcarlo tú.' })));
+  resultado347(caja);
+  return [cabecera347(n.cambia ? 'Cambiar la petición' : 'Anotar una petición', 'Escribe lo que te dicen y ves al momento si coincide con lo que tienes en el SII'),
+    el('div', { class: 'dos-347' }, izquierda, el('section', { class: 'tarjeta' }, caja))];
+}
+
+// los clientes y proveedores que casan con lo escrito, debajo de la casilla; si no hay facturas suyas, se puede anotar su NIF
+async function buscar347(t) {
+  const n = estado.r347.nueva;
+  Object.assign(n, { busca: t, nif: '', nombre: '' }); probar347();
+  const caja = $('#r347-lista');
+  if (t.trim().length < 2) { caja.hidden = true; return; }
+  const r = await api().buscar347(n.anio, t);
+  if (estado.r347.nueva !== n || n.busca !== t || !r.ok) return;
+  const pon = (x) => { Object.assign(n, { suelto: false }, x); n.busca = quien347(n); pintar(); probar347(); };
+  const nif = t.trim().toUpperCase().replace(/[\s.-]/g, '');
+  const filas = r.filas.map((x) => el('button', { class: 'sugerencia', onclick: () => pon({ nif: x.nif, nombre: x.nombre, nif_soc: x.nif_soc, libro: x.libro }) },
+    el('span', { class: 'corta', text: x.nombre }), el('span', { class: 'm', text: eur(x.total) }), el('span', { class: 'nota corta', text: x.son + ' de ' + x.sociedad + ' · ' + x.nif })));
+  if (!filas.length) filas.push(/^[A-Z0-9]{9,14}$/.test(nif) && /\d/.test(nif) ? el('button', { class: 'sugerencia', onclick: () => pon({ nif, nombre: nif, suelto: true }) }, 'Anotar el NIF ' + nif + ', aunque no tiene facturas en ' + n.anio)
+    : el('div', { class: 'nota', style: 'padding: 8px 12px', text: 'Nadie con ese nombre en ' + n.anio + '. Si no tienes facturas suyas, escribe su NIF.' }));
+  caja.replaceChildren(...filas); caja.hidden = false;
+}
+
+function tabla347(d, titulos = ['Trimestre', 'Según el SII', 'Según ellos', 'Diferencia']) {
+  const falta = (v) => v !== null && Math.abs(v) > 0.05, fila = (nombre, x, clase) => el('tr', { class: clase }, el('td', { text: nombre }), el('td', { class: 'num', text: eur(x.nuestro) }), el('td', { class: 'num', text: eur(x.suyo) }),
+    el('td', { class: 'num' + (falta(x.dif) ? ' texto-mal' : ''), text: eur(x.dif) }));
+  return el('div', { class: 'desliza' }, el('table', { class: 'tabla tabla-datos' }, el('thead', {}, el('tr', {}, ...titulos.map((h, i) => el('th', { text: h, style: i ? 'text-align: right' : null })))),
+    el('tbody', {}, ...d.trimestres.map((x) => fila(x.nombre, x)), fila('Año', d.total, 'fila-total'))));
+}
+
+function resultado347(caja = $('#r347-resultado')) {
+  const n = estado.r347.nueva;
+  if (!caja || !n) return;
+  const d = n.prueba, guardar = el('button', { class: 'btn', disabled: !n.nif, onclick: guardar347 }, n.cambia ? 'Guardar los cambios' : 'Guardar y preparar la respuesta'), cancelar = el('button', { class: 'btn2', onclick: n.cambia ? () => ficha347(n.clave) : volver347 }, 'Cancelar');
+  if (!d || !d.ok) {
+    caja.replaceChildren(el('h2', { text: 'Comparado con el SII' }), el('div', { style: 'color: var(--texto-2)', text: d && !d.ok ? d.mensaje : 'Elige quién pregunta y verás aquí lo que tienes de ' + n.anio + ', con IVA y por trimestres.' }), el('div', { class: 'botones' }, guardar, cancelar));
+    return;
+  }
+  const [t, c] = RESULTADO_347[d.resultado], consejo = { igual: 'No hay nada que mirar: la respuesta sale ya escrita, confirmando los importes.', reparto: 'El año coincide y cambia el reparto por trimestres: suele ser una factura registrada en el trimestre siguiente.',
+    distinta: 'Al guardar, busca qué facturas explican la diferencia y las pone en la respuesta.', sin: 'La respuesta les da estos importes.', retencion: 'La respuesta explica por qué no va en el 347.', mal: d.mal }[d.resultado];
+  caja.replaceChildren(el('div', { class: 'cab-tarjeta' }, el('h2', { text: 'Comparado con el SII' }), el('span', { class: 'estado', role: 'status' }, punto(c), t)), tabla347(d), el('div', { style: 'color: var(--texto-2)', text: consejo }), el('div', { class: 'botones' }, guardar, cancelar));
+}
+
+async function guardar347() {
+  const n = estado.r347.nueva, d = { anio: n.anio, nif: n.nif, nombre: n.nombre, nif_soc: n.nif_soc, libro: n.libro, por: n.por, llegada: n.llegada, correo: n.correo, retencion: n.retencion, suyos: suyos347(n) };
+  const r = await api().guardar347(d);
+  if (!r.ok) { cs.aviso(r.mensaje); return; }
+  if (n.cambia && n.clave !== r.clave) await api().borrar347(n.clave);  // ahora es de otra sociedad o de otro libro
+  estado.r347.nueva = null;
+  ficha347(r.clave);
+}
+
+// ---- la ficha: qué pasa, a la izquierda; la respuesta, a la derecha
+async function ficha347(clave) {
+  const R = estado.r347;
+  R.que = 'ficha'; R.ficha = R.nueva = null; R.todas = false; R.firma = null; R.borrar = false; pintar();
+  const f = await api().ficha347(clave);
+  if (R.que !== 'ficha' || estado.vista !== 'cartas') return;
+  if (!f.ok) { cs.aviso(f.mensaje); volver347(); return; }
+  R.ficha = f; R.adjuntar = !['igual', 'retencion'].includes(f.resultado);
+  pintar();
+}
+async function cambiar347(cambios, repinta) {
+  const f = estado.r347.ficha;
+  if (!f.puede) return true;
+  const r = await api().cambiar347([f.peticion.clave], cambios);
+  if (!r.ok) { cs.aviso(r.mensaje); return false; }
+  Object.assign(f.peticion, cambios);
+  if (repinta) pintar();
+  return true;
+}
+
+function vistaFicha347() {
+  const R = estado.r347, f = R.ficha, p = f.peticion, compras = p.libro === 'recibidas';
+  const estados = f.puede ? el('div', { class: 'segmentado', role: 'group', 'aria-label': 'Estado de la petición' }, ...ESTADOS_347.map(([k, t]) =>
+    el('button', { class: 'seg', 'aria-pressed': p.estado === k ? 'true' : 'false', onclick: () => cambiar347({ estado: k }, true) }, t)))
+    : el('span', { class: 'estado' }, punto(p.estado === 'contestada' ? 'p-ok' : 'p-aviso'), ESTADOS_347.find(([k]) => k === p.estado)[1]);
+  const [t, c] = RESULTADO_347[f.resultado], malos = f.trimestres.map((x, i) => (x.dif !== null && Math.abs(x.dif) > 0.05 ? i : -1)).filter((i) => i >= 0);
+  const del = f.facturas.filter((x) => x.q >= 0 && x.q <= 3), ver = R.todas || !malos.length ? f.facturas : f.facturas.filter((x) => x.senalada || malos.includes(x.q));
+  const izquierda = el('div', { class: 'pila', style: 'gap: 24px' },
+    el('section', { class: 'pila-8' }, el('div', { class: 'cab-tarjeta' }, el('h2', { text: 'Por trimestre' }), el('span', { class: 'estado' }, punto(c), t)), tabla347(f),
+      f.poco && f.resultado !== 'retencion' ? el('div', { class: 'nota', text: 'En el año no pasa de 3.005,06 €: ni ellos tendrían que declararlo.' }) : null),
+    f.explicacion.length ? el('section', { class: 'tarjeta pila-8' }, el('h2', { text: 'Qué lo explica' }), ...f.explicacion.map((x) => el('div', { class: 'explica' }, punto(x.clase),
+      el('div', {}, el('div', { style: 'font-weight: 500', text: x.titulo }), el('div', { style: 'color: var(--texto-2)', text: x.detalle }))))) : null,
+    del.length || ver.length ? el('section', { class: 'pila-8' }, el('div', { class: 'cab-tarjeta' }, el('h2', { text: ver.length < f.facturas.length ? 'Facturas de los trimestres que no coinciden' : 'Facturas del año' }),
+      ver.length < f.facturas.length ? el('button', { class: 'enlace', onclick: () => { R.todas = true; pintar(); } }, 'Ver las ' + ent(f.facturas.length)) : null),
+      el('div', { class: 'desliza' }, el('table', { class: 'tabla tabla-datos' }, el('thead', {}, el('tr', {}, ...['Factura', 'Fecha', ...(compras ? ['Registrada'] : []), 'Trimestre', 'Total con IVA'].map((h) => el('th', { text: h, style: h === 'Total con IVA' ? 'text-align: right' : null })))),
+        el('tbody', {}, ...ver.slice(0, 500).map((x) => el('tr', { class: x.senalada ? 'senalada' : null }, el('td', { class: 'm', text: x.num }), el('td', { class: 'm', text: x.fecha }), ...(compras ? [el('td', { class: 'm', text: x.registro })] : []),
+          el('td', { text: x.trimestre }), el('td', { class: 'num', text: eur(x.total) })))))), ver.length > 500 ? el('div', { class: 'nota', text: 'Se ven las 500 primeras; el Excel las lleva todas.' }) : null)
+      : el('div', { class: 'nota', text: 'No hay ninguna factura suya en ' + p.anio + '.' }),
+    f.puede ? el('div', { class: 'botones' }, el('button', { class: 'enlace', onclick: () => nueva347(p) }, 'Cambiar la petición'),
+      R.borrar ? el('span', { class: 'botones' }, el('span', { text: '¿Borrarla?' }), el('button', { class: 'enlace texto-mal', onclick: async () => { const r = await api().borrar347(p.clave); if (!r.ok) cs.aviso(r.mensaje); else volver347(); } }, 'Sí, borrarla'), el('button', { class: 'enlace', onclick: () => { R.borrar = false; pintar(); } }, 'No'))
+        : el('button', { class: 'enlace', onclick: () => { R.borrar = true; pintar(); } }, 'Borrar la petición')) : null);
+  const de = compras ? 'Proveedor de ' : 'Cliente de ', como = { correo: 'por correo', carta: 'por carta', llamada: 'por teléfono' }[p.por] || '';
+  return [cabecera347(p.nombre, p.nif + ' · ' + de + p.sociedad + ' · Preguntó por ' + p.anio + ' el ' + p.llegada + (como ? ', ' + como : ''), estados),
+    el('div', { class: 'dos-347' }, izquierda, el('section', { class: 'tarjeta pila', id: 'r347-respuesta' }, ...respuesta347()))];
+}
+
+function respuesta347() {
+  const R = estado.r347, f = R.ficha, p = f.peticion, limpio = (t) => t.replace(/\r/g, '').trim();
+  const renglones = f.texto.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 48)), 1);  // que se lea entera
+  const texto = el('textarea', { class: 'campo campo-largo', rows: String(Math.min(renglones, 44)), onchange: (ev) => { f.texto = ev.target.value; cambiar347({ texto: limpio(f.texto) === limpio(f.propuesto) ? null : f.texto }, true); }, oninput: (ev) => { f.texto = ev.target.value; } });
+  texto.value = f.texto;
+  const para = campo({ type: 'email', value: p.correo || '', placeholder: 'Su dirección de correo', onchange: (ev) => cambiar347({ correo: ev.target.value.trim() }), oninput: (ev) => { p.correo = ev.target.value.trim(); } });
+  const correo = async (ev) => {
+    ev.target.disabled = true;
+    const r = await api().correo347(p.clave, p.correo || '', f.texto, !!R.adjuntar);
+    ev.target.disabled = false;
+    cs.aviso(!r.ok ? r.mensaje : r.como === 'outlook' ? 'Abierto en Outlook: revísalo y pulsa Enviar. Después, márcala aquí como contestada' : r.como ? 'Abierto en tu correo.' + (r.adjunto ? ' Adjunta tú el Excel: te he abierto su carpeta' : '') : 'No he podido abrir tu correo: copia el texto o guárdalo en PDF');
+  };
+  const pdf = async () => { const r = await api().pdf347(p.clave, f.texto); cs.aviso(r.ok ? 'Carta guardada en «3. Informes» y abierta' : r.mensaje); };
+  const copiar = () => { texto.select(); document.execCommand('copy'); cs.aviso('Texto copiado'); };
+  const firma = R.firma === null ? el('button', { class: 'enlace', onclick: () => { R.firma = f.firma; pintar(); } }, 'Cambiar la firma')
+    : el('div', { class: 'pila-8', style: 'width: 100%' }, el('span', { class: 'etiqueta', text: 'Firma de todas las respuestas («{sociedad}» pone el nombre de cada una)' }),
+      el('textarea', { class: 'campo', style: 'height: 64px; padding: 8px 12px; width: 100%', 'aria-label': 'Firma', oninput: (ev) => { R.firma = ev.target.value; } }, f.firma),
+      el('div', { class: 'botones' }, el('button', { class: 'btn2', onclick: async () => { const r = await api().firma347(R.firma); if (!r.ok) { cs.aviso(r.mensaje); return; } if (limpio(f.texto) !== limpio(f.propuesto)) cs.aviso('Firma guardada. Esta respuesta la has retocado, así que no cambia'); ficha347(p.clave); } }, 'Guardar la firma'),
+        el('button', { class: 'btn2', onclick: () => { R.firma = null; pintar(); } }, 'Cancelar')));
+  return [el('h2', { text: 'Respuesta preparada' }), el('label', { class: 'campo-r' }, el('span', { class: 'etiqueta', text: 'Para' }), para), el('label', { class: 'campo-r' }, el('span', { class: 'etiqueta', text: 'Texto' }), texto),
+    limpio(f.texto) !== limpio(f.propuesto) ? el('button', { class: 'enlace', style: 'align-self: flex-start', onclick: () => { f.texto = f.propuesto; cambiar347({ texto: null }, true); } }, 'Volver al texto propuesto') : null,
+    f.facturas.length ? el('label', { class: 'casilla-texto' }, el('input', { type: 'checkbox', checked: R.adjuntar, onchange: (ev) => { R.adjuntar = ev.target.checked; } }), 'Adjuntar un Excel con las facturas del año') : null,
+    el('div', { class: 'botones' }, el('button', { class: 'btn', onclick: correo }, 'Abrir en mi correo'), el('button', { class: 'btn2', onclick: pdf }, 'Guardar en PDF')),
+    el('div', { class: 'botones' }, el('button', { class: 'enlace', onclick: copiar }, 'Copiar el texto'), f.puede ? firma : null),
+    el('div', { class: 'nota', text: 'Control SII no envía nada: el correo se abre en tu programa y lo envías tú.' })];
 }
 
 // ------------------------------------------------------------------ sociedades

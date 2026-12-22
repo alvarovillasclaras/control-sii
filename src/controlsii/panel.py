@@ -186,7 +186,13 @@ def _tarde(x):
              'fechas': {'por': 'presentacion', 'desde': x['meses'][0], 'hasta': x['meses'][-1]}}]
 
 
-def revisar(res, tiras, comp, con_errores=0, dias=None, consulta=False, parciales=None, tarde=None):
+def _peticiones_347(n):
+    """Los clientes y proveedores que esperan que se les confirmen los importes del 347 (m347.sin_contestar)."""
+    return [{'clase': 'p-curso', 'texto': _n(n, 'petición del 347 por contestar', 'peticiones del 347 por contestar'),
+             'detalle': 'Clientes o proveedores que te han pedido confirmar importes', 'ir': 'cartas'}] if n else []
+
+
+def revisar(res, tiras, comp, con_errores=0, dias=None, consulta=False, parciales=None, tarde=None, peticiones=0):
     """Lo que hay que revisar, de lo más grave a lo menos: [{clase (el color), texto, detalle, ir (la pantalla donde se
     ve, o None) y, si hace falta, filtro, libro y fechas (si no son las de los doce meses)}]. Los certificados los añade
     la ventana: los lee Windows y tarda."""
@@ -203,7 +209,7 @@ def revisar(res, tiras, comp, con_errores=0, dias=None, consulta=False, parciale
                                                     'facturas aceptadas con errores'),
                     'detalle': 'La AEAT las tiene, pero con algún dato que hay que corregir', 'ir': 'datos',
                     'filtro': 'con_errores'})
-    out += _tarde(tarde) + _parciales(parciales)
+    out += _tarde(tarde) + _parciales(parciales) + _peticiones_347(peticiones)
     return sorted(out, key=lambda x: GRAVEDAD.get(x['clase'], 9))
 
 
