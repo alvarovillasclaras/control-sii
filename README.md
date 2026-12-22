@@ -183,7 +183,7 @@ Cuando te piden las facturas de unas fechas concretas (una auditoría, una inspe
 
 De cada factura ves su estado en la AEAT (correcta, con errores o anulada) y su **cuadre**, el que hace la AEAT con lo que ha declarado la otra parte: contrastada (el cliente o el proveedor la ha declarado igual), parcial (con algún dato distinto), no contrastada (no la ha declarado), no contrastable (la otra parte no lleva el SII) o en proceso. El Excel lleva las dos columnas. De las **enviadas fuera de plazo** ves, en su lugar, cuándo llegó cada una al SII y por qué fue tarde: los días hábiles que pasaron y los que tenía.
 
-El Excel queda en `3. Informes` con una hoja **Procedencia** (qué se pidió, de qué descarga salen los datos y qué puede faltar, por ejemplo meses aún sin cerrar), un **resumen** por sociedad y una hoja por libro con una fila por factura, filtros y totales. Usa lo ya descargado: no consulta a Hacienda.
+El Excel queda en `3. Informes`, con las fechas, la sociedad, el libro y los filtros en el nombre, así que solo lo sustituye el de la misma consulta. Lleva una hoja **Procedencia** (qué se pidió, de qué descarga salen los datos y qué puede faltar, por ejemplo meses aún sin cerrar), un **resumen** por sociedad y una hoja por libro con una fila por factura, filtros y totales. Usa lo ya descargado: no consulta a Hacienda.
 
 En la consola es **Excel por periodos**. También sin preguntas: `control-sii extraer --desde 2026/01 --hasta 2026/06 [--por periodo|expedicion|presentacion] [--libros ambos|emitidas|recibidas] [--nif ...] [--contraparte ...] [--desglose]`.
 

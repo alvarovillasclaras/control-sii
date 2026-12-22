@@ -44,6 +44,7 @@ VER = OrderedDict([
 MESES_T = {'0A': 12, '1T': 3, '2T': 6, '3T': 9, '4T': 12}  # periodos no mensuales: el último mes que cubren
 FMT_PCT = '0.00'
 MAX_FILAS = 1_000_000  # lo que cabe en una hoja de Excel, con margen
+MAX_RUTA = 218  # lo que admite Excel, según Microsoft, para la carpeta y el nombre de un libro
 
 # (columna del CSV, título en el Excel, tipo, ancho). Tipos: t texto, f fecha, e euros, p porcentaje
 COLUMNAS = {
@@ -348,7 +349,7 @@ def _procedencia(wb, op, resumen, avs, cfg, ctl):
 
 
 def _con_hora(ruta):
-    """El mismo nombre con la hora: para cuando el de ese nombre está abierto en Excel."""
+    """El mismo nombre con la hora: para cuando el de ese nombre está abierto en Excel o no dice todo lo que se pidió."""
     base, ext = os.path.splitext(ruta)
     return '%s %s%s' % (base, datetime.now().strftime('%H%M%S'), ext)
 
@@ -453,11 +454,29 @@ def _escribir(wb, cfg, op, ruta, libros, resumen, avs, ctl, por_soc, ids, dir_co
 
 
 def ruta_por_defecto(cfg, op):
+    """Dónde se guarda el Excel si no se dice otra cosa. El nombre lleva las fechas y todo lo que se ha filtrado: así solo
+    lo sustituye el de la misma petición. Si no cabe entero, se recorta y lleva la hora, para no sustituir a ninguno."""
     rutas = cfg.get('rutas') or {}
     d = rutas.get('informes') or os.path.join(cfg['carpeta_datos'], C.SUB_INFORMES)
-    limpio = lambda s: re.sub(r'[\\/:*?"<>|]', '-', s)  # noqa: E731
-    return os.path.join(d, 'Facturas SII %s a %s (%s).xlsx' % (limpio(op['texto_desde']), limpio(op['texto_hasta']),
-                                                                POR_CORTO[op['por']]))
+    nombres = {s['nif']: s['nombre'] for s in cfg.get('sociedades') or []}
+    socs = sorted({nombres.get(n) or n for n in op.get('nifs') or []})
+    soc, busca, ver = ' + '.join(socs), (op.get('busca') or op.get('contraparte') or '').strip(), op.get('ver')
+
+    def filtros(largo):  # con «largo» letras, como mucho, para las sociedades y otras tantas para lo que se busca
+        s, b = soc[:largo] if len(socs) == 1 or len(soc) <= largo else '%d sociedades' % len(socs), busca[:largo].strip()
+        return [s, op['libros'] if op['libros'] != 'ambos' else '', VER[ver][0].lower() if ver else '',
+                '«%s»' % b if b else '', 'con desglose' if op.get('desglose') else '']
+
+    def con(filtros=()):
+        partes = ['Facturas SII %s a %s' % (op['texto_desde'], op['texto_hasta'])] + [f for f in filtros if f]
+        nombre = ' '.join(('%s (%s).xlsx' % (' - '.join(partes), POR_CORTO[op['por']])).split())
+        # sin lo que Windows no admite en el nombre de un fichero ni, los corchetes, Excel en el de un libro
+        return os.path.join(d, re.sub(r'[\\/:*?"<>|\[\]\x00-\x1f]', '-', nombre))
+
+    entera = con(filtros(len(soc) + len(busca)))
+    posibles = [entera] + [con(filtros(n)) for n in range(MAX_RUTA, -1, -1)] + [con()]  # cada vez más cortas
+    ruta = next((r for r in posibles if len(_con_hora(r)) <= MAX_RUTA), posibles[-1])
+    return ruta if ruta == entera else _con_hora(ruta)
 
 
 # ------------------------------------------------------------------ preguntas

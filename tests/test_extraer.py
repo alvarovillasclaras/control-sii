@@ -1,5 +1,6 @@
 """Excel por periodos: filtra lo descargado (CSV del consolidado) y escribe el Excel con su procedencia. Datos inventados."""
 import os
+import re
 from datetime import date
 
 import pytest
@@ -148,6 +149,48 @@ def test_desglose_solo_de_las_facturas_elegidas(tmp_path):
     assert wb.sheetnames == ['Procedencia', 'Resumen', 'Emitidas', 'Emitidas IVA']
     ws = wb['Emitidas IVA']
     assert ws.cell(7, 3).value == 'F-1' and ws.max_row == 8  # F-3 (abril) no; una línea y el total
+
+
+def test_el_nombre_dice_lo_que_se_ha_filtrado(tmp_path):
+    cfg = _datos(tmp_path)
+    cfg['rutas']['informes'] = 'C:\\Control SII\\3. Informes'  # la de la prueba es demasiado larga (y aquí no se escribe)
+    for op, filtros in [
+            ({}, ''),
+            ({'nifs': [UNO], 'libros': 'emitidas'}, ' - EMPRESA UNO, S.L. - emitidas'),
+            ({'nifs': [UNO, DOS]}, ' - EMPRESA DOS, S.L. + EMPRESA UNO, S.L.'),
+            ({'nifs': [DOS, UNO]}, ' - EMPRESA DOS, S.L. + EMPRESA UNO, S.L.'),  # en otro orden es la misma petición
+            ({'libros': 'recibidas', 'ver': 'tarde'}, ' - recibidas - enviadas fuera de plazo'),
+            ({'contraparte': 'Empresa Uno, S.L.'}, ' - «Empresa Uno, S.L.»'),  # como cliente, no como sociedad
+            ({'busca': ' F/2026\t[1]? ', 'desglose': True}, ' - «F-2026 -1--» - con desglose')]:
+        ruta = X.ruta_por_defecto(cfg, _op(**op))
+        assert os.path.split(ruta) == (cfg['rutas']['informes'], 'Facturas SII 2026-01 a 2026-03%s (periodo).xlsx' % filtros)
+
+
+def test_un_excel_solo_lo_sustituye_el_de_la_misma_peticion(tmp_path, monkeypatch):
+    cfg = _datos(tmp_path)
+    monkeypatch.setattr(X, 'MAX_RUTA', 1000)  # la carpeta de la prueba es larga, y los nombres llevarían la hora
+    peticiones = [{}, {'nifs': [UNO]}, {'nifs': [DOS]}, {'libros': 'emitidas'}, {'libros': 'recibidas'}, {'busca': 'ruiz'},
+                  {'ver': 'contrastada'}, {'desglose': True}, {'por': 'expedicion'}]
+    rutas = [X.extraer(cfg, _op(**p))[0] for p in peticiones]
+    assert sorted(os.listdir(cfg['rutas']['informes'])) == sorted({os.path.basename(r) for r in rutas})
+    assert len(set(rutas)) == len(peticiones)
+    assert X.extraer(cfg, _op())[0] == rutas[0] and len(os.listdir(cfg['rutas']['informes'])) == len(peticiones)
+
+
+def test_el_nombre_cabe_en_lo_que_abre_excel(tmp_path):
+    cfg = _datos(tmp_path)
+    for s in cfg['sociedades']:
+        s['nombre'] = 'PARQUE SOLAR DE LOS LLANOS DEL NORTE ' * 3 + s['nif']
+    todo = {'libros': 'recibidas', 'ver': 'parcial', 'busca': 'y' * 300, 'desglose': True, 'por': 'presentacion'}
+    for carpeta, op, empieza in [
+            (60, dict(todo, nifs=[UNO]), ' - PARQUE SOL'), (60, dict(nifs=[UNO, DOS]), ' - 2 sociedades (periodo)'),
+            (130, dict(todo, nifs=[UNO]), ' (fecha')]:  # en una carpeta tan honda solo caben las fechas
+        cfg['rutas']['informes'] = 'C:\\' + 'x' * (carpeta - 3)
+        ruta = X.ruta_por_defecto(cfg, _op(**op))
+        assert len(ruta) <= X.MAX_RUTA
+        assert os.path.basename(ruta).startswith('Facturas SII 2026-01 a 2026-03' + empieza)
+        assert re.search(r'\) \d{6}\.xlsx$', ruta)  # no lo dice todo: con la hora, no sustituye a ninguno
+    assert os.path.basename(X.ruta_por_defecto(cfg, _op())) == 'Facturas SII 2026-01 a 2026-03 (periodo).xlsx'
 
 
 def test_si_el_excel_esta_abierto_se_guarda_con_la_hora(tmp_path, monkeypatch):

@@ -219,7 +219,9 @@ def guia(cfg):
                 ('p', 'Si eliges las **enviadas fuera de plazo**, en su lugar se ve cuándo llegó cada una al SII y por qué fue '
                       'tarde: los días hábiles que pasaron y los que tenía. En el Excel va en la última columna.'),
                 ('p', '**Exportar a Excel** saca todas las filtradas, si quieres con el desglose por tipo de IVA, y una hoja '
-                      'de procedencia: qué se pidió, de qué descarga sale cada dato y qué puede faltar.')],
+                      'de procedencia: qué se pidió, de qué descarga sale cada dato y qué puede faltar. Queda en '
+                      '«3. Informes», con las fechas y los filtros en el nombre: solo lo sustituye el Excel de la misma '
+                      'consulta.')],
                 ir=['datos', 'vista']),
             _tema('estadisticas', 'Estadísticas', 'Lo que dice el SII descargado, no la contabilidad', [
                 ('p', 'Por periodo de liquidación y sin las anuladas, para una sociedad o todas:'),
