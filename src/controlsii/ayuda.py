@@ -218,9 +218,9 @@ def guia(cfg):
                        ['Solo emitida', 'la emisora la tiene y la receptora no'],
                        ['Solo recibida', 'la receptora la tiene y la emisora no'])], ir=['intragrupo', 'vista']),
             _tema('iva', 'IVA del mes', 'El IVA de cada sociedad, casilla a casilla, con tu libro y comprobado con el SII', [
-                ('p', 'Calcula el modelo 322 de cada sociedad del grupo de IVA con el mismo libro que usas para comparar. Dice de '
-                      'qué facturas sale cada casilla, comprueba que el libro y el SII tienen lo mismo, también lo '
-                      'deducible, y suma el 353 del grupo.'),
+                ('p', 'Calcula el modelo 322 de cada sociedad del grupo de IVA, o su 303 si no está en ninguno, con el mismo libro que '
+                      'usas para comparar. Dice de qué facturas sale cada casilla, comprueba que el libro y el SII tienen lo '
+                      'mismo, también lo deducible, y suma el 353 del grupo.'),
                 ('nota', '**Beta**: esta pantalla está en desarrollo. Repasa las cifras antes de usarlas.'),
                 ('pasos', ['**Deja el libro de IVA** del mes en «2. Libros contables». Si es de un formato nuevo, repasa antes sus '
                            'columnas en «Equivalencias».',
@@ -228,12 +228,12 @@ def guia(cfg):
                            'presentan el 303.',
                            '**Confirma los códigos** en «Equivalencias»: a qué casillas va cada código de IVA de tu programa. Se '
                            'propone con lo que dice el SII de esas facturas y, una vez confirmado, vale para todos los meses.',
-                           '**Repasa cada sociedad**: su 322 sale con la forma del modelo, cada importe en su casilla. Al pulsar el '
-                           'número de facturas de una fila se ven cuáles son. Si el libro y el SII no cuadran, salen las facturas que '
-                           'lo explican.',
+                           '**Repasa cada sociedad**: su 322 o su 303 sale con la forma del modelo, cada importe en su casilla. Al '
+                           'pulsar el número de facturas de una fila se ven cuáles son. Si el libro y el SII no cuadran, salen las '
+                           'facturas que lo explican.',
                            '**Añade a mano** lo que no está en el libro, como las cuotas a compensar o la prorrata, con su '
                            'casilla y su motivo.',
-                           '**Prepara los ficheros** para la AEAT con el botón de arriba. Tienes los pasos en el tema siguiente.']),
+                           '**Prepara los ficheros** para la AEAT con el botón de arriba. Tienes los pasos en los dos temas siguientes.']),
                 ('h', 'De qué mes es cada factura'),
                 ('p', 'Una venta, del mes de su fecha. Una compra, del mes en que la registras en la contabilidad. Si el libro solo '
                       'trae una fecha, vale esa.'),
@@ -249,19 +249,20 @@ def guia(cfg):
                 ('p', '«Ver en Excel» saca las casillas con fórmulas que suman las facturas de la segunda hoja, para comprobarlas '
                       'una a una.'),
                 ('h', 'Lo presentado y lo calculado'),
-                ('p', 'Cuando añades el PDF que da la AEAT, arriba puedes elegir entre ver el 322 como se presentó o como sale con tu '
-                      'libro. Las casillas que no son iguales salen marcadas, con los dos importes. Para verlas todas, también las que '
-                      'casi nadie rellena, está «Ver todas las casillas».'),
+                ('p', 'Cuando añades el PDF que da la AEAT, arriba puedes elegir entre ver el modelo como se presentó o como sale con '
+                      'tu libro. Las casillas que no son iguales salen marcadas, con los dos importes. Para verlas todas, también las '
+                      'que casi nadie rellena, está «Ver todas las casillas».'),
                 ('p', '«Ver el 353» enseña el del grupo con la forma de su modelo: cada sociedad con su resultado, su participación y '
                       'el justificante de su 322, y la liquidación. Si algo no es lo que dicen los 322, sale marcado con las dos cosas. '
                       'Ahí se escriben también las cuotas a compensar de meses anteriores, si no has añadido el 353 del mes pasado.'),
                 ('nota', 'Si el libro y el SII tienen las mismas facturas, un céntimo de diferencia por cada una (y como mucho 1 €) '
-                         'es redondeo. Las sociedades que presentan el 303 salen por conceptos, todavía sin el número de casilla.'),
+                         'es redondeo.'),
                 ('p', '**En equipo**, el IVA solo lo calcula el ordenador que descarga y compara.')],
                 ir=['iva', 'vista']),
             _tema('iva-ficheros', 'Ficheros del 322 y el 353', 'Del IVA calculado a la web de la AEAT, y si se presentó lo mismo', [
                 ('p', 'En «IVA del mes», el botón «Ficheros para la AEAT» prepara el 322 de cada sociedad del grupo y el 353. Los '
-                      'importas y los presentas tú en la web de la AEAT: desde aquí no se envía nada.'),
+                      'importas y los presentas tú en la web de la AEAT: desde aquí no se envía nada. El 303 de las que no están en el '
+                      'grupo tiene su propio tema.'),
                 ('nota', '**Beta**: la primera vez, empieza por una sociedad y comprueba en la web que las casillas dicen lo mismo '
                          'que aquí antes de presentar.'),
                 ('pasos', ['**Los datos del grupo**, una sola vez: su número, si está en el registro de devolución mensual (REDEME) '
@@ -304,8 +305,37 @@ def guia(cfg):
                 ('lista', ['las rectificaciones, y la complementaria de un 353 en el que se pidió la devolución;',
                            'la prorrata, los sectores diferenciados, el régimen de grupos avanzado y la tributación a varias '
                            'Administraciones;',
-                           'el 353 de un grupo de más de 21 sociedades, que no cabe en una página;',
-                           'el 303 de las sociedades que no están en el grupo.'])],
+                           'el 353 de un grupo de más de 21 sociedades, que no cabe en una página.'])],
+                ir=['iva', 'vista']),
+            _tema('iva-303', 'Ficheros del 303', 'El de las sociedades que no están en un grupo de IVA, y su rectificativa', [
+                ('p', 'En «IVA del mes», el botón «Ficheros para la AEAT» prepara el 303 de cada sociedad. Si además tienes un grupo de '
+                      'IVA, está más abajo, en «Fuera del grupo». Lo importas y lo presentas tú en la web de la AEAT: desde aquí no se '
+                      'envía nada.'),
+                ('nota', '**Beta**: la primera vez, comprueba en la web que las casillas dicen lo mismo que aquí antes de presentar.'),
+                ('pasos', ['**Los datos de la sociedad**, una sola vez: si está en el registro de devolución mensual (REDEME) y si '
+                           'lleva el SII por decisión propia. Si añades el PDF de su último 303, salen de ahí.',
+                           '**Las cuotas a compensar** de meses anteriores. Salen del PDF del mes pasado. Si no lo tienes, escríbelas en '
+                           'la pantalla de la sociedad, en la casilla [110].',
+                           '**Prepara el fichero.** Se guarda en «3. Informes», en la carpeta del IVA del mes. En la web: «Importar», '
+                           '«Validar declaración», repasar y presentar. La forma de pago y la cuenta se eligen allí.',
+                           '**Añade el PDF que da la AEAT** al presentarlo. Sirve para comprobar casilla a casilla que se presentó lo '
+                           'calculado, y de él salen las cuotas del mes siguiente. Solo se lee.']),
+                ('h', 'Si sale a tu favor'),
+                ('p', 'Las cuotas de meses anteriores se aplican hasta donde lleguen y lo que sobre pasa al mes siguiente. En diciembre, o '
+                      'cualquier mes si la sociedad está en el REDEME, en su pantalla eliges entre compensar en los meses siguientes y '
+                      'pedir la devolución. Al pedirla se piden también las de antes.'),
+                ('h', 'Si después cambia algo: la rectificativa'),
+                ('p', 'El 303 no tiene complementarias. Se corrige con una autoliquidación rectificativa, que vale para subir el resultado '
+                      'y para bajarlo (art. 74 bis del Reglamento del IVA). Al pulsar lo que se presentó distinto sale el botón que la '
+                      'prepara: lleva todas las casillas bien, el justificante de la que corrige y lo que ya se declaró a ingresar.'),
+                ('p', 'El IVA que cobraste de más a un cliente no se pide así, sino con una solicitud de rectificación.'),
+                ('h', 'El 303 de diciembre'),
+                ('p', 'Lleva además el volumen de operaciones del año, sumado de los doce meses de tu libro, y la actividad y el epígrafe '
+                      'del IAE. Lo que falte en tus libros se suma con un ajuste en las casillas del año.'),
+                ('h', 'Lo que se rellena en la web'),
+                ('lista', ['la rectificativa de un 303 en el que se pidió la devolución, y la segunda si la primera bajó el resultado;',
+                           'el régimen simplificado, el criterio de caja de tus ventas, la prorrata y los sectores diferenciados;',
+                           'la tributación a varias Administraciones y el concurso de acreedores.'])],
                 ir=['iva', 'vista']),
             _tema('equivalencias', 'Equivalencias', 'Cómo llama tu programa contable a cada cosa y qué es para Control SII', [
                 ('p', 'Cada programa saca el libro de IVA a su manera: con otros títulos, otros nombres de documento y otros '

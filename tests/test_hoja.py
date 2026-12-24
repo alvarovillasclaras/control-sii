@@ -28,10 +28,10 @@ def renglon(hoja, n):
 @pytest.mark.parametrize('anio', [2026, 2027])
 def test_estan_todas_las_casillas_y_en_el_orden_del_modelo(anio):
     del_modelo = [int(c) for n in (1, 2, 3) for _, _, q, c in M.campos(M._del_anio(M.PAGINAS['322', n], anio)) if q in ('casilla', 'signo', 'tanto') and c.isdigit()]
-    mias = [n for _, _, renglones in H.APARTADOS for r in renglones for n in r[1:] if n]
+    mias = [n for _, _, renglones in H.APARTADOS['322'] for r in renglones for n in r[1:] if n]
     assert len(mias) == len(set(mias)) and set(del_modelo) - set(mias) == {89, 90, 91, 92, 107}  # las de tributar a varias Administraciones
-    assert not set(mias) - set(del_modelo) and (H.TOTALES | H.RARAS) <= set(mias)
-    dev, ded = ([n for r in H.APARTADOS[i][2] for n in r[1:] if n] for i in (0, 1))
+    assert not set(mias) - set(del_modelo) and (H.TOTALES['322'] | H.RARAS['322']) <= set(mias)
+    dev, ded = ([n for r in H.APARTADOS['322'][i][2] for n in r[1:] if n] for i in (0, 1))
     assert dev + ded == [n for n in del_modelo if n in set(dev + ded)]
 
 
@@ -45,7 +45,7 @@ def test_cada_importe_en_su_casilla_y_de_que_facturas_sale(tmp_path, monkeypatch
     r = renglon(f['hoja'], 45)
     assert (r['texto'], r['facturas'], r['ajustes'], r['total'], r['rara']) == ('Operaciones interiores corrientes', 5, [], False, False)
     assert renglon(f['hoja'], 66)['ajustes'] == ['Saldo de antes'] and renglon(f['hoja'], 38)['total'] and renglon(f['hoja'], 165)['rara']
-    assert (f['modelo']['numero'], f['modelo']['dominante'], f['modelo']['resultado'], f['modelo']['presentado'], f['visto'], f['comparacion']) == ('IVA0123/26', True, D('-93.4'), None, None, None)
+    assert [f['cabecera'][k] for k in ('numero', 'dominante', 'resultado', 'presentado')] == ['IVA0123/26', True, D('-93.4'), None] and f['visto'] is f['comparacion'] is None
     fs = V.facturas_de(cfg, cons, SOC, MES, r['claves'] + renglon(f['hoja'], 53)['claves'])
     assert len(fs) == 6 and len(V.facturas_de(cfg, cons, SOC, MES, r['claves'][0])) == 5 and V.facturas_de(cfg, cons, SOC, MES, []) == []
 
@@ -61,7 +61,7 @@ def test_lo_presentado_al_lado_de_lo_calculado(tmp_path, monkeypatch):
     c = celda(h, 46)
     assert (c['calculado'], c['presentado'], c['otro_c'], c['otro_p']) == (D('2675.2'), D('2775.2'), D('2775.2'), D('2675.2'))
     assert (celda(h, 150)['calculado'], celda(h, 150)['presentado'], celda(h, 12)['presentado']) == (4000, None, 4000)
-    assert (f['modelo']['resultado'], f['modelo']['presentado'], f['visto']['justificante'], f['comparacion']['diferencia']) == (D('-83.4'), D('-183.4'), '3220000000001', -100)
+    assert (f['cabecera']['resultado'], f['cabecera']['presentado'], f['visto']['justificante'], f['comparacion']['diferencia']) == (D('-83.4'), D('-183.4'), '3220000000001', -100)
 
 
 def test_un_tipo_de_iva_que_solo_esta_en_un_lado():
@@ -87,13 +87,7 @@ def test_en_diciembre_lleva_las_operaciones_del_anio(tmp_path, monkeypatch):
     P.poner_datos(cfg, {'numero': 'IVA0123/26', 'actividad': {SOC: ['A03', '7221']}})
     f = H.ficha(cfg, cons, SOC, '2026/12')
     assert f['hoja'][-1]['titulo'] == 'Operaciones del año' and celda(f['hoja'], 80)['calculado'] == 4200 and celda(f['hoja'], 88)['calculado'] == 7200
-    assert f['modelo']['actividad'] == ['A03', '7221']
-
-
-def test_quien_presenta_el_303_sigue_con_sus_conceptos(tmp_path, monkeypatch):
-    cfg, cons = montar(tmp_path, monkeypatch)
-    f = H.ficha(cfg, cons, SOC, MES)
-    assert not f['grupo'] and 'hoja' not in f and f['tablas']['dev']
+    assert f['cabecera']['actividad'] == ['A03', '7221']
 
 
 def test_la_ventana_la_pide(tmp_path, monkeypatch):

@@ -208,7 +208,7 @@ def test_el_codigo_confirmado_manda_y_se_puede_soltar(tmp_path, monkeypatch):
     cfg, cons = montar(tmp_path, monkeypatch)
     fila = lambda c: next(x for x in V.lista_reparto(cfg, cons)['filas'] if x['codigo'] == 'VAT_ES:' + c)  # noqa: E731
     x = fila('ES-ES')
-    assert (x['concepto'], x['confirmado'], x['casillas']) == ('ue', False, '')  # sin grupo, las casillas del 322 no dicen nada
+    assert (x['concepto'], x['confirmado'], x['casillas']) == ('ue', False, '[10] [11] y [36] [37]')  # sin grupo, las del 303
     V.poner_grupo(cfg, [SOC], SOC)
     assert fila('ES-ES')['casillas'] == '[21] [22] y [53] [54]' and fila('RC-ES')['casillas'] == '[23] [24] y [45] [46]'
     assert V.confirmar(cfg, [dict(x, concepto='isp', tipo='10')]) == 1
@@ -367,7 +367,7 @@ def test_el_grupo_se_pregunta_una_vez(tmp_path, monkeypatch):
     V.poner_grupo(cfg, [SOC, 'X9999999X'], SOC)
     r = V.resumen(cfg, cons, MES)
     assert r['grupo'] == {'sociedades': [SOC], 'dominante': SOC}
-    assert [(s['grupo'], s['dominante'], s['estado']) for s in r['sociedades']] == [(True, True, 'revisar'), (False, False, 'vacia')]
+    assert [(s['modelo'], s['dominante'], s['estado']) for s in r['sociedades']] == [('322', True, 'revisar'), ('303', False, 'vacia')]
     assert r['total']['resultado'] == D('-83.4')  # la suma de las del grupo: el 353
     V.poner_grupo(cfg, [], '')
     assert V.resumen(cfg, cons, MES)['grupo'] == {'sociedades': [], 'dominante': ''}

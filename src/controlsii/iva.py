@@ -1,5 +1,5 @@
-"""El IVA del mes, casilla a casilla: el modelo 322 de cada sociedad, calculado con el libro de IVA de la contabilidad y
-comprobado con el SII.
+"""El IVA del mes, casilla a casilla: el modelo 322 de cada sociedad de un grupo de IVA, o su 303 si no está en ninguno, calculado con el
+libro de IVA de la contabilidad y comprobado con el SII.
 
 - **El cálculo** sale del mismo libro que se usa para comparar («2. Libros contables»), leído con los formatos que la
   comparación ya ha aprendido. El SII lo comprueba y solo pone lo que el libro no dice: qué es cada factura, el desglose por
@@ -12,8 +12,8 @@ comprobado con el SII.
 - **Se guarda** en <carpeta de datos>/.control-sii/iva.json: el reparto, los programas contables, los ajustes y qué sociedades
   forman el grupo.
 
-Aquí solo se calcula: los ficheros para la AEAT los prepara presentar.py. Los importes son Decimal, para que el redondeo sea el de Excel y el de
-la AEAT (la mitad, hacia fuera).
+Aquí solo se calcula: los ficheros para la AEAT los preparan presentar.py y, los del 303, presentar303.py. Los importes son Decimal, para que el
+redondeo sea el de Excel y el de la AEAT (la mitad, hacia fuera).
 """
 import json
 import os
@@ -26,6 +26,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from controlsii import config as C
 from controlsii import equipo as E
 from controlsii import libros as L
+from controlsii.modelos import liquidar_303
 
 FICHERO = 'iva.json'
 CENT = Decimal('0.01')
@@ -64,7 +65,7 @@ CONCEPTOS = {
 
 # (base, tipo, cuota) de cada fila. En el 322 el tipo se escribe al lado, así que la fila no va atada a él: estas son las
 # que se usan para cada uno, y las de «otros», para los que no tienen la suya. La segunda de «otros» solo valió en 2024: después, la
-# AEAT la pide a cero (modelos.SOLO_CEROS)
+# AEAT la pide a cero (modelos.SOLO_CEROS). En el 303 cada tipo tiene su fila, y las dos de «otros» van a cero
 CASILLAS = {'322': {
     'general': {Decimal(21): (150, 151, 152), Decimal(10): (15, 16, 17), Decimal(4): (12, 13, 14)},
     'otros': [(18, 19, 20), (165, 166, 167)],
@@ -74,9 +75,30 @@ CASILLAS = {'322': {
     'interior': (45, 46), 'inversion': (47, 48), 'importacion': (49, 50), 'importacion_inv': (51, 52), 'ue': (53, 54),
     'ue_inv': (55, 56), 'rectificacion': (57, 58), 'reagyp': (None, 59),
     'info': {'ue': 71, 'export': 72, 'localizacion': 120, 'isp': 122, 'oss_ns': 123, 'oss': 124},
-    'devengado': 38, 'deducible': 62}}
+    'devengado': 38, 'deducible': 62, 'final': 70, 'siempre': (38, 62, 63, 68, 70)},
+    '303': {
+    'general': {Decimal(21): (7, 8, 9), Decimal(10): (4, 5, 6), Decimal(4): (1, 2, 3), Decimal(0): (150, 151, 152)},
+    'otros': [(153, 154, 155), (165, 166, 167)],
+    'recargo': {Decimal('5.2'): (22, 23, 24), Decimal('1.4'): (19, 20, 21), Decimal('0.5'): (168, 169, 170), Decimal('1.75'): (156, 157, 158)},
+    'recargo_otros': (16, 17, 18),
+    'modificacion': (14, 15), 'modif_recargo': (25, 26), 'ue_dev': (10, 11), 'isp_dev': (12, 13),
+    'interior': (28, 29), 'inversion': (30, 31), 'importacion': (32, 33), 'importacion_inv': (34, 35), 'ue': (36, 37),
+    'ue_inv': (38, 39), 'rectificacion': (40, 41), 'reagyp': (None, 42),
+    'info': {'ue': 59, 'export': 60, 'localizacion': 120, 'isp': 122, 'oss_ns': 123, 'oss': 124},
+    'devengado': 27, 'deducible': 45, 'final': 71, 'siempre': (27, 45, 46, 69, 71)}}
+# la misma casilla del 322 en el 303, que casi siempre lleva otro número
+EN_EL_303 = {21: 10, 22: 11, 23: 12, 24: 13, 25: 14, 26: 15, 36: 25, 37: 26, 38: 27, **{n: n - 17 for n in range(45, 63)}, 65: 66, 67: 68, 68: 69, 71: 59, 72: 60,
+             **{n: n for n in (74, 75, 76, 77, 79, 80, 83, 84, 88, 93, 94, 99, 112, 120, 122, 123, 124, 125, 126, 127)}}
 
-NOMBRES = OrderedDict([  # las que se pueden ajustar a mano, las más corrientes primero
+
+def _los_dos(del_322):
+    """Unas casillas del 322, también con el número que tienen en el 303: {'322': …, '303': …}. Las que no están en él, fuera."""
+    if isinstance(del_322, dict):
+        return {'322': del_322, '303': OrderedDict((EN_EL_303[n], t) for n, t in del_322.items() if n in EN_EL_303)}
+    return {'322': del_322, '303': tuple(EN_EL_303[n] for n in del_322 if n in EN_EL_303)}
+
+
+NOMBRES = _los_dos(OrderedDict([  # las que se pueden ajustar a mano, las más corrientes primero
     (66, 'Cuotas a compensar de antes de entrar en el grupo'), (61, 'Regularización por la prorrata definitiva'),
     (60, 'Regularización de bienes de inversión'), (46, 'Compras y gastos en España, cuota'), (45, 'Compras y gastos en España, base'),
     (72, 'Exportaciones y operaciones asimiladas'), (71, 'Entregas intracomunitarias de bienes y servicios'),
@@ -86,13 +108,14 @@ NOMBRES = OrderedDict([  # las que se pueden ajustar a mano, las más corrientes
     (67, 'Regularización anual, si se tributa también a una Hacienda foral'), (25, 'Modificación de bases'), (26, 'Modificación de cuotas'),
     (47, 'Bienes de inversión en España, base'), (48, 'Bienes de inversión en España, cuota'), (49, 'Importaciones, base'),
     (50, 'Importaciones, cuota'), (53, 'Compras a la UE, base'), (54, 'Compras a la UE, cuota deducible'),
-    (57, 'Rectificación de deducciones, base'), (58, 'Rectificación de deducciones, cuota'), (59, 'Compensaciones agrarias')])
-ANUALES = OrderedDict([  # y en diciembre, las del volumen de operaciones del año: el libro no dice cuáles son
+    (57, 'Rectificación de deducciones, base'), (58, 'Rectificación de deducciones, cuota'), (59, 'Compensaciones agrarias')]))
+ANUALES = OrderedDict([  # y en diciembre, las del volumen de operaciones del año, iguales en los dos: el libro no dice cuáles son
     (83, 'Exentas sin derecho a deducción, en el año'), (99, 'Ventas de bienes de inversión, en el año'),
     (79, 'Inmuebles y operaciones financieras no habituales, en el año'), (80, 'Operaciones en régimen general, en el año'),
     (93, 'Entregas intracomunitarias, en el año'), (94, 'Exportaciones y asimiladas, en el año')])
-DEVENGADAS = (26, 37)  # las que un ajuste puede mover dentro del total devengado…
-DEDUCIBLES = (46, 48, 50, 52, 54, 56, 58, 59, 60, 61)  # …y del deducible
+DEVENGADAS = _los_dos((26, 37))  # las que un ajuste puede mover dentro del total devengado…
+DEDUCIBLES = _los_dos((46, 48, 50, 52, 54, 56, 58, 59, 60, 61))  # …y del deducible
+NO_ESTAN_EN_EL_SII = _los_dos((60, 61))  # las regularizaciones: no son de ninguna factura
 
 
 def _d(x):
@@ -427,9 +450,10 @@ _ORDEN = ('general', 'ue_dev', 'isp_dev', 'modificacion', 'recargo', 'modif_reca
           'importacion_inv', 'ue', 'ue_inv', 'rectificacion', 'reagyp', 'isp', 'export', 'localizacion', 'oss_ns', 'oss')
 
 
-def calcular(facturas, codigos, ajustes=(), modelo='322'):
+def calcular(facturas, codigos, ajustes=(), modelo='322', saldo=(0, False)):
     """Las casillas de una sociedad en un mes. facturas: las suyas de ese mes (con la «clave» de cada línea); codigos: el
-    reparto. Devuelve {'filas': […], 'casillas': {nº: importe}, 'devengado', 'deducible', 'resultado', 'sin_confirmar'}."""
+    reparto; saldo, en el 303: (cuotas a compensar de meses anteriores, ¿pide la devolución?). Devuelve {'filas': […], 'casillas': {nº: importe},
+    'devengado', 'deducible', 'resultado', 'tipo' (de declaración, en el 303), 'sin_confirmar'}."""
     M, F, pendientes = CASILLAS[modelo], _Filas(), set()
     otros = {}  # los tipos sin fila propia, por orden de llegada
     for f in facturas:
@@ -477,16 +501,20 @@ def calcular(facturas, codigos, ajustes=(), modelo='322'):
                 cas[c - 1] = x['tipo']
     for a in ajustes:
         cas[a['casilla']] += Decimal(a['importe']) / 100
-    dev = sum(x['cuota'] for x in F.filas.values() if x['parte'] == 'dev') + _ajustado(ajustes, DEVENGADAS)
-    ded = sum(x['cuota'] for x in F.filas.values() if x['parte'] == 'ded') + _ajustado(ajustes, DEDUCIBLES)
-    cas[M['devengado']], cas[M['deducible']] = dev, ded
-    cas[63] = dev - ded + cas[76]
-    cas[64], cas[65] = Decimal(100), cas[63]
-    cas[68] = cas[65] + cas[77] - cas[66] + cas[67]
-    cas[70] = cas[68] - cas[112]  # la [69], lo que ya se declaró, solo va en las complementarias (presentar.py)
+    dev = sum(x['cuota'] for x in F.filas.values() if x['parte'] == 'dev') + _ajustado(ajustes, DEVENGADAS[modelo])
+    ded = sum(x['cuota'] for x in F.filas.values() if x['parte'] == 'ded') + _ajustado(ajustes, DEDUCIBLES[modelo])
+    cas[M['devengado']], cas[M['deducible']], tipo = dev, ded, ''
+    if modelo == '303':
+        cas[46] = dev - ded
+        cas, tipo = liquidar_303(cas, *saldo)
+    else:
+        cas[63] = dev - ded + cas[76]
+        cas[64], cas[65] = Decimal(100), cas[63]
+        cas[68] = cas[65] + cas[77] - cas[66] + cas[67]
+        cas[70] = cas[68] - cas[112]  # la [69], lo que ya se declaró, solo va en las complementarias (presentar.py)
     filas = sorted(F.filas.values(), key=lambda x: (_ORDEN.index(x['clave'].split(':')[1].split(' ')[0]), x['clave']))
-    return {'filas': filas, 'casillas': {k: v for k, v in sorted(cas.items()) if v or k in (38, 62, 63, 68, 70)}, 'devengado': dev,
-            'deducible': ded, 'resultado': cas[70], 'sin_confirmar': pendientes}
+    return {'filas': filas, 'casillas': {k: v for k, v in sorted(cas.items()) if v or k in M['siempre']}, 'devengado': dev,
+            'deducible': ded, 'resultado': cas[M['final']], 'tipo': tipo, 'sin_confirmar': pendientes}
 
 
 def _ajustado(ajustes, cuales):
@@ -657,6 +685,11 @@ def _clave_ajuste(nif, mes):
     return '%s|%s' % (nif, mes)
 
 
+def modelo_de(g, nif):
+    """El que presenta una sociedad: el 322 si está en el grupo de IVA y, si no, el 303."""
+    return '322' if nif in ((g['grupo'] or {}).get('sociedades') or ()) else '303'
+
+
 def ajustar(cfg, nif, mes, casilla, importe, motivo):
     """Añade un ajuste a mano a una casilla de una sociedad en un mes."""
     if nif not in {s['nif'] for s in cfg.get('sociedades') or []} or not re.fullmatch(r'20\d\d/(0[1-9]|1[0-2])', str(mes)):
@@ -666,16 +699,16 @@ def ajustar(cfg, nif, mes, casilla, importe, motivo):
     except (TypeError, ValueError):
         casilla = 0
     x = L.importe(str(importe or '').replace('−', '-'))
-    motivo = ' '.join(str(motivo or '').split())[:MAX_MOTIVO]
-    if casilla not in ajustables(mes):
+    motivo, d = ' '.join(str(motivo or '').split())[:MAX_MOTIVO], guardado(cfg)
+    modelo = modelo_de(d, nif)
+    if casilla not in ajustables(modelo, mes):
         raise ValueError('Elige la casilla que quieres ajustar.')
     if not x:
         raise ValueError('Escribe el importe del ajuste, por ejemplo 1.815,00 o -250,00.')
     if not motivo:
         raise ValueError('Escribe el motivo: es lo que explicará el ajuste cuando lo revises.')
-    d = guardado(cfg)
     d['ajustes'].setdefault(_clave_ajuste(nif, mes), []).append({
-        'casilla': casilla, 'importe': int(round(x * 100)), 'motivo': motivo, 'cuando': date.today().isoformat(), 'usuario': E.quien()['usuario']})
+        'modelo': modelo, 'casilla': casilla, 'importe': int(round(x * 100)), 'motivo': motivo, 'cuando': date.today().isoformat(), 'usuario': E.quien()['usuario']})
     _escribir(cfg, d)
 
 
@@ -691,13 +724,17 @@ def quitar_ajuste(cfg, nif, mes, i):
     return True
 
 
-def ajustables(mes):
+def ajustables(modelo, mes):
     """{casilla: nombre} de las que se pueden ajustar a mano en un mes."""
-    return {**NOMBRES, **ANUALES} if mes.endswith('/12') else NOMBRES
+    return {**NOMBRES[modelo], **ANUALES} if mes.endswith('/12') else NOMBRES[modelo]
 
 
-def ajustes_de(guardado, nif, mes):
-    return [a for a in guardado['ajustes'].get(_clave_ajuste(nif, mes)) or [] if a.get('casilla') in ajustables(mes)]
+def ajustes_de(g, nif, mes):
+    """Los ajustes de una sociedad en un mes, cada uno con su sitio («i»), para quitarlo. Los de antes de entrar en el grupo o de salir de él son de
+    casillas del otro modelo: no cuentan. Hasta la 0.2.55 solo los había del 322, y no lo decían."""
+    modelo = modelo_de(g, nif)
+    return [dict(a, i=i) for i, a in enumerate(g['ajustes'].get(_clave_ajuste(nif, mes)) or [])
+            if a.get('modelo', '322') == modelo and a.get('casilla') in ajustables(modelo, mes)]
 
 
 # ------------------------------------------------------------------ lo que enseña cada pantalla
@@ -746,25 +783,28 @@ def _datos(cfg, dir_cons):
     return d, por, ms, sii, reparto(cods, g), g
 
 
-def _en_grupo(g, nif):
-    return nif in ((g['grupo'] or {}).get('sociedades') or ())
+def del_mes(nif, mes, por, cods, g):
+    """Las casillas de una sociedad en un mes (calcular), del modelo que presenta, con sus ajustes y, en el 303, con las cuotas que le quedaran."""
+    from controlsii import presentar303 as T
+    modelo = modelo_de(g, nif)
+    s = T.saldo(g, nif, mes) if modelo == '303' else {'pendientes': 0, 'devolver': False}
+    return calcular(por.get((nif, mes)) or [], cods, ajustes_de(g, nif, mes), modelo, (s['pendientes'], s['devolver']))
 
 
 def _una(nif, mes, por, cods, del_sii, g):
     """El mes de una sociedad: sus casillas, la comprobación con el SII y si queda algo por revisar."""
-    fs, en_grupo = por.get((nif, mes)) or [], _en_grupo(g, nif)
-    aj = ajustes_de(g, nif, mes) if en_grupo else ()
-    r, c = calcular(fs, cods, aj), comprobar(fs, cods, del_sii.get(nif) or {})
+    fs, modelo, aj = por.get((nif, mes)) or [], modelo_de(g, nif), ajustes_de(g, nif, mes)
+    r, c = del_mes(nif, mes, por, cods, g), comprobar(fs, cods, del_sii.get(nif) or {})
     # y lo que se paga y lo que se deduce: las facturas pueden cuadrar y estar mal repartidas (una compra a la UE como si fuera de aquí,
     # una venta a ninguna casilla, el IVA que no se puede deducir, la prorrata sin aplicar…)
     ventas, compras = c['emitidas'], c['recibidas']
     totales = {'devengado': (r['devengado'], _d(ventas['sii'].get('devengado')) + _d(compras['sii'].get('devengado')), (ventas, compras)),
-               'deducible': (r['deducible'] - _ajustado(aj, (60, 61)), _d(compras['sii'].get('deducible')), (compras,))}
+               'deducible': (r['deducible'] - _ajustado(aj, NO_ESTAN_EN_EL_SII[modelo]), _d(compras['sii'].get('deducible')), (compras,))}
     totales = {k: {'libro': a, 'sii': b, 'ok': _redondeo(abs(a - b), sum(x['facturas'] for x in xs), sum(x['sii']['facturas'] for x in xs))}
                for k, (a, b, xs) in totales.items()}
     cuadra = all(x['ok'] for x in (*c.values(), *totales.values()))
     hay = bool(fs) or any(x['sii']['facturas'] for x in c.values())
-    return dict(r, facturas=len(fs), grupo=en_grupo, comprobacion=c, totales=totales, cuadra=cuadra,
+    return dict(r, facturas=len(fs), modelo=modelo, comprobacion=c, totales=totales, cuadra=cuadra,
                 estado='vacia' if not hay else 'lista' if cuadra and not r['sin_confirmar'] else 'revisar')
 
 
@@ -778,7 +818,7 @@ def _no_cuadra(x):
         n, s = x['facturas'], x['sii']['facturas']
         if not n or not s:
             out.append('%s: %s' % (LIBROS[lib], 'el libro no tiene ninguna factura y el SII, %s' % _miles(s) if not n
-                                   else 'el SII no tiene ninguna de las %s del libro' % _cuantas(n)))
+                                   else 'el SII no tiene la única factura del libro' if n == 1 else 'el SII no tiene ninguna de las %s del libro' % _cuantas(n)))
             continue
         difs = ['%s %s de %s' % (_eur(abs(v)), 'más' if v > 0 else 'menos', q) for v, q in ((x['dif_base'], 'base'), (x['dif_cuota'], 'IVA')) if abs(v) > TOL]
         out.append('%s: el libro tiene %s%s' % (LIBROS[lib], ' y '.join(difs), '' if n == s else ' (%s, y %s en el SII)' % (_cuantas(n), _miles(s))))
@@ -810,9 +850,9 @@ def _por_decir(d, progs, sociedades):
     return out + [{'clase': 'p-aviso', 'titulo': 'No puedo leer «%s»' % n['fichero'], 'detalle': n['motivo'], 'va': ''} for n in d['nuevos'] if not n['formato']]
 
 
-def _el_del_mes(r, en_grupo):
-    """El resultado de una sociedad en un mes. En un grupo es la [68], la que va al 353: antes de restar el pago a cuenta de carburantes."""
-    return r['casillas'][68] if en_grupo else r['resultado']
+def _el_del_mes(r, modelo):
+    """El resultado de una sociedad en un mes. El del 322 es la [68], la que va al 353: antes de restar el pago a cuenta de carburantes."""
+    return r['casillas'][68] if modelo == '322' else r['resultado']
 
 
 def resumen(cfg, dir_cons, mes=None, hoy=None):
@@ -832,9 +872,10 @@ def resumen(cfg, dir_cons, mes=None, hoy=None):
         x = _una(s['nif'], mes, por, cods, sumas, g)
         pendientes |= x['sin_confirmar']
         no_cuadra = _no_cuadra(x)
-        x = dict({k: x[k] for k in ('devengado', 'deducible', 'facturas', 'grupo', 'cuadra', 'estado', 'comprobacion')}, resultado=_el_del_mes(x, x['grupo']),
-                 nif=s['nif'], nombre=s['nombre'], dominante=s['nif'] == (g['grupo'] or {}).get('dominante'),
-                 antes=_el_del_mes(calcular(por.get((s['nif'], antes)) or [], cods, ajustes_de(g, s['nif'], antes) if x['grupo'] else ()), x['grupo']))
+        compensa = bool(x['modelo'] == '303' and x['casillas'].get(78))
+        x = dict({k: x[k] for k in ('devengado', 'deducible', 'facturas', 'modelo', 'cuadra', 'estado', 'comprobacion')}, resultado=_el_del_mes(x, x['modelo']),
+                 nif=s['nif'], nombre=s['nombre'], dominante=s['nif'] == (g['grupo'] or {}).get('dominante'), compensa=compensa,
+                 antes=_el_del_mes(del_mes(s['nif'], antes, por, cods, g), x['modelo']))
         if not x['cuadra']:
             avisos.append({'clase': 'p-mal', 'titulo': '%s: el libro y el SII no cuadran' % s['nombre'], 'detalle': no_cuadra,
                            'va': 'sociedad', 'nif': s['nif']})
@@ -845,16 +886,18 @@ def resumen(cfg, dir_cons, mes=None, hoy=None):
                        'detalle': 'Cuentan con lo que dice el SII de sus facturas. Se confirman una vez y valen para todos los meses', 'va': 'equivalencias',
                        'programa': suyos.pop() if len(suyos) == 1 else '', 'que': 'codigos'})
     avisos += por_decir + [{'clase': 'p-gris', 'titulo': a, 'detalle': '', 'va': ''} for a in d['avisos']]
-    del_mes = Counter(f['separada'] for s in cfg['sociedades'] for f in por.get((s['nif'], mes)) or [] if f['libro'] == 'E')
+    del_sii = Counter(f['separada'] for s in cfg['sociedades'] for f in por.get((s['nif'], mes)) or [] if f['libro'] == 'E')
     notas = ['%s de varios tipos de IVA %s en una sola línea de tu libro: %s con el desglose del SII.' % (
-        _cuantas(del_mes['tipos'], 'venta', 'ventas'), *(('viene', 'se separa') if del_mes['tipos'] == 1 else ('vienen', 'se separan')))] if del_mes['tipos'] else []
-    if del_mes['recargo']:
-        notas.append('El recargo de equivalencia de %s sale del SII: tu libro no lo trae.' % _cuantas(del_mes['recargo'], 'venta', 'ventas'))
-    con_ajustes = sum(1 for x in socs if x['grupo'] and ajustes_de(g, x['nif'], mes))
+        _cuantas(del_sii['tipos'], 'venta', 'ventas'), *(('viene', 'se separa') if del_sii['tipos'] == 1 else ('vienen', 'se separan')))] if del_sii['tipos'] else []
+    if del_sii['recargo']:
+        notas.append('El recargo de equivalencia de %s sale del SII: tu libro no lo trae.' % _cuantas(del_sii['recargo'], 'venta', 'ventas'))
+    con_ajustes, compensan = sum(1 for x in socs if ajustes_de(g, x['nif'], mes)), sum(x['compensa'] for x in socs)
     if con_ajustes:
         notas.append('El resultado incluye los ajustes a mano de %s.' % _cuantas(con_ajustes, 'sociedad', 'sociedades'))
+    if compensan:
+        notas.append('Al resultado de %s ya se le han restado las cuotas a compensar de meses anteriores.' % _cuantas(compensan, 'sociedad', 'sociedades'))
     limite = plazo(mes, festivos_nacionales({int(mes[:4]), int(mes[:4]) + 1}))
-    suyas = [x for x in socs if x['grupo']] or socs
+    suyas = [x for x in socs if x['modelo'] == '322'] or socs
     return {'meses': ms, 'mes': mes, 'texto_mes': texto_mes(mes), 'mes_antes': texto_mes(antes) if antes in ms else '',
             'sociedades': socs, 'avisos': avisos, 'grupo': g['grupo'], 'plazo': limite, 'quedan': (limite - hoy).days, 'pendientes': len(pendientes), 'notas': notas,
             'total': {k: sum((x[k] for x in suyas), Decimal(0)) for k in ('devengado', 'deducible', 'resultado', 'antes')}}
@@ -865,33 +908,38 @@ def _fila(x):
             'base': None if x['casillas'][0] is None else x['base'], 'cuota': x['cuota'] if x['parte'] != 'info' else None}
 
 
-def _por_ajuste(a):
+def _por_ajuste(a, modelo):
     """La fila que añade un ajuste a mano a su tabla."""
     imp, n = Decimal(a['importe']) / 100, a['casilla']
-    cuota = n in DEVENGADAS + DEDUCIBLES
+    cuota = n in DEVENGADAS[modelo] + DEDUCIBLES[modelo]
     return {'clave': '', 'texto': 'Ajuste a mano: ' + a['motivo'], 'casillas': [n], 'facturas': None, 'base': None if cuota else imp,
             'cuota': imp if cuota else None}
 
 
-BASES = {'dev': (25,), 'ded': (45, 47, 49, 53, 57), 'info': (71, 72, 120, 122)}
-CUOTAS = {'dev': DEVENGADAS, 'ded': DEDUCIBLES, 'info': ()}
+DE_CADA_PARTE = {'dev': _los_dos((25,)), 'ded': _los_dos((45, 47, 49, 53, 57)), 'info': _los_dos((71, 72, 120, 122))}  # las bases que se ajustan
 
 
-def _tablas(r, ajustes):
+def _tablas(r, ajustes, modelo):
     """Las filas de cada parte del modelo, con los ajustes a mano detrás."""
-    return {p: [_fila(x) for x in r['filas'] if x['parte'] == p] + [_por_ajuste(a) for a in ajustes if a['casilla'] in BASES[p] + CUOTAS[p]]
+    cuotas = {'dev': DEVENGADAS[modelo], 'ded': DEDUCIBLES[modelo], 'info': ()}
+    return {p: [_fila(x) for x in r['filas'] if x['parte'] == p] + [_por_ajuste(a, modelo) for a in ajustes if a['casilla'] in DE_CADA_PARTE[p][modelo] + cuotas[p]]
             for p, _ in PARTES}
 
 
-def _resultado(r, en_grupo):
-    """Cómo se llega del devengado y el deducible al resultado: [(texto, casilla, importe, es el final)]."""
-    c = r['casillas']
-    if not en_grupo:
-        return [('Resultado: devengado menos deducible', None, r['devengado'] - r['deducible'], True)]
-    out = [('Devengado menos deducible', 63, c[63], False), ('Atribuible al Estado, 100 %', 65, c.get(65, Decimal(0)), False)]
-    out[:0] = [(NOMBRES[76], 76, c[76], False)] if 76 in c else []
-    out += [(NOMBRES[n], n, c.get(n, Decimal(0)), False) for n in (77, 66, 67, 112) if n in c or n == 66]
-    return out + [('Resultado del 322', 70, c[70], True)]
+# del devengado y el deducible al resultado: (texto, casilla, cómo se calcula: con las demás casillas y {dev} y {ded}). Las que son un dato, None
+AL_RESULTADO = {'322': [
+    (NOMBRES['322'][76], 76, None), ('Devengado menos deducible', 63, '{dev}-{ded}+{76}'), ('Atribuible al Estado, 100 %', 65, '{63}'), (NOMBRES['322'][77], 77, None),
+    (NOMBRES['322'][66], 66, None), (NOMBRES['322'][67], 67, None), (NOMBRES['322'][112], 112, None), ('Resultado del 322', 70, '{65}+{77}-{66}+{67}-{112}')], '303': [
+    ('Devengado menos deducible', 46, '{dev}-{ded}'), (NOMBRES['303'][76], 76, None), ('Atribuible al Estado, 100 %', 66, '{46}+{76}'), (NOMBRES['303'][77], 77, None),
+    ('Cuotas a compensar de meses anteriores, aplicadas', 78, None), (NOMBRES['303'][68], 68, None), (NOMBRES['303'][112], 112, None),
+    ('Resultado del 303', 71, '{66}+{77}-{78}+{68}-{112}')]}
+
+
+def _resultado(c, modelo):
+    """Cómo se llega del devengado y el deducible al resultado: [{'texto', 'casilla', 'importe', 'formula', 'final'}]. Los datos, solo si los hay; las
+    cuotas a compensar, siempre."""
+    return [{'texto': t, 'casilla': n, 'importe': c.get(n, Decimal(0)), 'formula': f, 'final': n == CASILLAS[modelo]['final']}
+            for t, n, f in AL_RESULTADO[modelo] if f or n in c or n == (66 if modelo == '322' else 78)]
 
 
 def _otro_mes(x, nif, mes, por, sii):
@@ -954,32 +1002,31 @@ def ficha(cfg, dir_cons, nif, mes):
     s = next((s for s in cfg['sociedades'] if s['nif'] == nif), None)
     if s is None or mes not in ms:
         raise ValueError('No hay datos de esa sociedad en ese mes.')
-    x = _una(nif, mes, por, cods, indice.sumas_del_mes(dir_cons, mes), g)
-    aj = ajustes_de(g, nif, mes) if x['grupo'] else []
-    return {'nif': nif, 'nombre': s['nombre'], 'mes': mes, 'texto_mes': texto_mes(mes), 'grupo': x['grupo'], 'estado': x['estado'],
-            'tablas': _tablas(x, aj), 'devengado': x['devengado'], 'deducible': x['deducible'],
-            'resultado': [{'texto': t, 'casilla': c, 'importe': v, 'final': f} for t, c, v, f in _resultado(x, x['grupo'])],
+    x, modelo, aj = _una(nif, mes, por, cods, indice.sumas_del_mes(dir_cons, mes), g), modelo_de(g, nif), ajustes_de(g, nif, mes)
+    nombres = ajustables(modelo, mes)
+    return {'nif': nif, 'nombre': s['nombre'], 'mes': mes, 'texto_mes': texto_mes(mes), 'modelo': modelo, 'estado': x['estado'],
+            'tablas': _tablas(x, aj, modelo), 'devengado': x['devengado'], 'deducible': x['deducible'], 'resultado': _resultado(x['casillas'], modelo),
             'controles': _controles(nif, mes, x, por, cods, sii, dir_cons),
-            'ajustes': [dict(a, i=i, nombre=ajustables(mes)[a['casilla']], importe=Decimal(a['importe']) / 100) for i, a in enumerate(aj)],
-            'ajustables': [[n, t] for n, t in ajustables(mes).items()]}
+            'ajustes': [dict(a, nombre=nombres[a['casilla']], importe=Decimal(a['importe']) / 100) for a in aj],
+            'ajustables': [[n, t] for n, t in nombres.items()]}
 
 
 def facturas_de(cfg, dir_cons, nif, mes, claves):
     """Las facturas de una fila de la ficha, o de varias, con lo que pone cada una en ella."""
-    d, por, _, _, cods, _ = _datos(cfg, dir_cons)
+    d, por, _, _, cods, g = _datos(cfg, dir_cons)
     claves = {claves} if isinstance(claves, str) else set(claves or ())
     return [dict({k: d['facturas'][i][k] for k in ('numero', 'nombre', 'nif', 'fecha')}, base=b, cuota=_cent(c),
                  codigo=', '.join(OrderedDict.fromkeys(cods[p['clave']]['codigo'] for p in d['facturas'][i]['partes'])))
-            for x in calcular(por.get((nif, mes)) or [], cods)['filas'] if x['clave'] in claves for i, (b, c) in x['ids'].items()]
+            for x in del_mes(nif, mes, por, cods, g)['filas'] if x['clave'] in claves for i, (b, c) in x['ids'].items()]
 
 
 def _corchetes(*casillas):
     return ' '.join('[%d]' % c for c in casillas if c)
 
 
-def casillas_de(libro, concepto, tipos=()):
-    """A qué casillas del 322 va un concepto, escrito: «[23] [24] y [45] [46]». tipos: los de las líneas del código."""
-    M = CASILLAS['322']
+def casillas_de(modelo, libro, concepto, tipos=()):
+    """A qué casillas de un modelo va un concepto, escrito: «[23] [24] y [45] [46]». tipos: los de las líneas del código."""
+    M = CASILLAS[modelo]
     if libro == 'E':
         if concepto == 'general':
             return ', '.join(_corchetes(M['general'][t][0], M['general'][t][2]) if t in M['general'] else _corchetes(M['otros'][0][0], M['otros'][0][2])
@@ -992,24 +1039,37 @@ def casillas_de(libro, concepto, tipos=()):
     return (_corchetes(*M[dev]) + ' y ' if CONCEPTOS['R'][concepto][1] else '') + _corchetes(*M[ded])
 
 
-def con_grupo(g):
-    """¿Hay un grupo de IVA? Las casillas del 322 solo dicen algo a quien lo presenta."""
-    return bool((g['grupo'] or {}).get('sociedades'))
+def modelos_de(cfg, g, nifs):
+    """Qué modelos presentan unas sociedades: ['322'], ['303'] o los dos. Si tienes varias y aún no se ha dicho si hay un grupo de IVA, no se sabe: []."""
+    return [] if g['grupo'] is None and len(cfg.get('sociedades') or []) > 1 else [m for m in ('322', '303') if m in {modelo_de(g, n) for n in nifs}]
 
 
-def opciones(g):
-    """A qué puede ir un código de cada libro: [{'clave' (el concepto), 'texto', 'casillas', 'autoliquida'}]."""
-    return {lb: [{'clave': c, 'texto': t, 'casillas': casillas_de(lb, c) if con_grupo(g) else '', 'autoliquida': a} for c, (t, a) in cs.items()]
+def en_cada_modelo(modelos, escribe):
+    """Unas casillas, escritas con las de cada modelo que se presenta: «[45] [46]» o, si son los dos, «322: [45] [46] · 303: [28] [29]»."""
+    xs = [(m, escribe(m)) for m in modelos]
+    return ' · '.join('%s: %s' % x for x in xs if x[1]) if len(xs) > 1 else xs[0][1] if xs else ''
+
+
+def opciones(ms):
+    """A qué puede ir un código de cada libro: [{'clave' (el concepto), 'texto', 'casillas', 'autoliquida'}]. ms: los modelos que se presentan (modelos_de)."""
+    return {lb: [{'clave': c, 'texto': t, 'casillas': en_cada_modelo(ms, lambda m, lb=lb, c=c: casillas_de(m, lb, c)), 'autoliquida': a} for c, (t, a) in cs.items()]
             for lb, cs in CONCEPTOS.items()}
 
 
-def lista_reparto(cfg, dir_cons, programa=None):
-    """Los códigos de un programa contable (o de todos): a dónde va cada uno, lo que se propone y lo que está confirmado."""
+def casillas_de_los_abonos(ms):
+    """A dónde van los abonos: [los de ventas, los de compras]."""
+    return [en_cada_modelo(ms, lambda m, k=k: _corchetes(*CASILLAS[m][k])) for k in ('modificacion', 'rectificacion')]
+
+
+def lista_reparto(cfg, dir_cons, programa=None, modelos=None):
+    """Los códigos de un programa contable (o de todos): a dónde va cada uno, lo que se propone y lo que está confirmado. modelos: de cuáles se dicen las
+    casillas (si no, de los que presentan las sociedades que usan cada código)."""
     d, _, _, _, cods, g = _datos(cfg, dir_cons)
-    con = con_grupo(g)
     filas = [{'clave': k, 'libro': x['libro'], 'codigo': x['codigo'], 'facturas': x['en'][programa] if programa else len(x['ids']), 'base': x['base'], 'cuota': x['cuota'],
               'concepto': x['concepto'], 'propuesto': x['propuesto'], 'tipo': x['tipo'], 'confirmado': x['confirmado'], 'motivo': x['motivo'],
-              'texto': CONCEPTOS[x['libro']][x['concepto']][0], 'casillas': casillas_de(x['libro'], x['concepto'], x['tipos']) if con else '',
+              'texto': CONCEPTOS[x['libro']][x['concepto']][0],
+              'casillas': en_cada_modelo(modelos_de(cfg, g, x['sociedades']) if modelos is None else modelos,
+                                         lambda m, x=x: casillas_de(m, x['libro'], x['concepto'], x['tipos'])),
               'autoliquida': CONCEPTOS[x['libro']][x['concepto']][1]} for k, x in cods.items() if not programa or x['en'][programa]]
     filas.sort(key=lambda x: (x['libro'], -x['facturas'], x['codigo']))
     return {'filas': filas, 'sin_codigos': bool(filas) and all(x['clave'].endswith('|' + TODOS) for x in filas)}
@@ -1024,25 +1084,25 @@ def escribir_excel(cfg, dir_cons, nif, mes):
 
     from controlsii import informe as INF
     f = ficha(cfg, dir_cons, nif, mes)
-    d, por, _, _, cods, _ = _datos(cfg, dir_cons)
-    con = f['grupo']
-    filas = OrderedDict((x['clave'], x) for x in calcular(por.get((nif, mes)) or [], cods)['filas'])
+    d, por, _, _, cods, g = _datos(cfg, dir_cons)
+    modelo = f['modelo']
+    filas = OrderedDict((x['clave'], x) for x in del_mes(nif, mes, por, cods, g)['filas'])
     partes = dict(PARTES)
-    apuntes = [[partes[x['parte']], x['texto'], x['casillas'][0] if con else None, x['casillas'][1] if con else None,
+    apuntes = [[partes[x['parte']], x['texto'], x['casillas'][0], x['casillas'][1],
                 'Venta' if d['facturas'][i]['libro'] == 'E' else 'Compra', d['facturas'][i]['numero'], d['facturas'][i]['fecha'],
                 d['facturas'][i]['nombre'], d['facturas'][i]['nif'], ', '.join(OrderedDict.fromkeys(cods[p['clave']]['codigo'] for p in d['facturas'][i]['partes'])),
                 float(b), float(c)] for x in filas.values() for i, (b, c) in x['ids'].items()]
     wb = Workbook()
     ws = wb.active
-    ws.title = 'Casillas' if con else 'IVA del mes'
+    ws.title = 'Casillas'
     for c, a in zip('BCDEF', (58, 16, 10, 18, 18)):
         ws.column_dimensions[c].width = a
     INF._impresion(ws, 6, INF.FILA_CAB)
-    INF._titulo(ws, ('Modelo 322 de %s' if con else 'IVA de %s') % f['texto_mes'], '%s (%s)' % (f['nombre'], nif),
+    INF._titulo(ws, 'Modelo %s de %s' % (modelo, f['texto_mes']), '%s (%s)' % (f['nombre'], nif),
                 'Importes en euros, calculados con el libro de IVA')
     der, regla = Alignment(horizontal='right'), Border(top=INF.REGLA)
     cab = [INF._estilo(ws, INF._f(bold=True, color=INF.NAVY), INF.BANDA, Border(bottom=INF.REGLA), der if j > 1 else None) for j in range(5)]
-    ws.append([None] + [INF._celda(ws, t, cab[j]) for j, t in enumerate(('Concepto', 'Casillas' if con else None, 'Facturas', 'Base', 'Cuota'))])
+    ws.append([None] + [INF._celda(ws, t, cab[j]) for j, t in enumerate(('Concepto', 'Casillas', 'Facturas', 'Base', 'Cuota'))])
     texto, num, eur = INF._estilo(ws, INF._f()), INF._estilo(ws, INF._f(), alignment=der, number_format=INF.FMT_NUM), INF._estilo(
         ws, INF._f(), alignment=der, number_format=INF.FMT_EUR)
     grupo = INF._estilo(ws, INF._f(bold=True, color=INF.NAVY))
@@ -1061,12 +1121,12 @@ def escribir_excel(cfg, dir_cons, nif, mes):
         for x in xs:
             r = fila()  # los ajustes a mano no salen de los apuntes: su importe, tal cual
             base, cuota = ((None if x[k] is None else suma(col, parte, r) if x['clave'] else float(x[k])) for k, col in (('base', 'L'), ('cuota', 'M')))
-            ws.append([None, INF._celda(ws, x['texto'], texto), INF._celda(ws, _corchetes(*x['casillas']) if con else None, texto),
+            ws.append([None, INF._celda(ws, x['texto'], texto), INF._celda(ws, _corchetes(*x['casillas']), texto),
                        INF._celda(ws, x['facturas'], num), INF._celda(ws, base, eur), INF._celda(ws, cuota, eur)])
         if parte != 'info':
             r = fila()
             valor = INF.Formula('=ROUND(SUM(F%d:F%d),2)' % (r0, r - 1)) if xs else 0
-            ws.append([None, INF._celda(ws, 'Total ' + titulo.split(' ')[1], tot), INF._celda(ws, _corchetes(38 if parte == 'dev' else 62) if con else None, tot),
+            ws.append([None, INF._celda(ws, 'Total ' + titulo.split(' ')[1], tot), INF._celda(ws, _corchetes(CASILLAS[modelo]['devengado' if parte == 'dev' else 'deducible']), tot),
                        INF._celda(ws, None, tot), INF._celda(ws, None, tot), INF._celda(ws, valor, tot_eur)])
             totales[parte] = 'F%d' % r
         ws.append([])
@@ -1075,19 +1135,17 @@ def escribir_excel(cfg, dir_cons, nif, mes):
     fin = Border(top=INF.REGLA, bottom=Side(style='double', color=INF.NAVY))
     for x in f['resultado']:
         r, n = fila(), x['casilla']
-        celda = lambda k: donde.get(k, '0')  # noqa: E731
-        formula = {None: '=ROUND(%s-%s,2)' % (totales['dev'], totales['ded']), 63: '=ROUND(%s-%s+%s,2)' % (totales['dev'], totales['ded'], celda(76)),
-                   65: '=%s' % celda(63), 70: '=ROUND(%s+%s-%s+%s-%s,2)' % tuple(celda(k) for k in (65, 77, 66, 67, 112))}.get(n)
+        formula = x['formula'] and '=ROUND(%s,2)' % re.sub(r'\{(\w+)\}', lambda m: totales.get(m.group(1)) or donde.get(m.group(1), '0'), x['formula'])
         a, b = (INF._estilo(ws, INF._f(bold=True, color=INF.NAVY), INF.ARENA, fin),
                 INF._estilo(ws, INF._f(bold=True, color=INF.NAVY), INF.ARENA, fin, der, INF.FMT_EUR)) if x['final'] else (texto, eur)
-        ws.append([None, INF._celda(ws, x['texto'], a), INF._celda(ws, _corchetes(n) if n else None, a), INF._celda(ws, None, a), INF._celda(ws, None, a),
+        ws.append([None, INF._celda(ws, x['texto'], a), INF._celda(ws, _corchetes(n), a), INF._celda(ws, None, a), INF._celda(ws, None, a),
                    INF._celda(ws, INF.Formula(formula) if formula else float(x['importe']), b)])
-        donde[n] = 'F%d' % r
+        donde[str(n)] = 'F%d' % r
     cab = ['Parte', 'Concepto', 'Casilla de la base', 'Casilla de la cuota', 'Libro', 'Factura', 'Fecha', 'Cliente o proveedor', 'NIF', 'Código de IVA', 'Base', 'Cuota']
     INF._hoja(wb, 'Apuntes', cab, apuntes, [20, 44, 11, 11, 9, 22, 12, 38, 16, 26, 16, 16],
               {2: '0', 3: '0', 6: INF.FMT_FECHA, 10: INF.FMT_EUR, 11: INF.FMT_EUR}, nota='%s · %s' % (f['nombre'], f['texto_mes']),
               unidades='Cada factura del libro y a qué casillas va: lo que suma la hoja «%s»' % ws.title, rotulo='De qué facturas sale cada casilla')
     carpeta = (cfg.get('rutas') or {}).get('informes') or os.path.join(cfg['carpeta_datos'], C.SUB_INFORMES)
     ruta = os.path.join(carpeta, 'IVA de %s' % mes.replace('/', '-'), '%s %s.xlsx' % (
-        '322' if con else 'IVA', C.para_fichero('%s - %s' % (mes.replace('/', '-'), f['nombre']))[:90].strip(' -.')))
+        modelo, C.para_fichero('%s - %s' % (mes.replace('/', '-'), f['nombre']))[:90].strip(' -.')))
     return INF.guardar_libro(wb, ruta, otro_nombre=lambda r: '%s (otra copia)%s' % os.path.splitext(r))

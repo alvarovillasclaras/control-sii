@@ -1127,7 +1127,7 @@ class Api:
         return self._iva(lambda V, cfg, cons: dict(V.resumen(cfg, cons, mes), puede=not _no_puede(cfg, en_curso=False)))
 
     def iva_sociedad(self, nif, mes):
-        """El IVA de una sociedad en un mes: si está en el grupo, con la forma del 322 (hoja.py)."""
+        """El IVA de una sociedad en un mes, con la forma del modelo que presenta: el 322 o el 303 (hoja.py)."""
         def hacer(V, cfg, cons):
             from controlsii import hoja
             return dict(hoja.ficha(cfg, cons, nif, mes), puede=not _no_puede(cfg, en_curso=False))
@@ -1162,7 +1162,7 @@ class Api:
             return {'ruta': ruta}
         return self._iva(hacer)
 
-    # ---- los ficheros del 322 y del 353, y lo presentado (presentar.py)
+    # ---- los ficheros del 322, del 353 y del 303, y lo presentado (presentar.py y presentar303.py)
     def _presentar(self, hacer, escribe=False):
         from controlsii import presentar
         return self._iva(lambda V, cfg, cons: hacer(presentar, cfg, cons), escribe)
@@ -1182,24 +1182,42 @@ class Api:
     def iva_datos_353(self, mes, pendientes, devolver=False):
         return self._presentar(lambda P, cfg, cons: P.poner_mes(cfg, mes, pendientes, bool(devolver)), escribe=True)
 
+    def _303(self, hacer, escribe=False):
+        from controlsii import presentar303
+        return self._iva(lambda V, cfg, cons: hacer(presentar303, cfg, cons), escribe)
+
+    def iva_303(self, mes=None):
+        """Lo mismo que iva_presentar, de las sociedades que presentan el 303."""
+        return self._303(lambda T, cfg, cons: dict(T.pantalla(cfg, cons, mes), puede=not _no_puede(cfg, en_curso=False)))
+
+    def iva_datos_303(self, datos):
+        """De cada sociedad, si está en el REDEME, si lleva el SII porque quiere y su actividad: {nif: {…}}."""
+        return self._303(lambda T, cfg, cons: T.poner_datos(cfg, datos if isinstance(datos, dict) else {}), escribe=True)
+
+    def iva_saldo_303(self, nif, mes, pendientes, devolver=False):
+        """Las cuotas a compensar de meses anteriores de una sociedad ('' para tomarlas del 303 anterior) y si pide la devolución."""
+        return self._303(lambda T, cfg, cons: T.poner_mes(cfg, nif, mes, pendientes, bool(devolver)), escribe=True)
+
     def iva_justificante(self, nif, mes, numero):
-        """El justificante de un 322 escrito a mano; vacío, lo quita."""
+        """El justificante de un 322 o de un 303 escrito a mano; vacío, lo quita."""
         return self._presentar(lambda P, cfg, cons: P.poner_justificante(cfg, nif, mes, numero), escribe=True)
 
     def iva_ficheros(self, modelo, mes):
-        """Escribe los ficheros del 322 de cada sociedad o el del 353, y abre su carpeta."""
+        """Escribe los ficheros del 322 o del 303 de cada sociedad, o el del 353, y abre su carpeta."""
         def hacer(P, cfg, cons):
             from controlsii import extraer as X
-            r = (P.generar_353 if modelo == '353' else P.generar_322)(cfg, cons, mes)
+            from controlsii import presentar303 as T
+            r = {'353': P.generar_353, '303': T.generar}.get(modelo, P.generar_322)(cfg, cons, mes)
             X.abrir(r['carpeta'])
             return r
         return self._presentar(hacer)
 
     def iva_complementaria(self, modelo, nif, mes):
-        """Escribe la complementaria del 322 de una sociedad o la del 353 del grupo, y abre su carpeta."""
+        """Escribe la complementaria del 322 de una sociedad o la del 353 del grupo, o la rectificativa de un 303, y abre su carpeta."""
         def hacer(P, cfg, cons):
             from controlsii import extraer as X
-            r = P.generar_complementaria(cfg, cons, modelo, nif, mes)
+            from controlsii import presentar303 as T
+            r = T.generar_rectificativa(cfg, cons, nif, mes) if modelo == '303' else P.generar_complementaria(cfg, cons, modelo, nif, mes)
             X.abrir(r['carpeta'])
             return r
         return self._presentar(hacer)

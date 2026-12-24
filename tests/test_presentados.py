@@ -42,14 +42,39 @@ def test_un_353_presentado(tmp_path):
         (UNA, D('-4300.07'), None, '3220000000001'), (OTRA, 0, 90, '3220000000002'), (TERCERA, D('765432.10'), 100, '3220000000003')]
 
 
+def test_un_303_presentado(tmp_path):
+    c = {1: D(100), 3: D(4), 7: D(1000), 9: D(210), 14: D('-50.5'), 15: D('-10.6'), 168: D(10), 170: D('0.05'), 27: D('203.45'), 28: D(500), 29: D(105), 45: D(105), 46: D('98.45'), 59: D(3000),
+         62: D(9), 63: D('1.89'), 64: D('98.45'), 66: D('98.45'), 110: D(300), 78: D('98.45'), 87: D('201.55'), 112: D(7), 71: D(-7), 72: D(7)}
+    x = R.leer(Q.modelo_303(str(tmp_path / 'a.pdf'), '2026/11', UNA, 'ARBEA LOGISTICA SL', c, justificante='3031234567890', cuando='22-12-2026 a las 10:15:30', voluntario=True))
+    # los tipos van impresos en el formulario, lleve algo la fila o no
+    assert x['casillas'] == {**c, 2: 4, 5: 10, 8: 21, 157: D('1.75'), 169: D('0.5'), 20: D('1.4'), 23: D('5.2'), 65: 100}
+    assert {k: x[k] for k in ('modelo', 'mes', 'nif', 'nombre', 'redeme', 'voluntario', 'justificante', 'cuando', 'anterior', 'sin_actividad', 'entidades')} == {
+        'modelo': '303', 'mes': '2026/11', 'nif': UNA, 'nombre': 'ARBEA LOGISTICA SL', 'redeme': False, 'voluntario': True, 'justificante': '3031234567890',
+        'cuando': datetime(2026, 12, 22, 10, 15), 'anterior': '', 'sin_actividad': False, 'entidades': []}
+
+
+def test_diciembre_y_rectificativa_del_303(tmp_path):
+    c = {80: D(12000), 94: D(3), 88: D(12003), 69: D(-50), 70: D(100), 71: D(-150), 73: D(50), 111: D(100)}
+    x = R.leer(Q.modelo_303(str(tmp_path / 'a.pdf'), '2026/12', OTRA, 'ARBEA AGRO SL', c, anterior='3030000000009', actividad=('A03', '6512'), sin_actividad=True, redeme=True))
+    assert (x['anterior'], x['actividad'], x['redeme'], x['voluntario'], x['sin_actividad']) == ('3030000000009', ('A03', '6512'), True, False, True)
+    assert {k: x['casillas'].get(k) for k in c} == c
+
+
+def test_un_303_trimestral_no_es_de_quien_lleva_el_sii(tmp_path):
+    ruta = str(tmp_path / 'a.pdf')
+    una = [(416, 710, 'Ejercicio'), (452, 709.6, '2026'), (505, 710, 'Período'), (534, 709.6, '3T'), (40, 680, UNA), (145, 680, 'ARBEA')]
+    with pytest.raises(L.NoSeLee, match='Es un 303 trimestral'):
+        R.leer(Q.escribir(ruta, [Q._portada('303', '3031234567890', '20-10-2026 a las 10:15:30', UNA, 'ARBEA'), una]))
+
+
 def test_el_numero_de_una_casilla_puede_ir_en_vertical():
     assert R._casillas([(171, 724, '6'), (171, 718, '4'), (184, 720, '100,00'), (435, 737, '63'), (516, 735, '-1.234,50'), (20, 50, '7,00')]) == {64: 100, 63: D('-1234.5')}
 
 
 def test_lo_que_no_es_un_modelo_presentado(tmp_path):
     ruta = str(tmp_path / 'a.pdf')
-    for textos in ([(50, 700, 'Una factura')], [(304, 731, 'Modelo 303'), (62, 623, 'Número de justificante:'), (173, 623, ' 3030000000001')], [(304, 731, 'Modelo 322')]):
-        with pytest.raises(L.NoSeLee, match='No es el PDF de un 322 ni de un 353 presentado'):
+    for textos in ([(50, 700, 'Una factura')], [(304, 731, 'Modelo 390'), (62, 623, 'Número de justificante:'), (173, 623, ' 3900000000001')], [(304, 731, 'Modelo 322')]):
+        with pytest.raises(L.NoSeLee, match='No es el PDF de un 322, un 353 o un 303 presentado'):
             R.leer(Q.escribir(ruta, [textos]))
     # la portada se lee y el formulario no: se dice su justificante, para escribirlo a mano
     with pytest.raises(L.NoSeLee, match='Su justificante es el 3221234567890: puedes escribirlo a mano'):

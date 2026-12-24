@@ -51,7 +51,7 @@ E.quien = lambda: {'pc': 'PC-FISCAL', 'usuario': 'Ana'}  # quien descarga, inven
 E.documentos = lambda: os.path.join(DEMO, 'luis', 'Documentos')
 CARPETA_LUIS = r'C:\Users\luis\Arbea\Fiscal - Documentos\Control SII'  # la que se ve en pantalla
 SALIDA = os.path.join(RAIZ, 'docs', 'capturas')
-PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'sanciones', 'sanciones-ficha', 'intragrupo', 'iva', 'iva-casillas', 'iva-ficheros', 'iva-353', 'equivalencias',
+PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'sanciones', 'sanciones-ficha', 'intragrupo', 'iva', 'iva-casillas', 'iva-ficheros', 'iva-353', 'iva-303', 'equivalencias',
              'cartas-ficha', 'sociedades', 'ayuda-sii', 'equipo', 'unirse']
 # solo si se piden (para revisar avisos, no van al README): el de consulta mientras descarga el otro ordenador, el
 # que descargaba antes cuando otro ha tomado el relevo, qué sociedades descargar, la descarga esperando los
@@ -311,10 +311,12 @@ def iva_del_mes(cfg):
 
 def presentar_iva(cfg, mes):
     """Los modelos del grupo: los del mes anterior, presentados, y los de este, a medias: cuatro 322 con su PDF, uno con una compra deducida dos
-    veces, y los otros dos por presentar. Devuelve los PDF que faltan por añadir."""
+    veces, y los otros dos por presentar. Y de la que no está en el grupo, su 303 del mes anterior, que dejó cuotas por compensar. Devuelve los PDF del
+    grupo que faltan por añadir."""
     from controlsii import extraer as X
     from controlsii import iva as V
     from controlsii import presentar as PR
+    from controlsii import presentar303 as P303
     cons, dominante, carpeta, faltan = X.carpeta_consolidado(cfg), GRUPO[0][1], os.path.join(DEMO, 'pdf'), []
     os.makedirs(carpeta)
     for m in (V._mes_antes(mes), mes):
@@ -332,6 +334,10 @@ def presentar_iva(cfg, mes):
                                    justificante='353%d000204060' % (ANIO % 10), cuando='20-%02d-%d a las 09:30:00' % (int(m[5:7]) + 1, ANIO)))
         PR.anadir(cfg, hechos if m != mes else hechos[:4])
         faltan = hechos[4:]
+    fuera, antes = GRUPO[6][1], V._mes_antes(mes)
+    P303.poner_mes(cfg, fuera, antes, '14.850,00')
+    PR.anadir(cfg, [Q.modelo_303(os.path.join(carpeta, '303 %s.pdf' % antes.replace('/', '-')), antes, fuera, GRUPO[6][0], P303.Mes(cfg, cons, antes).casillas(fuera),
+                                 justificante='303%d000417305' % (ANIO % 10), cuando='19-%02d-%d a las 12:05:00' % (int(antes[5:7]) + 1, ANIO))])
     return faltan
 
 
@@ -644,7 +650,8 @@ def grabar(cfg):
     a.iva_ficheros('322', mes)
     distribucion = GRUPO[2][1]  # la que se presentó con otro importe
     grabado['iva'] = {'mes': a.iva_mes(mes), 'nif': distribucion, 'ficha': a.iva_sociedad(distribucion, mes), 'presentar': a.iva_presentar(mes),
-                      'el353': a.iva_presentar('%s/%02d' % (mes[:4], int(mes[5:7]) - 1))}  # el del mes anterior, ya presentado
+                      'el353': a.iva_presentar('%s/%02d' % (mes[:4], int(mes[5:7]) - 1)),  # el del mes anterior, ya presentado
+                      'el303': a.iva_sociedad(GRUPO[6][1], mes)}  # la que no está en el grupo
     grabado['equivalencias'] = a.equivalencias()
     grabado['r347'] = {'clave': clave, 'lista': lista, 'fichas': {f['clave']: a.ficha347(f['clave']) for f in lista['filas']}}
     celda = tarde_al_sii(cfg)
@@ -692,7 +699,7 @@ window.pywebview = { api: {
   opciones_datos: () => copia(DEMO.opciones), facturas: () => copia(DEMO.facturas),
   intragrupo: () => copia(DEMO.intragrupo), comparacion: () => copia(DEMO.comparacion),
   estadisticas: () => copia(DEMO.estadisticas),
-  iva_mes: () => copia(DEMO.iva.mes), iva_sociedad: () => copia(DEMO.iva.ficha), iva_presentar: () => copia(PANTALLA === 'iva-353' ? DEMO.iva.el353 : DEMO.iva.presentar), equivalencias: () => copia(DEMO.equivalencias),
+  iva_mes: () => copia(DEMO.iva.mes), iva_sociedad: () => copia(PANTALLA === 'iva-303' ? DEMO.iva.el303 : DEMO.iva.ficha), iva_presentar: () => copia(PANTALLA === 'iva-353' ? DEMO.iva.el353 : DEMO.iva.presentar), equivalencias: () => copia(DEMO.equivalencias),
   respuestas347: () => copia(DEMO.r347.lista), ficha347: (k) => copia(DEMO.r347.fichas[k]),
   sanciones: () => copia(DEMO.sanciones.todo), sancion_facturas: (nif, t) => copia(DEMO.sanciones.fichas[nif + ' ' + t]), sancion_plazos: () => copia(DEMO.sanciones.plazos),
   marcar_revisadas: (claves, si, nota) => {  // como revisadas.py, sobre los datos de la captura
@@ -786,6 +793,7 @@ setTimeout(async () => {
     await ir('iva', 'vista');
     await new Promise((r) => setTimeout(r, 50));
     if (PANTALLA === 'iva-casillas') await verSociedad(DEMO.iva.nif);
+    if (PANTALLA === 'iva-303') await verSociedad(DEMO.iva.el303.nif);
     if (PANTALLA === 'iva-353') verPres('el353');
     if (PANTALLA === 'iva-ficheros') {
       verPres('presentar');
@@ -848,7 +856,7 @@ def edge():
     sys.exit('No encuentro Microsoft Edge')
 
 
-ALTO = {'inicio': 1200, 'sanciones': 1288, 'sanciones-ficha': 1076, 'iva': 1230, 'iva-casillas': 1368, 'iva-ficheros': 1220, 'cartas-ficha': 1290}  # más altas: que se vea todo
+ALTO = {'inicio': 1200, 'sanciones': 1288, 'sanciones-ficha': 1076, 'iva': 1254, 'iva-casillas': 1368, 'iva-ficheros': 1220, 'iva-303': 1368, 'cartas-ficha': 1290}  # más altas: que se vea todo
 
 
 def _entera(png):
