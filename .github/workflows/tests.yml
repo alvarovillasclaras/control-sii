@@ -12,6 +12,8 @@ permissions:
 # Las acciones van fijadas por el commit exacto (con la versión al lado), no por una etiqueta que su dueño puede mover:
 # así nadie puede cambiar lo que se ejecuta aquí sin que cambie este fichero. checkout no guarda las credenciales en el
 # repositorio descargado: estas pruebas no suben nada.
+# La regla «Rama main» de GitHub exige estas cuatro pruebas por su nombre exacto. Si cambia un nombre o una versión de
+# Python, hay que cambiar también la regla, o los pull requests se quedan esperando una prueba que ya no existe.
 jobs:
   tests:
     name: Python ${{ matrix.python }} (Windows)
