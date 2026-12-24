@@ -248,6 +248,30 @@ def test_la_columna_del_codigo_la_dice_la_persona(dos):
     assert [x['codigo'] for x in _agro(cfg, cons)['codigos']] == ['S1', 'IVA 21 % · compras a otros países de la UE, según el SII']
 
 
+def test_la_columna_de_las_que_no_se_envian_al_sii(dos):
+    """Se reconoce por su título; si el programa la llama de otra forma, la dice la persona. El programa sigue siendo el mismo."""
+    cfg, cons = dos
+    aprender(cfg, cons)
+    V.confirmar(cfg, _log(cfg, cons)['codigos'])
+    antes, carpeta = _log(cfg, cons), os.path.join(cfg['rutas']['libros_contables'], B.SOC['carpeta'])
+    assert _columna(antes['formatos'][0], 'excluida') == []
+    fila = _fila_log(LOG[0])[:1] + ['V-8'] + _fila_log(LOG[0])[2:]
+    _csv(os.path.join(carpeta, 'Listado diciembre.csv'), [CAB + ['No enviar al SII'], fila + ['Sí']])
+    ahora = _log(cfg, cons)
+    assert ahora['id'] == antes['id'] and len(ahora['formatos']) == 1 and ahora['formatos'][0]['ficheros'] == 2 and not ahora['faltan']['columnas']
+    f = ahora['formatos'][0]
+    assert (f['fichero'], [f['titulos'][i] for i in _columna(f, 'excluida')], f['ejemplos'][-1]) == ('Listado diciembre.csv', ['No enviar al SII'], 'Sí')
+    excluidas = lambda: [f['numero'] for f in V.leer(cfg)['facturas'] if f['excluida']]  # noqa: E731
+    assert excluidas() == ['V-8']
+    Q.guardar_columnas(cfg, f['firma'], {'excluida': []})
+    assert excluidas() == []
+    # con otro título es un formato nuevo del mismo programa
+    _csv(os.path.join(carpeta, 'Listado diciembre.csv'), [CAB + ['Fuera'], fila + ['X']])
+    f = next(f for f in _log(cfg, cons)['formatos'] if f['nuevo'])
+    Q.guardar_columnas(cfg, f['firma'], dict(LAS_SUYAS, excluida=[len(CAB)]))
+    assert excluidas() == ['V-8'] and _log(cfg, cons)['id'] == antes['id']
+
+
 def test_que_documentos_son_abonos(dos):
     """«AC» no dice que sea un abono y viene en positivo: sin decirlo, sería una venta más."""
     cfg, cons = dos

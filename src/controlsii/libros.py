@@ -93,6 +93,7 @@ CAMPOS = OrderedDict([
 CODIGO_IVA = ['codigo iva', 'cod iva', 'codigo impuesto', 'cod impuesto', 'codigo impuestos', 'indicador iva', 'indicador impuestos',
               'indicador impuesto', 'ind impuestos', 'ii', 'tax code', 'vat code', 'tax item', 'impuestos', 'taxes', 'clave iva',
               'vat prod posting group', 'grupo registro iva prod', 'grupo contable iva prod', 'grupo iva producto', 'vat posting group']
+SI = {'si', 's', 'yes', 'y', 'true', 't', 'verdadero', 'x', '1'}  # una casilla marcada
 FECHAS = ('fecha', 'fecha_contable')  # basta con una de las dos
 SOLO_EXACTA = ('serie',)  # «No.Serie» de Business Central es un código de serie, no la serie de la factura
 IMPORTES = ('base', 'cuota', 'recargo', 'total')
@@ -420,6 +421,8 @@ def proponer_columnas(cabecera):
     """Para cada campo, el índice de la columna que mejor encaja (o None). Primero los sinónimos de varias palabras
     (exactos y luego contenidos) y después los de una: «Fecha de expedición de la factura» gana a «Fecha»."""
     cols = [norm_cab(c) for c in cabecera]
+    if _la_que_excluye(cabecera) is not None:
+        cols[_la_que_excluye(cabecera)] = ''  # «Factura excluida del SII» no es el número de la factura
     asignadas, res = set(), {}
 
     def libre(i, campo):
@@ -461,6 +464,17 @@ def proponer_columnas(cabecera):
 def firma(cabecera):
     t = '|'.join(norm_txt(c) for c in cabecera if norm_txt(c))
     return hashlib.sha1(t.encode()).hexdigest()[:16]
+
+
+def _la_que_excluye(cabecera):
+    """La columna que, por su título, marca las facturas que no se envían al SII, o None: «Excluir de la exportación» (NetSuite), «Ignore in
+    SII» (Business Central), «No enviar al SII»… No va en CAMPOS por lo mismo que la del código de IVA."""
+    for i, c in enumerate(cabecera):
+        t = set(norm_cab(c).split())
+        if any(w.startswith(('exclui', 'exclud', 'ignor', 'omit')) for w in t) and t & {'sii', 'exportacion', 'export', 'envio', 'reporting'} or \
+                'sii' in t and t & {'no', 'not'} and t & {'enviar', 'exportar', 'send', 'export'}:
+            return i
+    return None
 
 
 # ------------------------------------------------------------------ perfiles (formatos ya conocidos)
@@ -556,17 +570,21 @@ class Formato:
             cab = unir_cabeceras(cab, filas[self.ifila + 1])
             self.ifila += 1  # los datos empiezan debajo de la segunda fila de títulos
         self.cabecera = ['' if c is None else str(c).strip() for c in cab]
-        self.firma = firma(self.cabecera)
-        perfil = cargar_perfiles().get(self.firma)
+        self.firma, perfiles, i = firma(self.cabecera), cargar_perfiles(), _la_que_excluye(self.cabecera)
+        if i is not None and self.firma not in perfiles:
+            # el listado de siempre con la columna de las que no se envían al SII es el mismo formato: no hay que volver a preguntar por él
+            self.firma = firma(self.cabecera[:i] + self.cabecera[i + 1:])
+        perfil = perfiles.get(self.firma)
         self.conocido = perfil is not None
         self.mapa_libro = (perfil or {}).get('valores_libro', {})
         self.mapa_sociedad = (perfil or {}).get('valores_sociedad', {})  # valor normalizado -> NIF o '-'
         self.soc_por_valor = None
         self.signos = dict((perfil or {}).get('signos', {}))  # {'E': 1 | -1, 'R': 1 | -1, 'cuota_E': …}
-        # lo que ha dicho la persona en «Equivalencias»: qué documentos son abonos (valor normalizado -> bool) y el título de la
-        # columna con el código de IVA ('' si no hay ninguna; None, si no lo ha dicho)
+        # lo que ha dicho la persona en «Equivalencias»: qué documentos son abonos (valor normalizado -> bool) y los títulos de la
+        # columna con el código de IVA y de la que marca las que no se envían al SII ('' si no hay ninguna; None, si no lo ha dicho)
         self.abonos = dict((perfil or {}).get('abonos', {}))
         self.codigo_iva = (perfil or {}).get('codigo_iva')
+        self.excluida = (perfil or {}).get('excluida')
         if perfil:
             self.columnas = {}
             for k, v in perfil['columnas'].items():
@@ -931,6 +949,8 @@ class Formato:
             perfil['abonos'] = self.abonos
         if self.codigo_iva is not None:
             perfil['codigo_iva'] = self.codigo_iva
+        if self.excluida is not None:
+            perfil['excluida'] = self.excluida
         guardar_perfil(self.firma, perfil)
 
 
@@ -1038,6 +1058,19 @@ def columna_codigo(fmt):
     return None
 
 
+def columna_excluida(fmt):
+    """La columna que marca las facturas que no se envían al SII, o None si el libro no la trae: la que haya dicho la persona o, si no, la
+    que lo parezca por su título."""
+    if fmt.excluida is not None:
+        return fmt.columna_de(fmt.excluida) if fmt.excluida else None
+    return _la_que_excluye(fmt.cabecera)
+
+
+def marcada(v):
+    """¿Dice que sí una casilla? «Sí», «Yes», «T», «X», 1, VERDADERO, una marca de verificación…"""
+    return norm_txt(_texto(v)) in SI or any(c in '✓✔☑' for c in str(v))
+
+
 def mes_iva(l):
     """'2026/11': el mes en el que cuenta una línea para el IVA. En las emitidas, el de la factura; en las recibidas, el de su registro."""
     d = (l['fecha'] if l['libro'] == 'E' and l['fecha_real'] else l['f_contab']) or l['fecha']
@@ -1078,7 +1111,8 @@ def lineas_de(fmt):
     """Las filas del fichero que llevan importes, ya entendidas, sean de la sociedad que sean: ([(nº de fila, fila, base, cuota, recargo,
     total, número, número del proveedor, los demás datos)], cuántas se quedan fuera por no llevar número). Se mira una vez: el libro de
     un grupo se lee una vez por sociedad."""
-    k, col = repr(sorted(fmt.columnas.items())), fmt.columnas
+    col, i_excluida = fmt.columnas, columna_excluida(fmt)
+    k = repr((sorted(col.items()), i_excluida))
     if getattr(fmt, '_lineas', (None,))[0] == k:
         return fmt._lineas[1]
 
@@ -1115,7 +1149,8 @@ def lineas_de(fmt):
         num_prov = sin_tipo_documento(_texto(celda(f, 'numero_proveedor')))
         datos = {'serie': _texto(celda(f, 'serie')), 'nif': _texto(celda(f, 'nif')) or _texto(celda(f, 'nif_ue')),
                  'pais': _texto(celda(f, 'pais')), 'fx': celda(f, 'fecha'), 'fc': celda(f, 'fecha_contable'),
-                 'nombre': _texto(celda(f, 'nombre')), 'libro': celda(f, 'libro'), 'sociedad': celda(f, 'sociedad')}
+                 'nombre': _texto(celda(f, 'nombre')), 'libro': celda(f, 'libro'), 'sociedad': celda(f, 'sociedad'),
+                 'excluida': f[i_excluida] if i_excluida is not None and i_excluida < len(f) else None}
         if not numero and not num_prov:
             if anterior is None:
                 sin_num += 1
@@ -1187,7 +1222,8 @@ def extraer(fmt, libro, sociedad, con_partes=False):
         fx, fc = fmt.fecha(datos['fx']), fmt.fecha(datos['fc'])
         linea = {'fila': n, 'libro': lb, 'numero': num, 'numero_alt': alt, 'fecha': fx or fc, 'f_contab': fc,
                  'fecha_real': fx is not None, 'nif': nif, 'nombre': datos['nombre'], 'base': base or 0.0,
-                 'cuota': cuota or 0.0, 'recargo': recargo or 0.0, 'total': total, 'documento': _texto(datos['libro'])}
+                 'cuota': cuota or 0.0, 'recargo': recargo or 0.0, 'total': total, 'documento': _texto(datos['libro']),
+                 'excluida': marcada(datos['excluida'])}
         if con_partes:
             linea['pares'], linea['codigo'] = pares, _texto(f[i_codigo]) if i_codigo is not None and i_codigo < len(f) else ''
         lineas.append(linea)
@@ -1229,6 +1265,7 @@ def extraer(fmt, libro, sociedad, con_partes=False):
                          'numero_alt': ls[0]['numero_alt'], 'nombre': ls[0]['nombre'], 'fecha': ls[0]['fecha'],
                          'f_contab': ls[0]['f_contab'], 'fecha_real': ls[0]['fecha_real'], 'base': base, 'cuota': cuota,
                          'recargo': recargo, 'total': total, 'total_real': bool(totales), 'lineas': len(ls),
+                         'excluida': all(l['excluida'] for l in ls),  # si solo lo está una línea, la factura sí se envía
                          'origen': '%s (fila %d)' % (fmt.nombre_fuente, ls[0]['fila'])})
         if con_partes:
             facturas[-1]['mes'], facturas[-1]['documento'] = aparte

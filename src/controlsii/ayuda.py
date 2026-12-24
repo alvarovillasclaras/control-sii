@@ -169,12 +169,14 @@ def guia(cfg):
                 ('h', 'El resultado'),
                 _tabla(['Resultado', 'Qué quiere decir'],
                        ['Correcta', 'está en el SII con los mismos importes (con 2 céntimos de margen)'],
-                       ['Importe distinto', 'está en el SII, pero la cuota o el total no coinciden'],
+                       ['Importe distinto', 'está en el SII, pero la cuota o el total no coinciden: el detalle dice qué tiene cada '
+                                            'uno y la diferencia'],
                        ['Pendiente en plazo', 'aún no está en el SII, pero no han pasado 4 días hábiles (8 si las facturas '
                                               'de ese cliente las expide un tercero o el propio cliente)'],
                        ['Fuera de plazo', 'no está en el SII y ya ha pasado ese plazo'],
                        ['Solo en el SII', 'está en el SII pero no en tu libro de IVA'],
-                       ['Proveedor que no tenemos', 'un proveedor la ha declarado a tu nombre y no está en tu contabilidad']),
+                       ['Proveedor que no tenemos', 'un proveedor la ha declarado a tu nombre y no está en tu contabilidad'],
+                       ['Excluida del SII', 'no está en el SII porque tu contabilidad la marca para no enviarla: no hay que revisarla']),
                 ('p', 'El plazo se cuenta desde la fecha de la factura en las emitidas y desde la fecha contable de tu libro '
                       'en las recibidas. La AEAT cuenta las recibidas desde el día en que entraron en tu programa: si las '
                       'contabilizas con otra fecha, el plazo real puede acabar antes o después.'),
@@ -185,6 +187,11 @@ def guia(cfg):
                       'queda en `%s`.' % r['informes']),
                 ('p', 'Qué hacer con una factura que está mal en el SII lo tienes en la ayuda sobre el SII, en «Corregir '
                       'facturas y registros»; y cómo se cuentan los plazos, en «Plazos de envío».'),
+                ('h', 'Las que no se envían al SII'),
+                ('p', 'Si tu programa marca las facturas que no van al SII, como hace NetSuite con «Excluir de la exportación», añade esa '
+                      'columna al libro que exportas. Se reconoce sola, sin volver a preguntarte por el formato, y las marcadas dejan de '
+                      'salir fuera de plazo o pendientes: están aparte, en «Excluidas del SII». Si la columna se llama de otra forma, di '
+                      'cuál es en **Equivalencias**.'),
                 ('h', 'Las que ya has revisado'),
                 ('p', 'Si una factura está bien así, o ya sabes lo que le pasa, marca su casilla: deja de contar aquí, en el '
                       'Inicio y en el aviso de la descarga. Puedes añadir una nota con el motivo.'),
@@ -248,7 +255,8 @@ def guia(cfg):
                 ('nota', '**Beta**: esta pantalla está en desarrollo y puede cambiar.'),
                 _tabla(['Parte', 'Qué se dice'],
                        ['Códigos de IVA', 'a qué casillas del modelo va cada código de tu programa'],
-                       ['Columnas', 'qué columna es cada dato y en cuál está el código de IVA'],
+                       ['Columnas', 'qué columna es cada dato, en cuál está el código de IVA y cuál marca las facturas que no se envían '
+                                    'al SII'],
                        ['Documentos', 'qué documentos son ventas, compras o abonos, y cuáles no se leen'],
                        ['Sociedades', 'de qué sociedad es cada nombre, si un solo libro trae las de todas']),
                 ('h', 'Un libro de un formato nuevo'),
@@ -409,7 +417,8 @@ def guia(cfg):
                 ('p', 'Mira si el libro está en la carpeta de la sociedad correcta, o si incluye meses que aún no se han '
                       'descargado del SII (el aviso de la comparación te lo indica). Si lo que falla es cómo se guardó un tipo de '
                       'factura o una sociedad, al comparar te propone corregirlo. Si una factura sí se envió, revisa el '
-                      'número: se compara sin espacios ni signos, pero tiene que ser el mismo.'),
+                      'número: se compara sin espacios ni signos, pero tiene que ser el mismo. Y si son facturas que no se envían, añade '
+                      'al libro la columna que lo dice: está en «Comparar con mi contabilidad».'),
                 ('h', 'Qué festivos cuenta el plazo'),
                 ('p', 'Los nacionales, que son los que descuenta la AEAT, calculados para cualquier año (incluido el Viernes '
                       'Santo). El plazo acaba con su último día hábil: lo que se envía el fin de semana o el festivo siguiente '

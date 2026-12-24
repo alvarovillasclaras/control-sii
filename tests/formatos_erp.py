@@ -290,7 +290,8 @@ def _netsuite(fmt, libro, facturas):
                         'VAT_ES:' + codigo,
                         '%.2f%%' % tipo_iva, b, signo_cuota * c, f['total'], signo_cuota * impuesto_total,
                         fecha_txt(fecha_libro(f, libro), fmt['fecha']), fecha_txt(fecha_libro(f, libro), fmt['fecha']),
-                        'Servicios de transporte' if libro == 'E' else None, 'Primary Accounting Book'])
+                        'Servicios de transporte' if libro == 'E' else None, 'Primary Accounting Book'] + (
+                            ['Yes' if f.get('excluida') else 'No'] if fmt.get('excluye') else []))
     # los valores que empiezan por «-» llevan un apóstrofo delante (para que Excel no los tome por fórmulas)
     return [[("'%.2f" % v) if isinstance(v, float) and v < 0 else v for v in r] for r in out]
 
@@ -598,3 +599,6 @@ FORMATOS.update({
         'columnas': SAGE200, 'generar': _sage200,
     },
 })
+
+# el de NetSuite con la columna que marca las facturas que no se envían al SII («Excluir de la exportación» en español)
+NETSUITE_EXCLUYE = dict(FORMATOS['netsuite'], columnas=NETSUITE + [('Exclude from Export', None)], excluye=True)

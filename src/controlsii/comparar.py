@@ -388,6 +388,8 @@ def ejecutar(cfg, programada=False, hoy=None, revisar=False):
     nom = {s['nif']: s['nombre'] for s in sociedades}
     por_fichero, raro = {}, False
     for r in res:
+        if r['resultado'] == X.EXCLUIDA:
+            continue  # no tiene que estar en el SII
         k = (r['nif_tit'], r['origen'].rsplit(' (fila', 1)[0])
         t = por_fichero.setdefault(k, [0, 0, 0])
         t[0] += 1
@@ -450,8 +452,10 @@ def resumen(d, excel):
         ['Solo en el SII', t['solo_en_sii']],
         ['[red]De proveedores que no tenemos[/]', t['proveedores_no_tenemos']],
     ] + ([['De proveedores, posteriores a tu libro', t['proveedores_posteriores']]] if t['proveedores_posteriores'] else [])
+      + ([['Excluidas del SII en tu contabilidad', t['excluidas']]] if t.get('excluidas') else [])
       + ([['Ya revisadas (no cuentan arriba)', R.cuantas(d)]] if vistas else []), justificar={1: 'right'})
     if t['fuera_de_plazo'] == 0 and t['importe_distinto'] == 0:
-        ui.ok('Todo lo de la contabilidad está en el SII%s.' % (
-            ', salvo lo que ya has revisado' if vistas.get('fuera_de_plazo') or vistas.get('importe_distinto') else ''))
+        salvo = [que for que, hay in (('lo que ya has revisado', vistas.get('fuera_de_plazo') or vistas.get('importe_distinto')),
+                                      ('lo que tu contabilidad excluye', t.get('excluidas'))) if hay]
+        ui.ok('Todo lo de la contabilidad está en el SII%s.' % (', salvo ' + ' y '.join(salvo) if salvo else ''))
     ui.texto('Informe: [bold]%s[/]' % excel)

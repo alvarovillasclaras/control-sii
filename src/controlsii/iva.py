@@ -879,7 +879,8 @@ def _otro_mes(x, nif, mes, por, sii):
     """Dónde está la factura que falta en el libro o en el SII: en otro mes, si la hay."""
     if x['que'] == 'solo_libro':
         visto = sii.busca(x['f'])
-        return 'No está en el SII' if not visto else 'En el SII está en %s' % texto_mes(visto[3])
+        return 'En el SII está en %s' % texto_mes(visto[3]) if visto else \
+            'No está en el SII: tu contabilidad la marca para no enviarse' if x['f'].get('excluida') else 'No está en el SII'
     lib = 'E' if x['libro'] == 'emitidas' else 'R'
     otro = next((m for (n, m), fs in por.items() if n == nif and m != mes and any(
         f['libro'] == lib and x['norm'] in (f['norm'], L.num_factura_norm(f.get('numero_alt'))) for f in fs)), None)

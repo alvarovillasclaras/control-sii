@@ -168,6 +168,44 @@ def test_el_formato_se_recuerda(tmp_path):
     assert otra.conocido and otra.valores_libro()['Factura'] == 'E'
 
 
+@pytest.mark.parametrize('titulo, es', [
+    ('Excluir de la exportación', True), ('Transacción: Excluir de la exportación', True), ('Factura excluida del SII', True),
+    ('No enviar al SII', True), ('Ignore in SII', True), ('Exclude from Export', True), ('Do Not Send To SII', True), ('Excluded from E-Reporting', True),
+    ('No enviada al SII', False), ('Motivo de exclusión del SII', False), ('Estado exportación SII', False), ('Exportación exenta', False),
+    ('Excluir del procesamiento de pagos electrónicos bancarios', False), ('Clave SII', False), ('No sujeta', False)])
+def test_la_columna_de_las_que_no_se_envian_al_sii(titulo, es):
+    cab = ['Fecha', 'Documento', 'NIF', titulo, 'Base', 'Cuota IVA', 'Total']
+    assert (L._la_que_excluye(cab) == 3) is es
+    assert L.proponer_columnas(cab)['numero'] == 1
+
+
+def test_que_casillas_estan_marcadas():
+    assert all(L.marcada(v) for v in ('Sí', 'SI', ' Yes ', 'T', 'x', True, 1, 1.0, '✓', 'Verdadero'))
+    assert not any(L.marcada(v) for v in ('No', 'F', '', None, False, 0, 'Falso', '-', 'N'))
+
+
+def test_con_la_columna_de_las_excluidas_el_listado_es_el_de_siempre(tmp_path):
+    """Se añade al listado la columna que marca las que no se envían al SII: no hay que volver a decir cómo se lee. Una factura está excluida si
+    lo están todas sus líneas; la segunda línea en blanco es de la de encima."""
+    cab = ['Fecha', 'Nº Factura', 'NIF cliente', 'Cliente', 'Base imponible', 'Cuota IVA', 'Total']
+    uno, dos = [date(2026, 1, 7), 'FV-1', CLI, 'UNO', 100, 21, 121], [date(2026, 1, 8), 'FV-2', CLI, 'UNO', 200, 42, 242]
+    tres = [date(2026, 1, 9), 'FV-3', CLI, 'UNO', 10, 2.1, 12.1]
+    antes = L.Formato(_xlsx(tmp_path / 'emitidas enero.xlsx', [cab, uno, dos]))
+    antes.guardar('E')
+    assert [f['excluida'] for f in L.extraer(antes, 'E', SOC_A)[0]] == [False, False]
+    for donde in (len(cab), 0, 3):  # da igual en qué sitio la ponga el programa
+        mete = lambda f, v: f[:donde] + [v] + f[donde:]  # noqa: E731
+        fmt = L.Formato(_xlsx(tmp_path / ('emitidas %d.xlsx' % donde), [mete(cab, 'Excluir de la exportación'), mete(uno, 'No'), mete(dos, 'Sí'),
+                                                                       mete([None] * 4 + [50, 5, 55], None), mete(tres, 'Sí'), mete(tres, 'No')]))
+        assert fmt.conocido and fmt.firma == antes.firma and L.columna_excluida(fmt) == donde
+        assert [(f['numero'], f['base'], f['excluida']) for f in L.extraer(fmt, 'E', SOC_A)[0]] == [
+            ('FV-1', 100, False), ('FV-2', 250, True), ('FV-3', 20, False)]
+    # si la persona ha dicho que no es esa, no se hace caso
+    fmt.excluida = ''
+    fmt.guardar('E')
+    assert not any(f['excluida'] for f in L.extraer(L.Formato(fmt.ruta), 'E', SOC_A)[0])
+
+
 def _indice(*registros):
     """Un SII inventado: [(nº, NIF de la contraparte, NIF de la sociedad, libro, base)]."""
     return X.indice_facturas([{'Num_Factura_Norm': L.num_factura_norm(n), 'cid': c, 'NIF_Titular': s, 'libro': lb,

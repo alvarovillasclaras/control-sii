@@ -14,7 +14,7 @@ from controlsii import config as C
 from controlsii import cruce as X
 from controlsii import libros as L
 from controlsii import ui
-from formatos_erp import FORMATOS
+from formatos_erp import FORMATOS, NETSUITE_EXCLUYE
 
 DATOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'datos')
 
@@ -85,10 +85,7 @@ def test_contasol_en_xls_antiguo(tmp_path):
     _comprobar(facturas, tmp_path)
 
 
-@pytest.mark.parametrize('clave', sorted(FORMATOS))
-def test_comparar_con_el_libro_sin_corregir_nada(clave, tmp_path, monkeypatch):
-    """«Comparar con mi contabilidad» de principio a fin: la primera vez se acepta lo que propone el programa (sin
-    corregir columnas ni decir qué libro es) y la siguiente, programada, se lee sin preguntar."""
+def _montar(tmp_path):
     cfg = C.nueva()
     cfg['carpeta_datos'] = str(tmp_path / 'Control SII')
     cfg['sociedades'] = [dict(B.SOC)]
@@ -97,6 +94,14 @@ def test_comparar_con_el_libro_sin_corregir_nada(clave, tmp_path, monkeypatch):
     B.escribir_sii(cfg['rutas']['descargas_aeat'])
     carpeta = os.path.join(cfg['rutas']['libros_contables'], B.SOC['carpeta'])
     os.makedirs(carpeta)
+    return cfg, carpeta
+
+
+@pytest.mark.parametrize('clave', sorted(FORMATOS))
+def test_comparar_con_el_libro_sin_corregir_nada(clave, tmp_path, monkeypatch):
+    """«Comparar con mi contabilidad» de principio a fin: la primera vez se acepta lo que propone el programa (sin
+    corregir columnas ni decir qué libro es) y la siguiente, programada, se lee sin preguntar."""
+    cfg, carpeta = _montar(tmp_path)
     _volcar(clave, carpeta)
 
     preguntas = []
@@ -130,3 +135,23 @@ def test_comparar_con_el_libro_sin_corregir_nada(clave, tmp_path, monkeypatch):
     assert CMP.ejecutar(cfg, programada=True, hoy=B.HOY) == 0
     assert {k: CMP.ultimo['totales'][k] for k in esperado} == esperado
     assert preguntas == []
+
+
+def test_las_excluidas_de_la_exportacion_en_netsuite_no_van_fuera_de_plazo(tmp_path, monkeypatch):
+    """El listado de siempre y, después, el mismo con la columna «Exclude from Export»: la comparación programada lo lee sin preguntar nada y
+    las marcadas dejan de contar como fuera de plazo o pendientes."""
+    cfg, carpeta = _montar(tmp_path)
+    _volcar('netsuite', carpeta)
+    monkeypatch.setattr(ui, 'si_no', lambda pregunta, defecto=True: False if pregunta.startswith('¿Abro') else defecto)
+    monkeypatch.setattr(ui, 'elegir', lambda pregunta, opciones, defecto=1, grupos=None: defecto - 1)
+    assert CMP.ejecutar(cfg, hoy=B.HOY) == 0
+    cuenta = lambda: [CMP.ultimo['totales'][k] for k in ('facturas', 'ok', 'fuera_de_plazo', 'pendientes_en_plazo', 'excluidas')]  # noqa: E731
+    assert cuenta() == [16, 11, 2, 2, 0]
+    B.volcar(NETSUITE_EXCLUYE, carpeta, [dict(f, excluida=f['id'] in ('E1', 'E7', 'E8', 'R7')) for f in B.del_libro()])
+    monkeypatch.setattr(ui, 'elegir', lambda *a, **k: pytest.fail('no tiene que preguntar'))
+    assert CMP.ejecutar(cfg, programada=True, hoy=B.HOY) == 0
+    assert cuenta() == [16, 11, 0, 1, 3]  # E1 está en el SII: es correcta aunque lleve la marca
+    fuera = [x for x in CMP.ultimo['incidencias'] if x['tipo'] == 'excluidas']
+    assert sorted(x['numero'] for x in fuera) == ['F-778', 'FV26-0107', 'FV26-0108']
+    assert {x['detalle'] for x in fuera} == {'Marcada en la contabilidad para no enviarse al SII'}
+    assert not any(a for l in CMP.ultimo['ficheros'] for a in l['avisos'])

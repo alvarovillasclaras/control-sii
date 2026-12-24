@@ -158,6 +158,25 @@ def test_informe_excel(tmp_path):
     assert d['totales']['fuera_de_plazo'] == 1
 
 
+def test_el_informe_separa_las_excluidas(tmp_path):
+    n = cif('B', '1111111')
+    fila = dict(nif_tit=n, libro='E', numero='N1', fecha=date(2026, 11, 3), f_contab=None, nif='X', nombre='C', base=100.0, cuota=21.0, total=121.0,
+                origen='l.xlsx (fila 2)', resultado='Excluida del SII', detalle='Se anula con N9', nota='Marcada', periodo_sii='', fexp_sii=None,
+                base_sii=None, cuota_sii=None, total_sii=None, estado_sii='', dias=9)
+    res = [fila, dict(fila, numero='N2', resultado='FUERA DE PLAZO', detalle='30 días', nota='')]
+    soc, ruta = [{'nif': n, 'nombre': 'ENERGIAS DEL NORTE, S.L.'}], tmp_path / 'informe.xlsx'
+    INF.escribir(str(ruta), res, [], [], soc, [], {(n, 'E'): ['2026/11']}, date(2026, 12, 16))
+    wb = openpyxl.load_workbook(ruta)
+    ws, titulos = wb['Resumen'], [c.value for c in wb['Resumen'][6]]
+    assert [ws.cell(7, titulos.index(t) + 1).value for t in ('Facturas en contabilidad', 'Correctas', 'Fuera de plazo', 'Excluidas del SII')] == [2, 0, 1, 1]
+    ws, titulos = wb['Sin enviar'], [c.value for c in wb['Sin enviar'][6]]  # las excluidas, detrás
+    ver = [[ws.cell(r, titulos.index(t) + 1).value for t in ('Nº factura', 'Resultado', 'Detalle')] for r in (7, 8)]
+    assert ver == [['N2', 'FUERA DE PLAZO', '30 días'], ['N1', 'Excluida del SII', 'Se anula con N9. Marcada']]
+    d = INF.resumen_json(str(tmp_path / 'r.json'), res, [], [], soc, [], date(2026, 12, 16), str(ruta))
+    assert (d['totales']['fuera_de_plazo'], d['totales']['excluidas']) == (1, 1) and len(d['fuera_de_plazo']) == 1
+    assert [(x['tipo'], x.get('nota')) for x in d['incidencias']] == [('fuera_de_plazo', None), ('excluidas', 'Marcada')]
+
+
 def test_sin_acentos_rotos(tmp_path):
     """Ningún texto del programa ni del informe con acentos mal codificados («CÃ³mo» en vez de «Cómo»)."""
     import glob

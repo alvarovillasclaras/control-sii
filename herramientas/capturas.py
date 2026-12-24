@@ -40,7 +40,7 @@ from sii_consolidado import CAB_EMI, CAB_REC  # noqa: E402
 
 sys.path.insert(0, os.path.join(RAIZ, 'tests'))
 import libros_erp as LE  # noqa: E402  (las facturas de los libros de IVA y su volcado con el formato de cada programa)
-from formatos_erp import FORMATOS  # noqa: E402
+from formatos_erp import FORMATOS, NETSUITE_EXCLUYE  # noqa: E402
 
 C.DIR_APP = os.path.join(DEMO, 'app')  # perfiles y estado, tampoco los del ordenador
 C.DIR_INDICE = os.path.join(DEMO, 'indice')  # y el índice de las facturas, aparte del de este ordenador
@@ -266,7 +266,7 @@ def datos():
             continue
         carpeta = os.path.join(cfg['rutas']['libros_contables'], cfg['sociedades'][i]['carpeta'])
         os.makedirs(carpeta, exist_ok=True)
-        formato = dict(FORMATOS[FORMATO_LIBRO[i]], _sociedad={'nif': nif, 'nombre': nom},
+        formato = dict(NETSUITE_EXCLUYE if FORMATO_LIBRO[i] == 'netsuite' else FORMATOS[FORMATO_LIBRO[i]], _sociedad={'nif': nif, 'nombre': nom},
                        _compras=[f for f in libros[nif] if f['libro'] == 'R'])
         LE.volcar(formato, carpeta, libros[nif])
     cruce = comparar(cfg, hoy)
@@ -340,6 +340,11 @@ def descuadrar(libros, hoy):
         num = numero(GRUPO[i][2], 980 + k)
         libros[GRUPO[i][1]].append(LE.factura('P%d' % k, 'E', '', num, dias[k % 3], (contra, NIF_EXT[contra], 'ES'),
                                               [(21, base, round(base * 0.21, 2))]))
+    # una metida dos veces y su abono, que la contabilidad marca para no enviarlas: «Excluidas del SII»
+    for num, signo, clase in (('ING%02d-0973-1', 1, 'normal'), ('ING%02d-0973-1A', -1, 'abono')):
+        f = LE.factura(num, 'E', '', num % (ANIO % 100), date(ANIO, m, 19), ('Hiper Ribera, S.A.', NIF_EXT['Hiper Ribera, S.A.'], 'ES'),
+                       [(21, signo * 3150.0, signo * 661.5)], clase=clase)
+        libros[GRUPO[4][1]].append(dict(f, excluida=True))
     # recibidas que están en el SII y no en el libro: «Solo en el SII»
     for i in (1, 2, 3, 4, 5):
         f = del_mes(i, 'R')[-1]

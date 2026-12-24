@@ -148,35 +148,53 @@ button.casilla:hover { outline: 2px solid var(--tinta); outline-offset: 1px; }
 .tabla-datos th:last-child, .tabla-datos td:last-child { padding-right: 16px; }
 .col-tarde { min-width: 160px; }
 .barra-datos { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
-/* comparar: el detalle se queda con el sitio que sobre. Las ya revisadas, más apagadas, con su marca bajo el detalle */
+/* comparar: columnas de ancho fijo, para que un número de factura muy largo no eche el detalle fuera de la ventana; el sitio que sobra es
+   de los nombres. Las ya revisadas, más apagadas, con su marca bajo el detalle */
+.tabla-comp { table-layout: fixed; }
 .tabla-comp th { white-space: nowrap; }
+.tabla-comp td { overflow-wrap: anywhere; }
+.tabla-comp td.m { white-space: normal; }
+.tabla-comp .col-factura { width: 144px; }
+.tabla-comp .col-importe { width: 128px; text-align: right; }
 .tabla-comp td .nota { line-height: 18px; }
 .col-que { width: 136px; }
 .col-que .estado { align-items: baseline; white-space: normal; }
 .col-que .punto { position: relative; top: -1px; }
 .col-casilla { width: 72px; }
 .col-casilla input { display: block; margin: 1px 0 0; width: 16px; height: 16px; accent-color: var(--tinta); cursor: pointer; }
-.col-detalle { width: 34%; min-width: 220px; color: var(--texto-2); }
-.revisada td, .revisada .col-detalle > div:first-child { color: var(--texto-3); }
+.col-detalle { width: 324px; }
+td.col-detalle { color: var(--texto-2); }
+.col-detalle > .nota { margin-top: 2px; }
+/* en qué no coincide un importe: el SII, el libro y la diferencia, con las cifras alineadas para compararlas de un vistazo */
+.difs { display: inline-grid; grid-template-columns: 40px repeat(3, minmax(74px, auto)); gap: 2px 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.difs > div { display: contents; }
+.difs span { text-align: right; }
+.difs span:first-child { text-align: left; }
+.difs [role="columnheader"], .difs span:first-child { font-size: 12px; color: var(--texto-3); }
+.difs [role="cell"]:last-child { color: var(--texto); font-weight: 600; }
+.revisada td, .revisada .col-detalle > div:first-child, .revisada .difs [role] { color: var(--texto-3); }
 .revisada .punto { opacity: .45; }
 .marca-revisada { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin-top: 4px; color: var(--texto-2); }
 .marca-revisada .campo { flex: 1 1 200px; width: auto; min-width: 0; height: 32px; font-size: 13px; }
 #comp-todas.confirma { flex: 1 1 100%; }
 #comp-todas .campo { flex: 1 1 240px; width: auto; min-width: 0; }
-@media (max-width: 1160px) {  /* con la ventana estrecha no cabe una columna más: el detalle, debajo de cada factura */
+@media (min-width: 1600px) { .col-detalle { width: 400px; } }
+@media (max-width: 1400px) {  /* con la ventana estrecha no cabe una columna más: el detalle, debajo de cada factura */
   .tabla-comp, .tabla-comp thead, .tabla-comp tbody { display: block; }
   .tabla-comp tr { display: grid; grid-template-columns: 11fr 13fr 11fr 13fr 128px; border-bottom: 1px solid var(--linea-suave); }
   .tabla-comp.con-casilla tr { grid-template-columns: 72px 11fr 13fr 11fr 13fr 128px; }
   .tabla-comp thead tr, .tabla-comp tr:last-child { border-bottom: 0; }
   .tabla-comp th { line-height: 36px; }
   .tabla-comp th:last-child { display: none; }
-  .tabla-comp td { width: auto; min-width: 0; border-bottom: 0; overflow-wrap: anywhere; }
-  .tabla-comp td.m { white-space: normal; }
+  .tabla-comp [class^="col-"] { width: auto; }
+  .tabla-comp td { min-width: 0; border-bottom: 0; }
   .tabla-comp th:nth-last-child(2), .tabla-comp td.num { padding-right: 16px; }
   .tabla-comp .col-detalle { grid-column: 1 / -1; padding-top: 0; }
+  .tabla-comp:not(.con-casilla) .col-detalle { padding-left: 16px; }
   .tabla-comp.con-casilla .col-detalle { grid-column: 2 / -1; }
 }
 .visto { display: inline-flex; margin-right: 6px; color: var(--ok-texto); }
+.visto.gris { color: var(--texto-3); }
 /* respuestas del 347: a un lado lo que pasa y al otro la respuesta, o lo que se escribe y cómo sale; en estrecho, debajo */
 .dos-347 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 440px); gap: 24px; align-items: start; }
 @media (max-width: 1160px) { .dos-347 { grid-template-columns: minmax(0, 1fr); } }

@@ -154,6 +154,9 @@ El informe (`3. Informes\Cruce SII-contabilidad <fecha>.xlsx`) separa:
 | **Fuera de plazo** | no está en el SII y ya ha pasado ese plazo |
 | **Solo en el SII** | está en el SII, pero no en el libro contable de esos meses |
 | **Proveedores que no tenemos** | un proveedor la ha declarado a tu nombre y no está ni en el SII ni en tu libro (las de un mes posterior a tu libro se dicen aparte: no se puede saber hasta que lo actualices) |
+| **Excluidas del SII** | no está en el SII porque tu contabilidad la marca para no enviarla: no cuenta como fuera de plazo |
+
+**Las que no se envían al SII.** Si tu programa marca las facturas que no van al SII, como hace NetSuite con «Excluir de la exportación», añade esa columna al libro que exportas. Se reconoce sola, sin volver a preguntarte por el formato, y las marcadas dejan de salir fuera de plazo. Si la columna se llama de otra forma, dices cuál es en [Equivalencias](#equivalencias).
 
 **Las que ya has revisado.** Si una factura está bien así, o ya sabes lo que le pasa (la que se anula con su abono, un redondeo, la de un proveedor que no es tuya), marca su casilla en la lista, con una nota si quieres. Deja de contar en esa pantalla, en el Inicio y en el aviso de Windows, y sigue en el filtro «Revisadas», donde se le quita la marca, y en el informe, con el día y la nota. Para marcar varias, elige un tipo o busca, y márcalas todas de una vez. Si cambia lo que le pasa o alguno de sus importes, vuelve a salir.
 
@@ -205,7 +208,7 @@ Cada programa contable saca el libro de IVA a su manera: con otros títulos, otr
 | Parte | Qué se dice |
 |:---|:---|
 | **Códigos de IVA** | a qué casillas del modelo va cada código |
-| **Columnas** | qué columna es cada dato y en cuál está el código de IVA |
+| **Columnas** | qué columna es cada dato, en cuál está el código de IVA y cuál marca las facturas que no se envían al SII |
 | **Documentos** | cuáles son ventas, compras o abonos, y cuáles no se leen |
 | **Sociedades** | de qué sociedad es cada nombre, si un solo libro trae las de todas |
 

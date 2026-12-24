@@ -12,6 +12,7 @@ from openpyxl.worksheet.worksheet import Worksheet
 
 from controlsii import config as C
 from controlsii import revisadas as R
+from controlsii.cruce import EXCLUIDA, explicacion
 
 # Estilo sobrio: Arial, banda de cabecera gris azulado, sin rejilla ni bordes en cada celda,
 # negativos entre paréntesis y ceros como guion. Los colores de la columna de resultado son marcas
@@ -27,14 +28,13 @@ FMT_EUR = '#,##0.00;(#,##0.00);"–"'
 FMT_NUM = '#,##0;(#,##0);"–"'
 FMT_FECHA = 'dd/mm/yyyy'
 COLORES = {'OK': 'E8F1EA', 'Importe distinto': 'FBEBDD', 'FUERA DE PLAZO': 'F6D5D1', 'Pendiente (en plazo)': 'FFF4D6',
-           'En el SII solo anulada': 'F6D5D1', 'NO LA TENEMOS': 'F6D5D1', 'No está en nuestro SII': 'F6D5D1',
+           'En el SII solo anulada': 'F6D5D1', EXCLUIDA: 'E7E9EC', 'NO LA TENEMOS': 'F6D5D1', 'No está en nuestro SII': 'F6D5D1',
            'En contabilidad, no enviada al SII': 'FBEBDD'}
 LIBRO = {'E': 'Emitidas', 'R': 'Recibidas'}
 FALTAN = ('NO LA TENEMOS', 'No está en nuestro SII')  # las que ha declarado un proveedor y no tenemos
-ORDEN = ['OK', 'Importe distinto', 'Pendiente (en plazo)', 'FUERA DE PLAZO', 'En el SII solo anulada']
 FILA_CAB = 6
 _TIPO = {'Importe distinto': 'importe_distinto', 'Pendiente (en plazo)': 'pendientes_en_plazo',
-         'FUERA DE PLAZO': 'fuera_de_plazo', 'En el SII solo anulada': 'fuera_de_plazo'}
+         'FUERA DE PLAZO': 'fuera_de_plazo', 'En el SII solo anulada': 'fuera_de_plazo', EXCLUIDA: 'excluidas'}
 
 
 def _f(size=9, bold=False, italic=False, color=TINTA):
@@ -190,16 +190,16 @@ def escribir(ruta, res, solo_sii, prov, sociedades, ficheros, cobertura, hoy, ma
             cub = cobertura.get((s['nif'], lb)) or []
             filas.append([s['nombre'], s['nif'], LIBRO[lb], '%s – %s' % (cub[0], cub[-1]) if cub else '',
                           sum(v for k, v in c.items() if k != 'Solo en el SII'), c['OK'], c['Importe distinto'],
-                          c['Pendiente (en plazo)'], c['FUERA DE PLAZO'] + c['En el SII solo anulada'], c['Solo en el SII'],
+                          c['Pendiente (en plazo)'], c['FUERA DE PLAZO'] + c['En el SII solo anulada'], c[EXCLUIDA], c['Solo en el SII'],
                           prov_falta[s['nif']][0] if lb == 'R' else None, round(prov_falta[s['nif']][1], 2) if lb == 'R' else None,
                           revisadas[(s['nif'], lb)]])
     _hoja(wb, 'Resumen', ['Sociedad', 'NIF', 'Libro', 'Meses comparados', 'Facturas en contabilidad', 'Correctas',
-                          'Importe distinto', 'Pendientes (en plazo)', 'Fuera de plazo', 'Solo en el SII',
+                          'Importe distinto', 'Pendientes (en plazo)', 'Fuera de plazo', 'Excluidas del SII', 'Solo en el SII',
                           'De proveedores que no tenemos', 'Importe de esas facturas', 'Ya revisadas'],
-          filas, [34, 12, 11, 18, 13, 11, 11, 12, 11, 11, 14, 15, 11],
-          {4: FMT_NUM, 5: FMT_NUM, 6: FMT_NUM, 7: FMT_NUM, 8: FMT_NUM, 9: FMT_NUM, 10: FMT_NUM, 11: FMT_EUR, 12: FMT_NUM},
+          filas, [34, 12, 11, 18, 13, 11, 11, 12, 11, 11, 11, 14, 15, 11],
+          {j: FMT_EUR if j == 12 else FMT_NUM for j in range(4, 14)},
           nota='Lo que la AEAT tiene en el SII comparado con el libro de IVA de la contabilidad.', unidades=uds,
-          total=range(4, 13), rotulo='Cruce SII y contabilidad')
+          total=range(4, 14), rotulo='Cruce SII y contabilidad')
 
     cab = ['Sociedad', 'Libro', 'Nº factura', 'Fecha', 'Fecha contable', 'NIF', 'Nombre', 'Base', 'Cuota', 'Total',
            'Resultado', 'Detalle', 'Periodo SII', 'Base SII', 'Cuota SII', 'Total SII', 'Estado AEAT', 'Origen', 'Revisada']
@@ -208,18 +208,18 @@ def escribir(ruta, res, solo_sii, prov, sociedades, ficheros, cobertura, hoy, ma
 
     def linea(r):
         return [nom.get(r['nif_tit'], r['nif_tit']), LIBRO[r['libro']], r['numero'], r['fecha'], r['f_contab'], r['nif'],
-                r['nombre'], r['base'], r['cuota'], r['total'], r['resultado'], r['detalle'], r['periodo_sii'],
+                r['nombre'], r['base'], r['cuota'], r['total'], r['resultado'], explicacion(r), r['periodo_sii'],
                 r['base_sii'], r['cuota_sii'], r['total_sii'], r['estado_sii'], r['origen'],
                 R.texto(marcas.get(R.clave_libro(r))) if marcas and r['resultado'] != 'OK' else '']
 
     def sel(*estados):
         return [linea(r) for r in res if r['resultado'] in estados]
 
-    _hoja(wb, 'Sin enviar', cab, sel('FUERA DE PLAZO', 'En el SII solo anulada', 'Pendiente (en plazo)'), an, fm, 10,
+    _hoja(wb, 'Sin enviar', cab, sel('FUERA DE PLAZO', 'En el SII solo anulada', 'Pendiente (en plazo)') + sel(EXCLUIDA), an, fm, 10,
           nota='Facturas de la contabilidad que no están en el SII. Plazo: 4 días hábiles, u 8 si las expide un tercero.',
           unidades=uds, rotulo='Facturas sin enviar al SII')
     _hoja(wb, 'Importe distinto', cab, sel('Importe distinto'), an, fm, 10,
-          nota='Están en el SII pero la cuota o el total no coinciden (tolerancia 0,02 €).', unidades=uds,
+          nota='Están en el SII pero la cuota o el total no coinciden (tolerancia 0,02 €). La diferencia es lo del SII menos lo de la contabilidad.', unidades=uds,
           rotulo='Facturas con importe distinto')
     _hoja(wb, 'Solo en el SII', ['Sociedad', 'Libro', 'Periodo', 'Nº factura', 'Fecha', 'NIF', 'Nombre', 'Base', 'Cuota',
                                  'Total', 'Estado AEAT', 'Estado cuadre', 'Revisada'],
@@ -257,6 +257,8 @@ def escribir(ruta, res, solo_sii, prov, sociedades, ficheros, cobertura, hoy, ma
         'Fuera de plazo: no están en el SII y ya han pasado más de 4 días hábiles.',
         'En las emitidas que expide un tercero o el propio cliente son 8 días hábiles en lugar de 4. Se cuentan así las de '
         'un cliente cuya última factura en el SII lleva esa marca: el libro contable no dice quién las expide.',
+        'Excluidas del SII: no están en el SII porque la contabilidad las marca para no enviarlas (en NetSuite, «Excluir de la exportación»). No '
+        'cuentan como fuera de plazo. Hace falta que el libro traiga esa columna.',
         'Solo en el SII: registros del SII, de los meses que cubre el libro contable, que no se han encontrado en él.',
         'Proveedores: facturas que tus proveedores han declarado a nombre de tus sociedades. «NO LA TENEMOS» = no está '
         'ni en el SII ni en el libro de recibidas. «Posterior al libro» = no está en el SII, pero su fecha es posterior al '
@@ -331,11 +333,17 @@ def resumen_json(ruta, res, solo_sii, prov, sociedades, ficheros, hoy, excel, ma
     tot = Counter(r['resultado'] for r in res)
     faltan = [p for p in prov if p['resultado'] in FALTAN]
     luego = [p for p in prov if p['resultado'] == 'Posterior al libro']
+
+    def del_libro(r):
+        return OrderedDict(tipo=_TIPO.get(r['resultado'], r['resultado']), sociedad=nom.get(r['nif_tit']), libro=LIBRO[r['libro']],
+                           numero=r['numero'], fecha=str(r['fecha'] or ''), contraparte=r.get('nombre') or '', total=r['total'],
+                           detalle=r.get('detalle') or '', clave=R.clave_libro(r), **{k: r[k] for k in ('nota', 'difs') if r.get(k)})
     d = OrderedDict(
         fecha=hoy.isoformat(), excel=excel,
         totales=OrderedDict(facturas=len(res), ok=tot['OK'], importe_distinto=tot['Importe distinto'],
                             pendientes_en_plazo=tot['Pendiente (en plazo)'],
-                            fuera_de_plazo=tot['FUERA DE PLAZO'] + tot['En el SII solo anulada'], solo_en_sii=len(solo_sii),
+                            fuera_de_plazo=tot['FUERA DE PLAZO'] + tot['En el SII solo anulada'], excluidas=tot[EXCLUIDA],
+                            solo_en_sii=len(solo_sii),
                             proveedores_no_tenemos=len(faltan), importe_proveedores_no_tenemos=round(sum(p['total'] or 0 for p in faltan), 2),
                             proveedores_posteriores=len(luego)),
         fuera_de_plazo=[[nom.get(r['nif_tit']), LIBRO[r['libro']], r['numero'], str(r['fecha']), r['total']]
@@ -346,11 +354,7 @@ def resumen_json(ruta, res, solo_sii, prov, sociedades, ficheros, hoy, excel, ma
                                 for p in faltan][:300],
         ficheros=[{k: v for k, v in f.items()} for f in ficheros],
         # para la ventana: todas las incidencias con los mismos campos, y la clave con la que se marcan como revisadas
-        incidencias=_las_primeras([
-            OrderedDict(tipo=_TIPO.get(r['resultado'], r['resultado']), sociedad=nom.get(r['nif_tit']),
-                        libro=LIBRO[r['libro']], numero=r['numero'], fecha=str(r['fecha'] or ''),
-                        contraparte=r.get('nombre') or '', total=r['total'], detalle=r.get('detalle') or '',
-                        clave=R.clave_libro(r)) for r in res if r['resultado'] != 'OK'], 1000, marcas)
+        incidencias=_las_primeras([del_libro(r) for r in res if r['resultado'] not in ('OK', EXCLUIDA)], 1000, marcas)
         + _las_primeras([
             OrderedDict(tipo='solo_en_sii', sociedad=nom.get(r['NIF_Titular']), libro=LIBRO[r['libro']],
                         numero=r['Num_Factura'], fecha=str(r['fexp'] or ''), contraparte=r.get('Contraparte_Nombre') or '',
@@ -360,7 +364,8 @@ def resumen_json(ruta, res, solo_sii, prov, sociedades, ficheros, hoy, excel, ma
             OrderedDict(tipo='proveedores_no_tenemos', sociedad=nom.get(p['nif_t']), libro='Recibidas',
                         numero=p['num'], fecha=str(p['fexp'] or ''), contraparte=p['Proveedor'], total=p['total'],
                         detalle='El proveedor la ha declarado y no está ni en el SII ni en el libro',
-                        clave=R.clave_proveedor(p)) for p in faltan], 500, marcas))
+                        clave=R.clave_proveedor(p)) for p in faltan], 500, marcas)
+        + [del_libro(r) for r in res if r['resultado'] == EXCLUIDA][:500])  # no hay nada que revisar: solo para saber cuáles son
     with open(ruta, 'w', encoding='utf-8') as fh:
         json.dump(d, fh, ensure_ascii=False, indent=1, default=str)
     return d

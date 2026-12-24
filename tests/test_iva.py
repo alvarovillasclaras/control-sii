@@ -299,6 +299,13 @@ def test_un_centimo_por_factura_es_redondeo():
     assert V._redondeo(D('0.99'), 5000, 5000) and not V._redondeo(D('1.01'), 5000, 5000)
 
 
+def test_las_que_la_contabilidad_no_envia_al_sii_se_dicen():
+    class Sii:
+        busca = staticmethod(lambda f: None)
+    falta = lambda **f: V._otro_mes({'que': 'solo_libro', 'libro': 'emitidas', 'f': f}, 'X', MES, {}, Sii)  # noqa: E731
+    assert falta(excluida=True) == 'No está en el SII: tu contabilidad la marca para no enviarse' and falta(excluida=False) == 'No está en el SII'
+
+
 def test_el_mismo_numero_de_dos_proveedores_no_se_confunde():
     f = dict(_factura('R', [('C', 100.0, 21.0)]), nif='B00000018')
     otro, suyo, extranjero = ['A10000022', 'isp', 500.0], ['B00000018', 'interior', 99.0], ['PT123456789', 'ue', 40.0]

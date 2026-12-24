@@ -1,7 +1,8 @@
 """Las equivalencias: cómo llama cada programa contable a cada cosa y qué es para Control SII y para los modelos de IVA.
 
 - **De cada formato** (los ficheros con los mismos títulos, libros.Formato) se guarda en su perfil qué es cada columna, cuál lleva el
-  código de IVA, qué documentos son ventas, compras o abonos y de qué sociedad es cada nombre. Lo usan la comparación y el IVA.
+  código de IVA, cuál marca las facturas que no se envían al SII, qué documentos son ventas, compras o abonos y de qué sociedad es cada
+  nombre. Lo usan la comparación y el IVA.
 - **De cada programa** se guarda a qué concepto va cada código de IVA (iva.py). Un programa son los formatos que van juntos: el libro de
   ventas y el de compras, o el de antes y el de ahora con una columna más (agrupar). Así, si dos programas usan el mismo código para cosas
   distintas, cada uno tiene la suya.
@@ -66,7 +67,7 @@ def describir(fmt, libro, nombre, nif=''):
     muestra, de = fmt.filas[:400], fmt.soc_por_valor or {}
     return {'firma': fmt.firma, 'fichero': nombre, 'ruta': fmt.ruta, 'hoja': fmt.hoja, 'nif': nif, 'libro': libro,
             'conocido': fmt.conocido and not fmt.faltan(),
-            'titulos': list(fmt.cabecera), 'columnas': dict(fmt.columnas), 'codigo': L.columna_codigo(fmt),
+            'titulos': list(fmt.cabecera), 'columnas': dict(fmt.columnas), 'codigo': L.columna_codigo(fmt), 'excluida': L.columna_excluida(fmt),
             'ejemplos': [next((_texto(f[i]) for f in muestra if i < len(f) and f[i] not in (None, '')), '') for i in range(len(fmt.cabecera))],
             'documentos': {v: (n, L.libro_de_valor(fmt, _dice(v)), L.es_abono(fmt, _dice(v))) for v, n in _valores(fmt, 'libro').items()},
             'sociedades': {v: (n, de.get(v)) for v, n in _valores(fmt, 'sociedad').items()}}
@@ -147,24 +148,30 @@ def _rotulos(x):
             or 'Columna %s, sin título' % get_column_letter(i + 1) for i, t in enumerate(x['titulos'])]
 
 
+def _de_muestra(xs):
+    """Con qué fichero se enseña un formato: el último, que suele ser el más nuevo. Si solo algunos traen la columna de las que no se envían
+    al SII (la única que puede faltar en un mismo formato), con el último de esos."""
+    return next((x for x in reversed(xs) if x['excluida'] is not None), xs[-1])
+
+
 def _campos(x):
-    """[{'clave', 'texto', 'obligatorio', 'columnas': [índices]}] de un formato, con la del código de IVA junto a la del tipo."""
-    out = []
+    """[{'clave', 'texto', 'obligatorio', 'columnas': [índices]}] de un formato, con la del código de IVA junto a la del tipo y, al final, la
+    que marca las que no se envían al SII."""
+    out, propia = [], lambda clave, texto, i: {'clave': clave, 'texto': texto, 'obligatorio': False, 'columnas': [] if i is None else [i]}
     for k, (texto, obligatorio, _) in L.CAMPOS.items():
         v = x['columnas'].get(k)
         out.append({'clave': k, 'texto': TEXTOS.get(k, texto), 'obligatorio': obligatorio, 'columnas': v if isinstance(v, list) else [] if v is None else [v]})
         if k == 'tipo':
-            out.append({'clave': 'codigo', 'texto': 'Código de IVA del programa', 'obligatorio': False,
-                        'columnas': [] if x['codigo'] is None else [x['codigo']]})
-    return out
+            out.append(propia('codigo', 'Código de IVA del programa', x['codigo']))
+    return out + [propia('excluida', 'Marca de las que no se envían al SII', x['excluida'])]
 
 
 def _formatos(suyos):
     out = OrderedDict()
-    for x in suyos:  # el último fichero de cada formato es el que se enseña: suele ser el más nuevo
+    for x in suyos:
         out.setdefault(x['firma'], []).append(x)
-    return [{'firma': k, 'fichero': xs[-1]['fichero'], 'ficheros': len(xs), 'nuevo': not xs[-1]['conocido'], 'titulos': _rotulos(xs[-1]),
-             'ejemplos': xs[-1]['ejemplos'], 'campos': _campos(xs[-1])} for k, xs in out.items()]
+    return [{'firma': k, 'fichero': x['fichero'], 'ficheros': len(xs), 'nuevo': not x['conocido'], 'titulos': _rotulos(x),
+             'ejemplos': x['ejemplos'], 'campos': _campos(x)} for k, xs in out.items() for x in [_de_muestra(xs)]]
 
 
 def _es(lb, abono):
@@ -232,20 +239,20 @@ def _del_programa(cfg, programa):
 
 
 def guardar_columnas(cfg, firma, columnas):
-    """Qué columna es cada dato en los ficheros de un formato: {campo: [índices]}, vacío si no lo trae; «codigo» es la del código de IVA.
-    Con un formato nuevo, desde ese momento se lee solo."""
+    """Qué columna es cada dato en los ficheros de un formato: {campo: [índices]}, vacío si no lo trae; «codigo» es la del código de IVA y
+    «excluida», la que marca las que no se envían al SII. Con un formato nuevo, desde ese momento se lee solo."""
     from controlsii import iva as V
     d = V.leer(cfg)
-    x = next((x for x in reversed(d['formatos']) if x['firma'] == firma), None)
-    if x is None:
+    suyos = [x for x in d['formatos'] if x['firma'] == firma]
+    if not suyos:
         raise ValueError('Ese fichero ya no está en «2. Libros contables». Vuelve a abrir «Equivalencias».')
-    fmt = _abrir(x)
+    fmt, propias = _abrir(_de_muestra(suyos)), {'codigo': 'codigo_iva', 'excluida': 'excluida'}
     for campo, ids in columnas.items():
         ids = [int(i) for i in ids]
-        if any(not 0 <= i < len(fmt.cabecera) for i in ids) or campo != 'codigo' and campo not in L.CAMPOS:
+        if any(not 0 <= i < len(fmt.cabecera) for i in ids) or campo not in propias and campo not in L.CAMPOS:
             raise ValueError('Esa columna no está en el fichero. Vuelve a abrir «Equivalencias».')
-        if campo == 'codigo':
-            fmt.codigo_iva = fmt.titulo_de(ids[0]) if ids else ''
+        if campo in propias:
+            setattr(fmt, propias[campo], fmt.titulo_de(ids[0]) if ids else '')
         elif ids:
             fmt.columnas[campo] = ids if campo in L.MULTIPLES else ids[0]
         else:

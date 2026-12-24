@@ -907,6 +907,7 @@ class Api:
         """La última comparación: los totales, sin contar las facturas ya revisadas, y las que no cuadran, con su marca."""
         from controlsii import equipo as E
         from controlsii import revisadas as R
+        from controlsii.cruce import difs_de_antes
         cfg = C.cargar()
         d = _ultimo_cruce(cfg)
         if d is None:
@@ -927,6 +928,9 @@ class Api:
             f = str(x.get('fecha') or '')
             if len(f) >= 10 and f[4] == '-':
                 x['fecha'] = '%s/%s/%s' % (f[8:10], f[5:7], f[:4])
+            if x.get('tipo') == 'importe_distinto' and not x.get('difs'):  # una comparación de antes de la 0.2.50
+                difs, resto = difs_de_antes(x.get('detalle') or '')
+                x.update({'difs': difs, 'nota': resto} if difs else {})
         fecha = str(d.get('fecha') or '')
         return {'hay': True, 'fecha': '%s/%s/%s' % (fecha[8:10], fecha[5:7], fecha[:4]) if len(fecha) >= 10 else fecha,
                 'excel': d.get('excel') or '', 'totales': d.get('totales') or {}, 'revisadas': d.get('revisadas') or {},

@@ -483,10 +483,12 @@ def test_ultima_comparacion(tmp_path):
     with open(ruta, 'w', encoding='utf-8') as f:  # resumen de una versión anterior, sin «incidencias»
         json.dump({'fecha': '2026-12-01', 'excel': 'x.xlsx', 'totales': {'facturas': 5, 'ok': 3, 'fuera_de_plazo': 1,
                    'importe_distinto': 1}, 'fuera_de_plazo': [['EMPRESA UNO, S.L.', 'Emitidas', 'N1', '2026-11-03', 121.0]],
-                   'importe_distinto': [['EMPRESA UNO, S.L.', 'Recibidas', 'N2', 'cuota distinta']]}, f)
+                   'importe_distinto': [['EMPRESA UNO, S.L.', 'Recibidas', 'N2', 'total SII 1.210,00 / contabilidad 1.000,00. Nota']]}, f)
     c = a.comparacion()
     assert c['hay'] and c['fecha'] == '01/12/2026' and [x['tipo'] for x in c['incidencias']] == ['fuera_de_plazo', 'importe_distinto']
-    assert c['incidencias'][0]['fecha'] == '03/11/2026'
+    assert c['incidencias'][0]['fecha'] == '03/11/2026' and 'difs' not in c['incidencias'][0]
+    # las diferencias, en columnas aunque la comparación sea de antes
+    assert c['incidencias'][1]['difs'] == [['Total', '1.210,00', '1.000,00', '210,00']] and c['incidencias'][1]['nota'] == 'Nota'
 
 
 def test_el_resumen_de_la_comparacion_lleva_todas_las_incidencias(tmp_path):

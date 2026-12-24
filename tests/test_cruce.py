@@ -42,8 +42,47 @@ def test_correcta_aunque_cambie_el_formato_del_numero():
 def test_importe_distinto():
     r, _, _ = cruzar([conta('R', 'A1', 1210, 210)], rec=[sii('R', 'A1', 1331, 231)])
     assert r['A1']['resultado'] == 'Importe distinto'
-    assert 'cuota SII 231,00 / contabilidad 210,00' in r['A1']['detalle']
+    assert r['A1']['difs'] == [['Base', '1.100,00', '1.000,00', '100,00'], ['Cuota', '231,00', '210,00', '21,00'],
+                               ['Total', '1.331,00', '1.210,00', '121,00']]
+    assert r['A1']['detalle'] == 'Diferencia: base 100,00 · cuota 21,00 · total 121,00' and not r['A1']['nota']
     assert (X._eu(1294), X._eu(-1234567.891), X._eu(-0.001)) == ('1.294,00', '-1.234.567,89', '0,00')
+
+
+def test_de_donde_sale_la_diferencia():
+    """Se dice todo lo que no es igual, aunque cada parte sea un céntimo o dos, y nada de lo que coincide."""
+    r, _, _ = cruzar([conta('R', 'A1', 12100.24, 2100.04), conta('R', 'A2', 6050.13, 1050.02)],
+                     rec=[sii('R', 'A1', 12100.21, 2100.03), sii('R', 'A2', 6050.38, 1050.02, fexp=date(2026, 11, 5))])
+    assert r['A1']['difs'] == [['Base', '10.000,18', '10.000,20', '-0,02'], ['Cuota', '2.100,03', '2.100,04', '-0,01'],
+                               ['Total', '12.100,21', '12.100,24', '-0,03']]
+    assert r['A2']['difs'] == [['Base', '5.000,36', '5.000,11', '0,25'], ['Total', '6.050,38', '6.050,13', '0,25']]
+    assert r['A2']['nota'] == 'Fecha de expedición: 05/11/2026 en el SII y 03/11/2026 en la contabilidad'
+    assert X.explicacion(r['A2']) == 'Diferencia: base 0,25 · total 0,25. ' + r['A2']['nota']
+    # sin columna de total en el libro no se dice nada de él: no se sabe cuál es
+    r, _, _ = cruzar([dict(conta('R', 'A1', 1210, 210), total_real=False)], rec=[sii('R', 'A1', 1220, 210)])
+    assert r['A1']['difs'] == [['Base', '1.010,00', '1.000,00', '10,00']]
+
+
+@pytest.mark.parametrize('texto, difs, resto', [
+    ('total SII 12.100,21 / contabilidad 12.100,24', [['Total', '12.100,21', '12.100,24', '-0,03']], ''),
+    ('Estado en la AEAT: AceptadaConErrores. cuota SII 231,00 / contabilidad -210,00; total SII 1.331,00 / contabilidad 790,00. Fecha X',
+     [['Cuota', '231,00', '-210,00', '441,00'], ['Total', '1.331,00', '790,00', '541,00']], 'Estado en la AEAT: AceptadaConErrores. Fecha X'),
+    ('cuota distinta', [], 'cuota distinta')])
+def test_las_diferencias_de_una_comparacion_de_antes(texto, difs, resto):
+    """Hasta la 0.2.49 se escribían seguidas. La última comparación se ve bien sin tener que repetirla."""
+    assert X.difs_de_antes(texto) == (difs, resto)
+
+
+def test_las_que_la_contabilidad_no_envia_al_sii_no_van_fuera_de_plazo():
+    vieja, reciente = date(2026, 1, 20), date(2026, 12, 15)
+    no = lambda *a, **k: dict(conta(*a, **k), excluida=True)  # noqa: E731
+    r, _, _ = cruzar([no('E', 'F1', 121, 21, fecha=vieja), no('E', 'AB1', -121, -21, fecha=vieja), no('R', 'P1', 242, 42, fecha=reciente),
+                      no('E', 'SF', 50, 0, fecha=None), no('E', 'AN', 363, 63, fecha=vieja), no('E', 'EN', 484, 84), conta('E', 'F2', 121, 21, fecha=vieja)],
+                     emi=[sii('E', 'AN', 363, 63, fexp=vieja, estado='Anulada'), sii('E', 'EN', 484, 84)])
+    assert {k: x['resultado'] for k, x in r.items()} == {
+        **dict.fromkeys(('F1', 'AB1', 'P1', 'SF', 'AN'), X.EXCLUIDA), 'EN': 'OK', 'F2': 'FUERA DE PLAZO'}
+    marcada = 'Marcada en la contabilidad para no enviarse al SII'
+    assert r['P1']['detalle'] == r['AN']['detalle'] == marcada and (r['F1']['detalle'], r['F1']['nota']) == ('Se anula con AB1', marcada)
+    assert r['EN']['detalle'] == marcada + ', pero está'  # se compara como las demás
 
 
 def test_dentro_de_la_tolerancia_es_correcta():
@@ -120,11 +159,11 @@ def test_8_dias_para_los_clientes_a_los_que_factura_un_tercero():
                       conta('E', 'N3', 121, 21, fecha=dia4, nif=otro), conta('E', 'N4', -50, -10, fecha=dia4),
                       conta('R', 'N5', 121, 21, fecha=dia4, nif=CLI)], emi=emi)
     assert r['N1']['resultado'] == 'Pendiente (en plazo)' and r['N1']['dias'] == 7
-    assert r['N1']['detalle'] == ('7 días hábiles desde la fecha de la factura (04/12/2026). Tiene 8 de plazo: las de este '
-                                  'cliente las expide un tercero o el propio cliente')
+    assert r['N1']['detalle'] == '7 días hábiles desde la fecha de la factura (04/12/2026)'
+    assert r['N1']['nota'] == 'Tiene 8 de plazo: las de este cliente las expide un tercero o el propio cliente'
     assert r['N2']['resultado'] == 'FUERA DE PLAZO' and r['N2']['dias'] == 9
     assert r['N3']['resultado'] == 'FUERA DE PLAZO'  # las últimas de ese cliente las expide la sociedad
-    assert r['N4']['resultado'] == 'FUERA DE PLAZO' and 'Tiene 8' not in r['N4']['detalle']  # un abono: rectificativa, 4
+    assert r['N4']['resultado'] == 'FUERA DE PLAZO' and not r['N4']['nota']  # un abono: rectificativa, 4
     assert r['N5']['resultado'] == 'FUERA DE PLAZO'  # en las recibidas no cuenta
 
 
@@ -148,7 +187,8 @@ def test_recibidas_cuentan_el_plazo_desde_la_fecha_contable():
 
 def test_solo_anulada_en_el_sii():
     r, _, _ = cruzar([conta('E', 'N1', 121, 21)], emi=[sii('E', 'N1', 121, 21, estado='Anulada')])
-    assert r['N1']['resultado'] == 'En el SII solo anulada'
+    assert r['N1']['resultado'] == 'En el SII solo anulada' and r['N1']['detalle'] == 'En el SII solo consta anulada'
+    assert r['N1']['nota'] == '30 días hábiles desde la fecha de la factura (03/11/2026)'
 
 
 def test_recibida_con_otro_nif_casa_por_numero_e_importe():
@@ -167,7 +207,8 @@ def test_solo_en_el_sii_dentro_de_los_meses_del_libro_y_sin_registros_a_cero():
 def test_factura_y_abono_sin_enviar_que_se_anulan():
     r, _, _ = cruzar([conta('E', 'F1', 121, 21, fecha=date(2026, 1, 20)), conta('E', 'AB1', -121, -21, fecha=date(2026, 1, 20))])
     assert r['F1']['resultado'] == 'FUERA DE PLAZO'
-    assert r['F1']['detalle'].startswith('Se anula con AB1') and r['AB1']['detalle'].startswith('Se anula con F1')
+    assert r['F1']['detalle'] == 'Se anula con AB1' and r['AB1']['detalle'] == 'Se anula con F1'
+    assert 'días hábiles desde la fecha de la factura (20/01/2026)' in r['F1']['nota']
 
 
 def test_facturas_anteriores_a_lo_descargado_no_se_revisan():
