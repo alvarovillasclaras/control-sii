@@ -212,7 +212,7 @@ def test_la_ayuda_de_la_ventana():
         assert tipo in {'p', 'h', 'nota', 'lista', 'pasos', 'tabla', 'preguntas', 'enlaces'}, tipo
         if tipo == 'preguntas':
             for q in c:
-                assert q['pregunta'] and q['citas']
+                assert q['pregunta'] and (q.get('citas') or q.get('fuentes'))
                 for x in q['respuesta']:
                     bien(*x)
             return

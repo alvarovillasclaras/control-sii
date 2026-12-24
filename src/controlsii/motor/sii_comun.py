@@ -266,6 +266,15 @@ def ultimo_habil(dia, festivos):
     return dia
 
 
+def ultimo_dia(desde, plazo, festivos):
+    """El último de un plazo de tantos días hábiles, que se cuentan desde el siguiente a «desde»."""
+    d = desde
+    while plazo:
+        d += timedelta(days=1)
+        plazo -= d.weekday() < 5 and d not in festivos
+    return d
+
+
 def plazo_vencido(dias, plazo, dia, festivos):
     """Si en ese día (date) ya había acabado un plazo de tantos días hábiles. dias: los que habían pasado (dias_habiles)."""
     return dias > plazo or (dias == plazo and ultimo_habil(dia, festivos) != dia)

@@ -200,6 +200,47 @@ td.col-detalle { color: var(--texto-2); }
 @media (max-width: 1160px) { .dos-347 { grid-template-columns: minmax(0, 1fr); } }
 .cabecera-texto { flex: 1 1 420px; min-width: 0; }
 #r347-respuesta .campo-r { flex: none; }
+/* sanciones: el año, sociedad a sociedad; de dónde sale cada importe, de izquierda a derecha, y sus facturas */
+.tabla-san { table-layout: fixed; min-width: 720px; }
+.tabla-san th:first-child { width: 28%; }
+.tabla-san th:not(:first-child) { text-align: right; }
+.tabla-san td { vertical-align: middle; }
+.tabla-san td.num:not(.total-san) { padding: 4px 0; }
+.tabla-san .fila-total td.num { padding: 12px 8px; }
+.tabla-san th:last-child, .tabla-san td.total-san, .tabla-san .fila-total td:last-child { padding-right: 16px; }
+.total-san { font-weight: 500; }
+.celda-san { all: unset; box-sizing: border-box; display: block; width: 100%; padding: 8px; border-radius: 8px; text-align: right; }
+button.celda-san { cursor: pointer; transition: background-color 150ms var(--curva); }
+button.celda-san:hover { background: var(--realce); }
+button.celda-san[aria-pressed="true"] { background: var(--realce); box-shadow: inset 0 0 0 1px var(--tinta); }
+button.celda-san:focus-visible { outline: 2px solid var(--tinta); outline-offset: 2px; }
+.celda-san .nota { font-family: var(--sans); }
+.pasos-san { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; border-radius: 8px; overflow: clip; background: var(--linea); box-shadow: 0 0 0 1px var(--linea); }
+.pasos-san.dos { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.paso-san { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px; background: var(--tarjeta); }
+.paso-san .kpi-valor { font-size: 20px; line-height: 28px; }
+.paso-san.fuerte { background: var(--realce); }
+.paso-san.pasado .kpi-valor { color: var(--texto-3); }
+.causas-san { display: flex; flex-direction: column; gap: 20px; }
+.pista-san { height: 8px; margin: 8px 0; border-radius: 4px; background: var(--pista); }
+.pista-san > i { display: block; height: 100%; min-width: 4px; border-radius: 4px; background: var(--tinta); }
+@media (max-width: 1160px) {
+  .pasos-san { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tabla-san th:first-child { width: 22%; }
+}
+.tabla-tardias { table-layout: fixed; min-width: 860px; box-shadow: none; border: 1px solid var(--linea); }
+.tabla-tardias td { overflow-wrap: anywhere; }
+.tabla-tardias td.m { white-space: normal; }
+.tabla-tardias th:nth-child(1) { width: 17%; }
+.tabla-tardias th:nth-child(2) { width: 21%; }
+.tabla-tardias th:nth-child(3), .tabla-tardias th:nth-child(4) { width: 100px; }
+.tabla-tardias th:nth-child(5) { width: 132px; }
+.tabla-tardias td.m .nota { font-family: var(--sans); }
+.alega { display: flex; align-items: baseline; margin-top: 4px; font-size: 12px; color: var(--texto-2); }
+.alega .punto { flex: none; }
+.fuentes { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.llega-san { max-width: 840px; }
+.ayuda-tema > h3:first-child { margin-top: 0; }
 /* el IVA del mes */
 .elegir-mes { display: inline-flex; align-items: center; height: 36px; border-radius: 8px; background: var(--campo); box-shadow: inset 0 0 0 1px var(--linea-fuerte); font-weight: 500; white-space: nowrap; }
 .elegir-mes > span { min-width: 144px; text-align: center; }
@@ -312,7 +353,7 @@ td.col-detalle { color: var(--texto-2); }
   .ayuda-tema { padding: 24px 24px 28px; }
   .ayuda-tema .faq-respuesta { padding-right: 0; }
   .ayuda-tabla th, .ayuda-tabla td { padding-left: 12px; padding-right: 12px; }
-  .ayuda-tabla .ancha .ayuda-clave { white-space: normal; }
+  .ayuda-tabla .ancha .ayuda-clave { min-width: 128px; white-space: normal; }
 }
 .faq { margin: 0 0 24px; border-top: 1px solid var(--linea); }
 .faq details { border-bottom: 1px solid var(--linea); }
@@ -395,6 +436,8 @@ h3 { margin: 8px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; }
 .kpi { display: flex; flex-direction: column; gap: 4px; padding: 16px 20px; border-radius: 12px; background: var(--tarjeta);
   box-shadow: inset 0 0 0 1px var(--linea); }
 .kpi-valor { font-size: 24px; line-height: 32px; font-weight: 600; }
+.kpis.cuatro { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1160px) { .kpis.cuatro { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .dos-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px 32px; align-items: start; }
 .pila-8 { display: flex; flex-direction: column; gap: 8px; }
 .cab-tarjeta { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }

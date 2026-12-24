@@ -38,7 +38,9 @@ Con ese mismo libro calcula el **IVA del mes** de cada sociedad, casilla a casil
 
 Cuando un cliente o un proveedor te pide confirmar los importes del **modelo 347**, compara los suyos con los del SII, te dice qué facturas explican la diferencia y te deja escrita la respuesta.
 
-En la ventana tienes además **estadísticas según el SII**: el IVA de cada mes y sociedad para cuadrar el 303 o el 322, los plazos de envío con la posible sanción, tus principales clientes y proveedores, y qué parte de las facturas ha contrastado ya la otra parte. Y en la ayuda, **las dudas más habituales sobre el SII**, resumidas de las preguntas frecuentes de la AEAT.
+Si algo llegó tarde al SII, te dice **cuánto te podrían sancionar**: el importe de cada sociedad y trimestre, de qué facturas sale, qué puedes alegar y qué hacer si te llega una sanción.
+
+En la ventana tienes además **estadísticas según el SII**: el IVA de cada mes y sociedad para cuadrar el 303 o el 322, los plazos de envío, tus principales clientes y proveedores, y qué parte de las facturas ha contrastado ya la otra parte. Y en la ayuda, **las dudas más habituales sobre el SII**, resumidas de las preguntas frecuentes de la AEAT.
 
 > Solo consulta: no presenta, no envía y no modifica nada en Hacienda.
 
@@ -107,6 +109,8 @@ Haz doble clic en **Control SII**, en el escritorio. Se abre una ventana normal 
 | **IVA del mes** (beta) | el 322 de cada sociedad con tu libro de IVA: cada casilla con sus facturas, lo que no cuadra con el SII y el total del 353 |
 | **Respuestas del 347** (beta) | los clientes y proveedores que te piden confirmar importes: si coinciden con el SII, qué facturas explican la diferencia y la respuesta ya escrita, para enviarla desde tu correo o en PDF |
 | **Datos descargados** | las facturas del SII con filtros y buscador, con su estado en la AEAT y su cuadre (si el cliente o el proveedor la ha declarado igual); «Exportar a Excel» saca lo filtrado con su hoja de procedencia (auditorías, inspecciones) |
+| **Estadísticas** | el IVA de cada mes según el SII, los plazos de envío, los principales clientes y proveedores y el cuadre con ellos |
+| **Sanciones** | lo que puede costar lo que llegó tarde al SII, sociedad a sociedad y trimestre a trimestre, con sus facturas y lo que se puede alegar; cómo funcionan las sanciones y qué hacer si llega una |
 | **Sociedades y certificados** | el certificado de cada sociedad, cómo fue su última descarga y hasta qué mes está cerrada |
 | **Equivalencias** (beta) | cómo llama tu programa contable a cada cosa y qué es para Control SII: columnas, documentos, sociedades y a qué casillas va cada código de IVA |
 | **Volver a configurar** | el asistente por pasos: carpeta, desde cuándo, sociedades, descarga automática; nada se guarda hasta el último paso. También sirve para unirse a la carpeta de tu equipo |
@@ -252,18 +256,35 @@ En la consola es **Excel por periodos**. También sin preguntas: `control-sii ex
 
 ### Estadísticas
 
-<p align="center"><img src="docs/capturas/estadisticas.png" alt="Estadísticas: el resultado del IVA, el porcentaje de facturas enviadas en plazo, la posible sanción y el gráfico del IVA devengado y deducible de cada mes" width="100%"></p>
+<p align="center"><img src="docs/capturas/estadisticas.png" alt="Estadísticas: el resultado del IVA, el porcentaje de facturas enviadas en plazo, las que llegaron tarde y el gráfico del IVA devengado y deducible de cada mes" width="100%"></p>
 
 Todo según lo registrado en el SII, no según la contabilidad: cada factura cuenta en su periodo de liquidación y las anuladas no suman. Elige la sociedad (o todas) y desde y hasta.
 
 | Bloque | Qué enseña |
 |:---|:---|
 | **IVA según el SII** | por mes y por sociedad: el repercutido, el recargo de equivalencia, el IVA autoliquidado (inversión del sujeto pasivo e intracomunitarias), el deducible y el resultado, para cuadrar con el 303 o el 322 |
-| **Plazos de envío** | qué parte de las facturas llegó al SII en plazo por libro, sociedad y mes, las que más tarde llegaron y la posible sanción por retraso (más abajo, [qué plazo tiene cada factura](#preguntas-frecuentes)) |
+| **Plazos de envío** | qué parte de las facturas llegó al SII en plazo por libro, sociedad y mes, y las que más tarde llegaron (más abajo, [qué plazo tiene cada factura](#preguntas-frecuentes)). Lo que pueden costar está en [Sanciones](#sanciones) |
 | **Clientes y proveedores** | los diez que más te facturan y a los que más facturas, con su peso, marcando los del grupo |
 | **Estado en la AEAT y cuadre** | correctas, aceptadas con errores y anuladas, y qué parte han contrastado ya tus clientes y proveedores |
 
-La posible sanción es orientativa: un 0,5 % del importe de cada factura llevada tarde al SII, con un mínimo de 300 € y un máximo de 6.000 € por trimestre y sociedad (art. 200.3 de la Ley General Tributaria), sin reducciones.
+### Sanciones
+
+<p align="center"><img src="docs/capturas/sanciones.png" alt="Sanciones: lo que saldría si Hacienda sancionara todos los retrasos, lo que sería pagando en plazo, lo que falta por enviar y el importe de cada sociedad y trimestre, con sus facturas y si se aplica el mínimo o el máximo" width="100%"></p>
+
+Enviar tarde una factura al SII cuesta un 0,5 % de su importe. Se suman todas las de una sociedad en el mismo trimestre, y el resultado tiene un mínimo de 300 € y un máximo de 6.000 €: una sola factura pequeña ya cuesta 300 €. **Sanciones** hace esa cuenta con lo descargado de los últimos cuatro años, que es lo que tarda en prescribir. Al pulsar un importe ves de dónde sale:
+
+<p align="center"><img src="docs/capturas/sanciones-ficha.png" alt="De dónde sale una posible sanción: lo que suman las facturas, el 0,5 %, la sanción y lo que sería pagándola en plazo; una factura que corrige otra enviada a tiempo, otra que llegó en los días de más por fallo técnico, y por qué llegan tarde las del año" width="100%"></p>
+
+- **Cada factura**, con el día hasta el que tenías, el día en que llegó y por qué es tarde.
+- **Lo que puedes alegar**. Si una factura corrige otra que se envió a tiempo y se anuló, Control SII busca la primera y te dice cuál era. También señala las que llegaron en los cuatro días de más que hay cuando falla la técnica.
+- **Lo que falta por enviar**, según la última comparación con tu contabilidad: cuánto añadiría enviarlo hoy y cuánto costaría que Hacienda lo encontrara antes.
+- **Por qué llegan tarde** y cómo evitarlo.
+
+Las otras dos partes explican **cómo funcionan** las sanciones (qué importe cuenta, cómo se rebajan un 40 % y cuándo no las hay) y **qué hacer si te llega una**: los pasos, qué alegar y hasta qué día puedes alegar, pagar o recurrir. Cada respuesta enlaza con su artículo en el BOE.
+
+«Exportar a Excel» saca cada importe con su cuenta en fórmulas y cada factura con sus fechas, para tu asesor o para contestar a Hacienda.
+
+> Es orientativo: es lo que saldría si Hacienda sancionara todos los retrasos. Si te llega una sanción, vale lo que diga la notificación.
 
 ### Sociedades y certificados
 
@@ -277,7 +298,7 @@ Para cada sociedad, el certificado que usa y hasta cuándo vale (avisa cuando le
 
 En **Ayuda**, la parte «El SII» responde a más de cien preguntas, ordenadas por temas y con buscador: quién está en el SII, qué plazo tiene cada factura, cómo se corrige un envío o una factura, qué quiere decir el cuadre con clientes y proveedores, y cómo se registran los tickets, las rectificativas, las importaciones, los alquileres o las ventas en consigna.
 
-Son un resumen de las [preguntas frecuentes de la Agencia Tributaria](https://sede.agenciatributaria.gob.es/Sede/impuestos-tasas/iva/iva-libros-registro-iva-traves-aeat/preguntas-frecuentes.html), escrito para Control SII. Cada tema dice de qué apartados sale y cuándo los actualizó la AEAT, y cada respuesta enlaza con la oficial, que tiene todo el detalle y los ejemplos. No es un texto oficial: si algo no coincide, vale lo que dice la AEAT.
+Son un resumen de las [preguntas frecuentes de la Agencia Tributaria](https://sede.agenciatributaria.gob.es/Sede/impuestos-tasas/iva/iva-libros-registro-iva-traves-aeat/preguntas-frecuentes.html), escrito para Control SII. Cada tema dice de qué apartados sale y cuándo los actualizó la AEAT, y cada respuesta enlaza con la oficial, que tiene todo el detalle y los ejemplos. Las de las [sanciones](#sanciones) salen de la ley y enlazan con el BOE. No es un texto oficial: si algo no coincide, vale lo que dicen la AEAT y el BOE.
 
 ### Trabajar en equipo
 
@@ -285,7 +306,7 @@ Son un resumen de las [preguntas frecuentes de la Agencia Tributaria](https://se
 
 Varias personas del departamento pueden ver lo mismo. Un ordenador, el que tiene los certificados, descarga en una carpeta compartida: una biblioteca de SharePoint o los Archivos de un canal de Teams, sincronizada con OneDrive, o una unidad de red. Los demás instalan Control SII y, en **Volver a configurar**, eligen **Consulta lo que descarga mi equipo** y esa carpeta.
 
-Los ordenadores que consultan ven el inicio, los datos descargados, la última comparación con lo ya revisado, el cruce intragrupo, las respuestas del 347 y los certificados del ordenador que descarga, y sacan sus propios Excel, que se guardan en su carpeta Documentos. No descargan, no programan nada ni comparan: solo escribe en la carpeta compartida el ordenador que descarga, y así nadie pisa los ficheros de otro. Mientras descarga, los demás lo ven («Descargando ahora…»), y lo que escribe llega entero: nunca un fichero a medias.
+Los ordenadores que consultan ven el inicio, los datos descargados, la última comparación con lo ya revisado, el cruce intragrupo, las posibles sanciones, las respuestas del 347 y los certificados del ordenador que descarga, y sacan sus propios Excel, que se guardan en su carpeta Documentos. No descargan, no programan nada ni comparan: solo escribe en la carpeta compartida el ordenador que descarga, y así nadie pisa los ficheros de otro. Mientras descarga, los demás lo ven («Descargando ahora…»), y lo que escribe llega entero: nunca un fichero a medias.
 
 Si cambias el ordenador que descarga, configura el nuevo como «Descarga de Hacienda» con la misma carpeta. Desde ese momento el anterior deja de descargar (si tenía la descarga automática, Windows avisa de que no se ha hecho) y ofrece pasar a solo consultar con un clic.
 
@@ -467,6 +488,7 @@ En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-s
 - **Comparación**: `src/controlsii/libros.py` lee el libro (detecta la fila de títulos, los formatos de número y fecha españoles y las columnas por sinónimos; suma varias columnas de base o cuota y agrupa las líneas de una misma factura). Los formatos aprendidos se guardan en `%APPDATA%\ControlSII\perfiles_libros.json`. Lo que el fichero no dice (si un tipo de transacción es una venta o una compra, de qué sociedad es un nombre) lo deduce buscando sus facturas en el SII ya descargado (`Formato.segun_el_sii`). `src/controlsii/cruce.py` empareja por sociedad, nº de factura normalizado y, en recibidas, NIF del proveedor. `src/controlsii/revisadas.py` guarda las facturas marcadas en `<carpeta de datos>\.control-sii\revisadas.json`: la marca lleva qué le pasaba a la factura y sus importes, así que, si algo de eso cambia, vuelve a salir.
 - **Inicio**: `src/controlsii/panel.py` reúne lo que ya está en el ordenador: el índice de las facturas, las estadísticas y los resúmenes de la última descarga y de la última comparación. La ventana lo pide por partes para no hacer esperar: primero los meses descargados, después las cifras y, al final, los certificados, que los lee Windows. Un mes cuenta como pendiente cuando ya se puede cerrar, el día 16 del siguiente, y no antes. Las cifras van por periodo de liquidación y solo con los meses cerrados; las enviadas fuera de plazo después se cuentan aparte, por el día en que llegaron al SII, para avisar en cuanto se descargan.
 - **Estadísticas**: `src/controlsii/estadisticas.py` las calcula del consolidado, con los festivos nacionales (más los que añadas) y la regla de plazos de `motor/sii_comun.py` (`plazo_sii` y `limite_sii`), la misma del Excel de cada sociedad y de la comparación. Si una emitida la expide un tercero o el destinatario lo dice la columna `Emitida_Por_Tercero` del consolidado; en lo descargado con una versión anterior, que no la tiene, se lee del libro de emitidas de la sociedad.
+- **Sanciones**: `src/controlsii/sanciones.py`. Aplica el artículo 200.3 de la Ley General Tributaria y el 16.3 de su Reglamento sancionador: el total de cada factura, con el IVA que se autoliquida, sumado por sociedad y por el trimestre natural en que llegó al SII, no por el de su fecha. Calcula en `Decimal` y redondea al céntimo. Para saber si una tardía es una corrección, busca en el índice una anulada que llegó a tiempo: con el mismo número y el mismo NIF o la misma fecha, o con otro número y el mismo NIF, fecha e importe. El último día de cada factura sale de la misma regla que dice si llegó tarde, y los tests comprueban que coinciden en miles de casos. Cada explicación lleva la clave de los artículos de los que sale (`LEYES`), y la ventana solo abre esas direcciones.
 - **Equivalencias**: `src/controlsii/equivalencias.py`. Lo que es de un formato (columnas, documentos, sociedades) va en su perfil, el mismo que usa la comparación; lo que es de un programa (sus códigos de IVA), en `iva.json`. Un programa son los formatos que usa una misma sociedad o que van en el mismo fichero, salvo que sus títulos digan que son de programas distintos. Así, una columna más en el listado no obliga a empezar de cero.
 - **IVA del mes**: `src/controlsii/iva.py`. Lee los libros con los formatos ya conocidos (`libros.extraer`, aquí con cada línea y su código de impuesto) y suma en `Decimal`, redondeando solo al final. Cada código va a un concepto y el concepto dice las casillas, también las de sus abonos; así solo hay una tabla de casillas que cambiar cuando cambie el modelo. Lo que se propone sale de qué es cada factura para el SII (columna `clase` del índice). Si una venta de varios tipos viene en una sola línea, la separa con el desglose por tipos del SII. Con el SII se comprueban la base y la cuota de cada libro y, además, el total devengado y el deducible, que cazan un código bien sumado pero mal repartido. El reparto, los ajustes y el grupo se guardan en `<carpeta de datos>\.control-sii\iva.json`. Los tests comprueban que las mismas facturas dan las mismas casillas con el libro de cada programa.
 - **Respuestas del 347**: `src/controlsii/m347.py`. Lo que suma cada tercero sale del índice, por el periodo en que se declaró cada factura, que es el de su anotación en los libros. Para explicar una diferencia prueba, por este orden, si los importes van sin IVA, qué facturas pueden estar en otro trimestre (en las compras, por su fecha de expedición; en las ventas, las de los últimos 45 días del trimestre) y si lo que queda es justo una factura o dos. La carta en PDF la escribe `src/controlsii/pdf.py`, sin librerías.

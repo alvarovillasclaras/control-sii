@@ -119,15 +119,17 @@ def _hoja(wb, titulo, cab, filas, anchos, formatos=None, col_estado=None, nota=N
     ws.row_dimensions[r0].height = 26
     _impresion(ws, len(cab) + 1, r0)
     _titulo(ws, rotulo or titulo, nota, unidades)
+    cifra = [j in formatos and formatos[j] != FMT_FECHA for j in range(len(cab))]  # a la derecha; lo demás, a la izquierda
+    hueco = [int(j > 0 and cifra[j - 1] and not x) for j, x in enumerate(cifra)]  # un texto detrás de una cifra: que no se lean juntos
     ws.append([None] + [_celda(ws, c, _estilo(ws, _f(bold=True, color=NAVY), BANDA, Border(bottom=REGLA), Alignment(
-        vertical='bottom', wrap_text=True, horizontal='right' if j in formatos and formatos[j] != FMT_FECHA else 'left')))
+        vertical='bottom', wrap_text=True, horizontal='right' if cifra[j] else 'left', indent=hueco[j])))
         for j, c in enumerate(cab)])
     cuerpo = _f()
 
     def estilo(j, fill=None):
         fm = formatos.get(j)
         return _estilo(ws, cuerpo, fill, number_format=fm,
-                       alignment=Alignment(horizontal='right' if fm != FMT_FECHA else 'left') if fm else None)
+                       alignment=Alignment(horizontal='right' if cifra[j] else 'left', indent=hueco[j]) if fm or hueco[j] else None)
     estilos, con_color = [estilo(j) for j in range(len(cab))], {}
     n = 0
     for f in filas:
@@ -238,7 +240,7 @@ def escribir(ruta, res, solo_sii, prov, sociedades, ficheros, cobertura, hoy, ma
             R.texto(marcas.get(R.clave_proveedor(p))) if p['resultado'] in FALTAN else '']
            for p in sorted(prov, key=lambda p: (0 if p['resultado'] in FALTAN else 1 if p['resultado'] == 'Posterior al libro'
                                                 else 2, p['nif_t'], p['fexp'] or date.min))],
-          [28, 30, 13, 18, 11, 12, 7, 26, 18, 12, 9, 20, 30], {4: FMT_FECHA, 5: FMT_EUR, 9: FMT_EUR}, col_estado=7,
+          [28, 30, 13, 18, 11, 12, 7, 26, 18, 12, 9, 20, 30], {4: FMT_FECHA, 5: FMT_EUR, 6: FMT_NUM, 9: FMT_EUR}, col_estado=7,
           nota='Facturas que los proveedores han declarado a nombre de tus sociedades y que la AEAT aún no ha podido casar.',
           unidades=uds, rotulo='Facturas declaradas por los proveedores')
     _hoja(wb, 'Todas', cab, [linea(r) for r in res], an, fm, 10, nota='Todas las facturas del libro contable, con su resultado.',
@@ -337,7 +339,7 @@ def resumen_json(ruta, res, solo_sii, prov, sociedades, ficheros, hoy, excel, ma
     def del_libro(r):
         return OrderedDict(tipo=_TIPO.get(r['resultado'], r['resultado']), sociedad=nom.get(r['nif_tit']), libro=LIBRO[r['libro']],
                            numero=r['numero'], fecha=str(r['fecha'] or ''), contraparte=r.get('nombre') or '', total=r['total'],
-                           detalle=r.get('detalle') or '', clave=R.clave_libro(r), **{k: r[k] for k in ('nota', 'difs') if r.get(k)})
+                           detalle=r.get('detalle') or '', clave=R.clave_libro(r), **{k: r[k] for k in ('nota', 'difs', 'hasta') if r.get(k)})
     d = OrderedDict(
         fecha=hoy.isoformat(), excel=excel,
         totales=OrderedDict(facturas=len(res), ok=tot['OK'], importe_distinto=tot['Importe distinto'],

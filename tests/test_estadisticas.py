@@ -90,19 +90,13 @@ def test_iva_de_todas_las_sociedades(tmp_path):
         ('Arbea Distribución, S.L.', 105.0), ('Arbea Logística, S.L.', 356.8)]
 
 
-def test_plazos_de_envio_y_posible_sancion(tmp_path):
+def test_plazos_de_envio(tmp_path):
     p = _calcular(tmp_path)['plazos']
     assert p['emitidas'] == {'facturas': 3, 'sin_fecha': 0, 'fuera': 1, 'en_plazo': 2, 'pct_en_plazo': 66.7,
                              'importe_fuera': 2420.0}
     assert p['recibidas'] == {'facturas': 3, 'sin_fecha': 0, 'fuera': 2, 'en_plazo': 1, 'pct_en_plazo': 33.3,
                               'importe_fuera': 5363.0}
     assert p['meses'][0] == {'periodo': '2026/11', 'emitidas': [2, 1], 'recibidas': [3, 2]}
-    # 0,5 % de 7.783 € son 38,92 €: se aplica el mínimo trimestral de 300 €
-    assert p['sancion'] == {'total': 300.0, 'trimestres': [
-        {'nif': SOC_A, 'sociedad': 'Arbea Logística, S.L.', 'trimestre': '2026 4T', 'facturas': 3, 'importe': 7783.0,
-         'sancion': 300.0}], 'sociedades': [
-        {'nif': SOC_A, 'sociedad': 'Arbea Logística, S.L.', 'trimestres': ['2026 4T'], 'facturas': 3, 'importe': 7783.0,
-         'sancion': 300.0}]}
     assert [(x['num'], x['dias'], x['motivo']) for x in p['peores']] == [
         ('R3', 12, 'desde el registro contable'), ('E2', 8, 'desde la expedición'), ('R2', 6, 'desde el registro contable')]
     assert p['peores'][0]['fecha'] == '27/11/2026' and p['peores'][0]['presentacion'] == '16/12/2026'

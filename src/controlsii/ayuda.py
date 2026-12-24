@@ -16,7 +16,7 @@ from rich.text import Text
 
 from controlsii import __version__
 from controlsii import config as C
-from controlsii import faq_sii, ui
+from controlsii import faq_sii, sanciones, ui
 
 GUIA = 'https://github.com/alvarovillasclaras/control-sii#readme'
 
@@ -62,6 +62,8 @@ def guia(cfg):
                             'SII. Está en beta.'),
                       ('p', 'Y cuando un cliente o un proveedor te pide confirmar los importes del **347**, los compara con '
                             'los del SII y te deja escrita la respuesta.'),
+                      ('p', 'De lo que llegó tarde al SII dice cuánto te podrían **sancionar**, por qué facturas y qué puedes '
+                            'alegar.'),
                       ('nota', '**Solo consulta**: nunca envía, modifica ni presenta nada en la AEAT ni en tu contabilidad.'),
                       ('p', 'Control SII %s · hecho por Álvaro Villasclaras · licencia MIT. No es una herramienta oficial '
                             'de la AEAT ni está respaldada por ella.' % __version__)]),
@@ -97,7 +99,8 @@ def guia(cfg):
         {'grupo': 'Pantallas', 'temas': [
             _tema('inicio', 'Inicio', 'Cómo está el SII de tus sociedades y qué hay que revisar', [
                 ('p', 'Arriba, cuatro cifras: la última descarga (y cuándo toca la próxima), cuántas sociedades están al día, '
-                      'el resultado del IVA del último mes cerrado y qué parte llegó al SII en plazo.'),
+                      'el resultado del IVA del último mes cerrado y qué parte llegó al SII en plazo, con la posible sanción del '
+                      'año. Púlsala para ver de dónde sale.'),
                 ('h', 'Por revisar'),
                 ('p', 'Lo que pide atención, de lo más grave a lo menos: avisos de la última descarga, meses que faltan, '
                       'certificados que caducan, facturas sin enviar o que no cuadran con tu contabilidad, las que la AEAT '
@@ -331,9 +334,29 @@ def guia(cfg):
                            '**Clientes y proveedores** principales, marcando los del grupo.',
                            '**Estado en la AEAT y cuadre**: correctas, con errores y anuladas, y qué parte han contrastado '
                            'ya tus clientes y proveedores.']),
-                ('nota', 'La posible sanción por retraso es orientativa: un 0,5 % del importe de cada factura llevada tarde, '
-                         'con un mínimo de 300 € y un máximo de 6.000 € por trimestre y sociedad (art. 200.3 de la LGT).')],
+                ('p', 'Lo que podría costar lo que llegó tarde está en «Sanciones».')],
                 ir=['estadisticas', 'vista']),
+            _tema('sanciones', 'Sanciones', 'Lo que puede costar lo que llegó tarde al SII, y qué puedes hacer', [
+                ('p', 'Hacienda puede sancionar cada factura que llega tarde al SII. Aquí ves cuánto saldría, con lo que tienes '
+                      'descargado. Tiene tres partes:'),
+                ('lista', ['**Tus importes**: la posible sanción de cada sociedad y trimestre de los últimos cuatro años, que es '
+                           'lo que tarda en prescribir. Pulsa un importe y verás la cuenta y sus facturas: hasta qué día '
+                           'tenías, cuándo llegó cada una y por qué es tarde.',
+                           '**Cómo funcionan**: qué se sanciona, cuánto cuesta, cómo se rebaja y cuándo no hay sanción.',
+                           '**Si te llega una**: los pasos, qué puedes alegar y hasta qué día puedes alegar, pagar o recurrir.']),
+                ('h', 'Lo que puedes alegar'),
+                ('lista', ['**Es una corrección**. La factura se envió a tiempo con un dato mal, se anuló y se volvió a enviar. '
+                           'Control SII busca la anulada y te dice cuál es y qué día llegó.',
+                           '**Hubo un fallo técnico**. La factura llegó en los cuatro días naturales siguientes al plazo. Solo '
+                           'vale si puedes demostrar el fallo.']),
+                ('h', 'Lo que falta por enviar'),
+                ('p', 'Sale de la última comparación con tu contabilidad: cuánto añadiría enviarlo hoy y cuánto costaría que '
+                      'Hacienda lo encontrara antes.'),
+                ('p', '**Calcula un caso** dice cuánto subiría la sanción si hoy llegara tarde una factura más. Y **Exportar a '
+                      'Excel** saca cada importe con su cuenta en fórmulas y cada factura con sus fechas, para tu asesor o para '
+                      'contestar a Hacienda.'),
+                ('nota', 'Es orientativo: es lo que saldría si Hacienda sancionara todos los retrasos.')],
+                ir=['sanciones', 'vista']),
             _tema('sociedades', 'Sociedades y certificados', 'Qué certificado usa cada sociedad y hasta cuándo vale', [
                 _tabla(['Estado', 'Qué quiere decir'],
                        ['Vale hasta', 'el certificado está vigente'],
@@ -372,9 +395,9 @@ def guia(cfg):
                       'lo que los demás necesitan, en la subcarpeta `.control-sii`, que no hay que tocar.'),
                 ('p', '**Los demás** instalan Control SII y, en «Volver a configurar», eligen «Consulta lo que descarga mi '
                       'equipo» y la carpeta compartida. Ven el inicio, los datos descargados, la última comparación, el '
-                      'cruce intragrupo, las respuestas del 347 y los certificados del ordenador que descarga, y sacan sus propios Excel, que se '
-                      'guardan en su carpeta Documentos. No descargan, no programan ni comparan: así nadie pisa los ficheros '
-                      'de otro. Mientras descarga el otro ordenador, el Inicio lo dice.'),
+                      'cruce intragrupo, las posibles sanciones, las respuestas del 347 y los certificados del ordenador que '
+                      'descarga, y sacan sus propios Excel, que se guardan en su carpeta Documentos. No descargan, no programan '
+                      'ni comparan: así nadie pisa los ficheros de otro. Mientras descarga el otro ordenador, el Inicio lo dice.'),
                 ('nota', 'Para que otro ordenador pase a descargar, configúralo como el que descarga, con la misma carpeta, '
                          'y el anterior como consulta. Si los dos descargan, se pisarán los ficheros.')],
                 ir=['configurar', 'vista']),
@@ -455,7 +478,8 @@ def guia(cfg):
                 ('p', 'Irte a otra opción del menú con una pregunta sin contestar también la cancela.')]),
         ]},
     ]
-    return [dict(g, parte='programa') for g in programa] + faq_sii.grupos()
+    *del_sii, la_aeat = faq_sii.grupos()
+    return [dict(g, parte='programa') for g in programa] + del_sii + [sanciones.grupo(), la_aeat]
 
 
 # ------------------------------------------------------------------ la consola: el mismo contenido, en texto
@@ -503,9 +527,13 @@ def _lineas(bloques):
 
 def _texto(tema):
     lineas = _lineas(tema['bloques'])
-    apartados = sorted({c.split(':')[0] for tipo, x in tema['bloques'] if tipo == 'preguntas' for q in x for c in q['citas']})
+    suyas = [q for tipo, x in tema['bloques'] if tipo == 'preguntas' for q in x]
+    apartados = sorted({c.split(':')[0] for q in suyas for c in q.get('citas', ())})
     if apartados:
         lineas += ['', 'Las respuestas completas, en la AEAT:'] + ['  ' + faq_sii.url(n) for n in apartados]
+    fuentes = {k: t for q in suyas for k, t in q.get('fuentes', ())}
+    if fuentes:
+        lineas += ['', 'De dónde sale:'] + [x for k, t in fuentes.items() for x in ('  ' + _rich(t), '  ' + (sanciones.url(k) or faq_sii.url(k)))]
     return '\n'.join(lineas).strip('\n')
 
 

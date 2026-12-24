@@ -227,6 +227,13 @@ def _ultimo_cruce(cfg):
         return None
 
 
+def _comparado(cfg):
+    """La última comparación sin contar lo ya revisado, o None si no se ha hecho ninguna."""
+    from controlsii import revisadas as R
+    d = _ultimo_cruce(cfg)
+    return d and R.aplicar(d, R.marcas(cfg)[0])
+
+
 # ------------------------------------------------------------------ datos del Inicio
 def _estado_ultima(cfg):
     from controlsii import descarga as D
@@ -684,10 +691,10 @@ class Api:
         return True
 
     def abrir_aeat(self, clave):
-        """Una página de la AEAT en el navegador. La ventana dice cuál con su clave («calculadora», o una pregunta como
-        «2:f28c6c3d02bc9510»), nunca con una dirección."""
-        from controlsii import faq_sii
-        direccion = faq_sii.url(clave)
+        """Una página de la AEAT, o un artículo del BOE, en el navegador. La ventana dice cuál con su clave («calculadora», una pregunta
+        como «2:f28c6c3d02bc9510» o una ley como «lgt200»), nunca con una dirección."""
+        from controlsii import faq_sii, sanciones
+        direccion = faq_sii.url(clave) or sanciones.url(clave)
         if direccion and not os.environ.get('CONTROLSII_SIN_VENTANAS'):
             import webbrowser
             webbrowser.open(direccion)
@@ -1149,6 +1156,41 @@ class Api:
             X.abrir(ruta)
             return {'ruta': ruta}
         return self._iva(hacer)
+
+    # ---- las sanciones por llevar mal el SII (sanciones.py)
+    def _sanciones(self, hacer):
+        from controlsii import sanciones
+        return _sencillo(self._impuestos(sanciones, hacer))
+
+    def sanciones(self):
+        """La posible sanción de cada sociedad y trimestre por lo que llegó tarde al SII, y lo que falta por enviar."""
+        return self._sanciones(lambda Z, cfg, cons: Z.resumen(cfg, cons, _comparado(cfg)))
+
+    def sancion_facturas(self, nif, trimestre):
+        return self._sanciones(lambda Z, cfg, cons: Z.facturas_de(cfg, cons, nif, trimestre))
+
+    def sancion_caso(self, nif, importe):
+        """Qué pasaría si hoy llegara tarde una factura de ese importe."""
+        return self._sanciones(lambda Z, cfg, cons: Z.caso(cons, nif, importe))
+
+    def sancion_plazos(self, que, notificada, importe=''):
+        """Hasta cuándo se puede alegar, pagar o recurrir una sanción notificada ese día ('aaaa-mm-dd')."""
+        def hacer(Z, cfg, cons):
+            try:
+                dia = date.fromisoformat(str(notificada or ''))
+            except ValueError:
+                dia = None
+            return Z.plazos_de(que, dia, str(importe or '').strip())
+        return self._sanciones(hacer)
+
+    def sanciones_excel(self):
+        """Todas las posibles sanciones con sus facturas, en «3. Informes», y lo abre."""
+        def hacer(Z, cfg, cons):
+            from controlsii import extraer as X
+            ruta = Z.escribir_excel(cfg, cons, _comparado(cfg))
+            X.abrir(ruta)
+            return {'ruta': ruta}
+        return self._sanciones(hacer)
 
     # ---- las equivalencias de cada programa contable (equivalencias.py)
     def equivalencias(self):

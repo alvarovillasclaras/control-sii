@@ -150,6 +150,9 @@ def test_informe_excel(tmp_path):
     assert ws['D6'].value == 'Nº factura' and ws['D7'].value == 'N1'
     assert ws['I7'].number_format == '#,##0.00;(#,##0.00);"–"' and ws['I7'].font.name == 'Arial'
     assert not ws.sheet_view.showGridLines and ws.freeze_panes == 'C7'
+    # las cifras, a la derecha; el texto que va detrás de una, con un hueco para que no se lean juntos
+    assert [(ws[c].alignment.horizontal, ws[c].alignment.indent) for c in ('K6', 'K7', 'L6', 'L7', 'M7')] == [
+        ('right', 0), ('right', 0), ('left', 1), ('left', 1), (None, 0)]
     res = wb['Resumen']
     total = next(r for r in range(7, res.max_row + 1) if res.cell(r, 2).value == 'Total')
     assert res.cell(total, 6).value.startswith('=SUBTOTAL(9,F7:F')
@@ -163,7 +166,7 @@ def test_el_informe_separa_las_excluidas(tmp_path):
     fila = dict(nif_tit=n, libro='E', numero='N1', fecha=date(2026, 11, 3), f_contab=None, nif='X', nombre='C', base=100.0, cuota=21.0, total=121.0,
                 origen='l.xlsx (fila 2)', resultado='Excluida del SII', detalle='Se anula con N9', nota='Marcada', periodo_sii='', fexp_sii=None,
                 base_sii=None, cuota_sii=None, total_sii=None, estado_sii='', dias=9)
-    res = [fila, dict(fila, numero='N2', resultado='FUERA DE PLAZO', detalle='30 días', nota='')]
+    res = [fila, dict(fila, numero='N2', resultado='FUERA DE PLAZO', detalle='30 días', nota='', hasta='2026-11-09')]
     soc, ruta = [{'nif': n, 'nombre': 'ENERGIAS DEL NORTE, S.L.'}], tmp_path / 'informe.xlsx'
     INF.escribir(str(ruta), res, [], [], soc, [], {(n, 'E'): ['2026/11']}, date(2026, 12, 16))
     wb = openpyxl.load_workbook(ruta)
@@ -174,7 +177,7 @@ def test_el_informe_separa_las_excluidas(tmp_path):
     assert ver == [['N2', 'FUERA DE PLAZO', '30 días'], ['N1', 'Excluida del SII', 'Se anula con N9. Marcada']]
     d = INF.resumen_json(str(tmp_path / 'r.json'), res, [], [], soc, [], date(2026, 12, 16), str(ruta))
     assert (d['totales']['fuera_de_plazo'], d['totales']['excluidas']) == (1, 1) and len(d['fuera_de_plazo']) == 1
-    assert [(x['tipo'], x.get('nota')) for x in d['incidencias']] == [('fuera_de_plazo', None), ('excluidas', 'Marcada')]
+    assert [(x['tipo'], x.get('nota'), x.get('hasta')) for x in d['incidencias']] == [('fuera_de_plazo', None, '2026-11-09'), ('excluidas', 'Marcada', None)]
 
 
 def test_sin_acentos_rotos(tmp_path):

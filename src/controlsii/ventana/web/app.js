@@ -61,6 +61,7 @@ const ICONOS = {
   intragrupo: 'M7 7h10M7 7l3-3M7 7l3 3M17 17H7m10 0-3-3m3 3-3 3',
   datos: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 10h18M9 10v10',
   estadisticas: 'M4 20h16M7 16v-5M12 16V6M17 16v-8',
+  sanciones: 'M12 4v16M8 20h8M5 7h14M5 7l-3 7h6zM19 7l-3 7h6z',
   sociedades: 'M5 3h14v18H5zM9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1',
   carpeta: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   programar: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 7v5l3 2',
@@ -80,7 +81,7 @@ const MENU = [
                ['comparar', 'Comparar con mi contabilidad', 'vista'], ['intragrupo', 'Cruce intragrupo', 'vista']]],
   ['Impuestos', [['iva', 'IVA del mes', 'vista'], ['cartas', 'Respuestas del 347', 'vista']]],
   ['Consultar', [['datos', 'Datos descargados', 'vista'], ['estadisticas', 'Estadísticas', 'vista'],
-                 ['sociedades', 'Sociedades y certificados', 'vista'],
+                 ['sanciones', 'Sanciones', 'vista'], ['sociedades', 'Sociedades y certificados', 'vista'],
                  ['carpeta', 'Abrir la carpeta', 'accion']]],
   ['Ajustes', [['programar', 'Descarga automática', 'flujo'], ['equivalencias', 'Equivalencias', 'vista'], ['configurar', 'Volver a configurar', 'vista'],
                ['ayuda', 'Ayuda', 'vista'], ['problema', 'Enviar un problema', 'flujo']]],
@@ -92,6 +93,7 @@ const TITULOS = {
   intragrupo: ['Cruce intragrupo', 'Lo que cada sociedad emitió a otra del grupo frente a lo que la otra tiene recibido'],
   datos: ['Datos descargados', 'Las facturas que Hacienda tiene en el SII. Fíltralas y sácalas a Excel para una auditoría o una inspección'],
   estadisticas: ['Estadísticas', 'Según el SII: el IVA de cada mes, los plazos de envío, clientes y proveedores, y el estado en la AEAT'],
+  sanciones: ['Sanciones', 'Lo que puede costar enviar tarde al SII: cuánto, por qué facturas y qué puedes hacer'],
   iva: ['IVA del mes', 'El IVA de cada sociedad según tu libro, casilla a casilla y comprobado con el SII'],
   equivalencias: ['Equivalencias', 'Cómo llama tu programa contable a cada cosa y qué es para Control SII. Se dice una vez y vale para todos los meses'],
   cartas: ['Respuestas del 347', 'Los clientes y proveedores que presentan el 347 te piden confirmar importes. Aquí se comparan con lo que tienes en el SII y sale escrita la respuesta'],
@@ -138,6 +140,8 @@ const estado = {
   ultimo: null,
   socs: null,
   est: { f: null, r: null, cargando: false },  // estadísticas
+  // sanciones: la parte que se ve, el año, la sociedad y el trimestre elegidos con sus facturas, el caso que se prueba y la que ha llegado
+  san: { n: 0, r: null, parte: 'importes', anio: null, celda: null, f: null, todas: false, vista: false, caso: { nif: '', importe: '', r: null }, llega: { que: 'resolucion', dia: '', importe: '', r: null } },
   // grupos de temas (ayuda.guia), la parte que se ve, el tema abierto en cada una, las preguntas desplegadas y lo buscado
   ayuda: { g: null, parte: 'programa', tema: { programa: 'que-hace', sii: 'sii-quien' }, abiertas: new Set(), busca: '' },
   conf: null,  // asistente: {paso, datos, info, cand, nuevo, guardando, hecho}
@@ -234,6 +238,7 @@ async function ir(clave, tipo) {
     if (clave === 'descargar') cargarUltimo();
     if (clave === 'datos') prepararDatos();
     if (clave === 'estadisticas') prepararEst();
+    if (clave === 'sanciones') { Object.assign(estado.san, { parte: 'importes', f: null, todas: false }); cargarSan(); prepararAyuda(); }
     if (clave === 'ayuda') prepararAyuda();
     if (clave === 'intragrupo') prepararIntra();
     if (clave === 'comparar') cargarComparacion();
@@ -259,13 +264,13 @@ function pintar() {
   const c = $('#contenido'); c.replaceChildren();
   const v = estado.vista;
   const vistas = { inicio: vistaInicio, descargar: vistaDescarga, datos: vistaDatos, estadisticas: vistaEst, comparar: vistaComparar,
-    intragrupo: vistaIntra, sociedades: vistaSociedades, ayuda: vistaAyuda, configurar: vistaConfig };
+    intragrupo: vistaIntra, sociedades: vistaSociedades, ayuda: vistaAyuda, configurar: vistaConfig, sanciones: vistaSan };
   if (estado.nueva && !estado.nuevaOculta) c.append(avisoVersion());
   if (v === 'flujo') c.append(cabecera(estado.flujo.clave), vistaFlujo());
   else if (v === 'iva') c.append(...vistaIva());  // cada una de sus pantallas lleva su propio título
   else if (v === 'equivalencias') c.append(...vistaEquivalencias().filter(Boolean));
   else if (v === 'cartas') c.append(...vista347());
-  else if (vistas[v]) c.append(cabecera(v, v === 'inicio' ? accionInicio() : null), vistas[v]());
+  else if (vistas[v]) c.append(cabecera(v, v === 'inicio' ? accionInicio() : v === 'sanciones' ? accionSan() : null), vistas[v]());
 }
 
 // ------------------------------------------------------------------ versión nueva
@@ -435,7 +440,7 @@ function kpisInicio(d, p) {
       hay && atras.length ? 'Sin cerrar en ' + (atras.length === 1 ? 'una sociedad' : atras.length + ' sociedades') : null),
     kpi('Enviadas al SII en plazo', hay ? pct(p.plazos.pct) : sin,
       hay ? (p.plazos.fuera ? ent(p.plazos.fuera) + ' de ' + ent(p.plazos.total) + ' fuera de plazo' : 'Ninguna fuera de plazo') : null,
-      hay && p.plazos.sancion ? 'Posible sanción: ' + eur(p.plazos.sancion) : null));
+      hay && p.plazos.sancion ? el('button', { class: 'enlace', onclick: () => ir('sanciones', 'vista') }, 'Posible sanción en ' + p.plazos.anio + ': ' + eur(p.plazos.sancion)) : null));
 }
 
 // ---- lo que hay que revisar: cada línea lleva a donde se ve
@@ -966,7 +971,7 @@ function listaPartes(partes) {
 
 function kpi(etiqueta, valor, ...detalles) {
   return el('div', { class: 'kpi' }, el('div', { class: 'etiqueta', text: etiqueta }), el('div', { class: 'kpi-valor', text: valor }),
-    ...detalles.filter(Boolean).map((t) => el('div', { class: 'nota', text: t })));
+    ...detalles.filter(Boolean).map((t) => el('div', { class: 'nota' }, t)));
 }
 
 function vistaEst() {
@@ -1000,7 +1005,8 @@ function kpisEst(r) {
     kpi('Resultado del IVA', eur(t.resultado), 'Devengado ' + eur(t.devengado) + ' · deducible ' + eur(t.deducible)),
     kpi('Emitidas en plazo', pct(pe.pct_en_plazo), ent(pe.en_plazo) + ' de ' + ent(pe.facturas - pe.sin_fecha)),
     kpi('Recibidas en plazo', pct(pr.pct_en_plazo), ent(pr.en_plazo) + ' de ' + ent(pr.facturas - pr.sin_fecha)),
-    kpi('Posible sanción por retraso', eur(r.plazos.sancion.total), 'Orientativa, sin reducciones'));
+    kpi('Llegaron tarde', varios(pe.fuera + pr.fuera, 'factura', 'facturas'), pe.fuera + pr.fuera ? 'Suman ' + eur(pe.importe_fuera + pr.importe_fuera) : null,
+      el('button', { class: 'enlace', onclick: () => ir('sanciones', 'vista') }, 'Ver las posibles sanciones')));
 }
 
 // ---- IVA según el SII
@@ -1101,16 +1107,6 @@ function tarjetaPlazos(r, todas) {
       el('thead', {}, el('tr', {}, ...['Periodo', 'Emitidas', 'Recibidas'].map((h, i) => el('th', { text: h, style: i ? 'text-align: right' : '' })))),
       el('tbody', {}, ...p.meses.map((m) => el('tr', {}, el('td', { class: 'm', text: m.periodo }), celda(m.emitidas[1], m.emitidas[0]),
         celda(m.recibidas[1], m.recibidas[0])))))));
-  }
-  if (p.sancion.trimestres.length) {
-    bloques.push(el('h3', { text: 'Posible sanción por retraso: ' + eur(p.sancion.total) }),
-      el('p', { class: 'nota', text: 'Art. 200.3 de la Ley General Tributaria: un 0,5 % del importe de cada factura llevada tarde al SII, con un mínimo de 300 € y un máximo de 6.000 € por trimestre y sociedad. Es orientativa: sin reducciones ni lo que Hacienda pueda considerar.' }),
-      el('div', { class: 'desliza' }, el('table', { class: 'tabla' },
-        el('thead', {}, el('tr', {}, ...['Sociedad', 'Trimestres con retraso', 'Facturas', 'Importe', 'Sanción'].map((h, i) => el('th', { text: h, style: i > 1 ? 'text-align: right' : '' })))),
-        el('tbody', {}, ...p.sancion.sociedades.map((t) => el('tr', {}, el('td', { text: t.sociedad }),
-          el('td', { class: 'm', style: 'color: var(--texto-2)', text: t.trimestres.join(' · ') }),
-          el('td', { class: 'num', text: ent(t.facturas) }), el('td', { class: 'num', text: eur(t.importe) }),
-          el('td', { class: 'num', style: 'font-weight: 500', text: eur(t.sancion) })))))));
   }
   if (p.peores.length) {
     bloques.push(el('h3', { text: 'Las que más tarde llegaron al SII' }), el('div', { class: 'desliza' }, el('table', { class: 'tabla' },
@@ -1594,6 +1590,210 @@ function ajustesIva() {
       rot('Motivo', campo({ value: A.motivo, maxlength: '200', placeholder: 'De dónde sale', oninput: (ev) => { A.motivo = ev.target.value; }, onkeydown: (ev) => { if (ev.key === 'Enter') guardar(); } })),
       el('div', { class: 'botones' }, el('button', { class: 'btn', onclick: guardar }, 'Guardar el ajuste'), el('button', { class: 'btn2', onclick: () => { I.ajuste = null; pintar(); } }, 'Cancelar')))
       : el('div', {}, el('button', { class: 'btn2', onclick: () => { I.ajuste = { casilla: f.ajustables[0][0], importe: '', motivo: '' }; pintar(); $('#iva-ajustes select').focus(); } }, 'Añadir un ajuste')));
+}
+
+// ------------------------------------------------------------------ sanciones
+// lo que puede costar lo que llegó tarde al SII (sanciones.py): el importe de cada sociedad y trimestre, con la cuenta y sus facturas; cómo funcionan, y qué
+// hacer si llega una. Los textos de las dos últimas partes son los de la Ayuda
+const PARTES_SAN = [['importes', 'Tus importes'], ['como', 'Cómo funcionan'], ['llega', 'Si te llega una']];
+const TEMA_SAN = { como: 'sii-sanciones', llega: 'sii-sancion-llega' };
+const TOPE_SAN = { minimo: 'mínimo', maximo: 'máximo', '': '0,5 %' };
+const cortoSan = (t) => t[5] + 'T ' + t.slice(0, 4);  // '2026T4' -> '4T 2026'
+const delAnioSan = (s, a) => Object.entries(s.celdas).filter(([t]) => t.startsWith(String(a)));
+const sumaSan = (xs) => xs.reduce((n, [, x]) => n + x.sancion, 0);
+
+async function cargarSan() {
+  const S = estado.san, n = ++S.n, r = await api().sanciones();
+  if (n !== S.n) return;
+  S.r = r;
+  if (r.ok) {
+    if (!r.anios.some((a) => a.anio === S.anio)) S.anio = (r.anios.find((a) => a.facturas) || r.anios[0]).anio;
+    if (!S.celda || !celdaSan()) mayorSan();
+  }
+  if (estado.vista === 'sanciones') pintar();
+  if (r.ok) facturasSan();
+}
+const celdaSan = () => { const [nif, t] = estado.san.celda || [], s = estado.san.r.sociedades.find((x) => x.nif === nif); return s && s.celdas[t]; };
+// se abre por lo que más cuesta del año
+function mayorSan() {
+  const S = estado.san, xs = S.r.sociedades.flatMap((s) => delAnioSan(s, S.anio).map(([t, x]) => [s.nif, t, x.sancion, x.importe])).sort((a, b) => b[2] - a[2] || b[3] - a[3]);
+  S.celda = xs.length ? xs[0].slice(0, 2) : null;
+}
+async function facturasSan() {
+  const S = estado.san, celda = S.celda;
+  S.f = null; S.todas = false;
+  if (!celda) return;
+  const r = await api().sancion_facturas(...celda);
+  if (S.celda !== celda) return;
+  S.f = r;
+  if (estado.vista === 'sanciones' && S.parte === 'importes') { const f = document.activeElement && document.activeElement.dataset.celda; pintar(); if (f) enfocaSan(f); }
+}
+const enfocaSan = (clave) => { const b = document.querySelector('[data-celda="' + clave + '"]'); if (b) b.focus({ preventScroll: true }); };
+
+function accionSan() {
+  const r = estado.san.r;
+  if (!r || !r.ok || !r.facturas) return null;
+  return el('button', { class: 'btn2', onclick: async (ev) => {
+    const b = ev.currentTarget; b.disabled = true;
+    const x = await api().sanciones_excel();
+    b.disabled = false; cs.aviso(x.ok ? 'Guardado en «3. Informes» y abierto' : x.mensaje);
+  } }, 'Exportar a Excel');
+}
+
+function vistaSan() {
+  const S = estado.san, r = S.r;
+  const partes = el('div', {}, el('div', { class: 'segmentado', role: 'group', 'aria-label': 'Qué ver' }, ...PARTES_SAN.map(([k, t]) =>
+    el('button', { class: 'seg', 'data-parte': k, 'aria-pressed': String(S.parte === k), onclick: () => { S.parte = k; pintar(); $('[data-parte="' + k + '"]').focus(); } }, t))));
+  const cuerpo = S.parte === 'como' ? [temaSan('como')] : S.parte === 'llega' ? [llegaSan(), temaSan('llega')]
+    : !r ? [cargando('Buscando las facturas que llegaron tarde…')] : !r.ok ? [el('div', { class: 'tarjeta', text: r.mensaje })] : importesSan(r);
+  return el('div', { class: 'pila', style: 'gap: 24px' }, partes, ...cuerpo.filter(Boolean));
+}
+function temaSan(parte) {
+  const g = estado.ayuda.g, t = g && g.flatMap((x) => x.temas).find((x) => x.clave === TEMA_SAN[parte]);
+  if (t && parte === 'como' && !estado.san.vista) { estado.san.vista = true; estado.ayuda.abiertas.add(t.clave + '|' + t.bloques.find(([tipo]) => tipo === 'preguntas')[1][0].pregunta); }  // la primera, desplegada
+  return t ? el('article', { class: 'tarjeta ayuda-tema' }, ...bloquesAyuda(t, t.bloques)) : cargando('Abriendo…');
+}
+
+// ---- los importes
+function importesSan(r) {
+  if (!r.facturas) {
+    return [el('div', { class: 'tarjeta todo-bien' }, punto('p-ok'), el('div', {}, el('strong', { text: 'Nada que Hacienda pueda sancionar por retraso' }),
+      el('div', { class: 'nota', text: 'Ninguna de las facturas descargadas llegó tarde al SII en los últimos cuatro años.' }))), sinEnviarSan(r), casoSan(r)];
+  }
+  return [kpisSan(r), sinEnviarSan(r), tablaSan(r), fichaSan(), causasSan(r), casoSan(r),
+    el('div', { class: 'nota', text: 'Es orientativo: no quiere decir que Hacienda vaya a sancionar. Las que llegaron tarde antes del ' + r.desde + ' ya han prescrito y no cuentan. Sale de lo descargado del SII desde ' + r.descargado + '.' })];
+}
+
+function kpisSan(r) {
+  return el('div', { class: 'kpis cuatro' },
+    kpi('Posible sanción', eur(r.total), 'Si Hacienda sancionara todos los retrasos', varios(r.facturas, 'factura tarde', 'facturas tarde') + ' desde el ' + r.desde),
+    kpi('Pagando en plazo y sin recurrir', eur(r.reducida), 'Un 40 % menos'),
+    kpi('Este trimestre', eur(r.este.total), r.este.facturas ? varios(r.este.facturas, 'factura tarde', 'facturas tarde') + ' en el ' + cortoSan(r.trimestre) : 'Ninguna tarde en el ' + cortoSan(r.trimestre)),
+    kpi('Con algo que alegar', varios(r.corrigen + r.tecnicas, 'factura', 'facturas'), r.corrigen ? (r.corrigen === 1 ? '1 corrige otra enviada a tiempo' : ent(r.corrigen) + ' corrigen otras enviadas a tiempo') : null,
+      r.tecnicas ? (r.corrigen ? ent(r.tecnicas) + ', solo' : 'Solo') + ' si hubo un fallo técnico que puedas demostrar' : null));
+}
+
+function sinEnviarSan(r) {
+  const s = r.sin_enviar, ver = (filtro) => { estado.compFiltro = filtro; estado.compBusca = ''; ir('comparar', 'vista'); };
+  if (!s) return el('div', { class: 'nota' }, 'Con tu libro de IVA, aquí sale también lo que falta por enviar. ', el('button', { class: 'enlace', onclick: () => ver('todas') }, 'Comparar con mi contabilidad'));
+  if (!s.facturas && !s.a_tiempo && !s.pasadas) return null;
+  const n = s.facturas, linea = (clase, titulo, texto, cuantas, filtro) => el('div', { class: 'explica' }, punto(clase), el('div', { class: 'explica-texto' }, el('div', { text: titulo }),
+    el('div', { class: 'nota' }, texto + ' ', filtro ? el('button', { class: 'enlace', onclick: () => ver(filtro) }, cuantas === 1 ? 'Ver cuál es' : 'Ver cuáles son') : null)));
+  return el('section', { class: 'tarjeta pila', 'aria-label': 'Sin enviar' }, el('div', { class: 'cab-tarjeta' }, el('h2', { text: 'Sin enviar todavía' }), el('span', { class: 'nota', text: 'Según la comparación del ' + s.fecha })),
+    el('div', { class: 'pila-8' },
+      n ? linea('p-mal', varios(n, 'factura ya fuera de plazo', 'facturas ya fuera de plazo') + ', que ' + (n === 1 ? 'suma ' : 'suman ') + eur(s.importe),
+        'Enviar' + (n === 1 ? 'la' : 'las') + ' hoy ' + (s.hoy ? 'suma ' + eur(s.hoy) + ' a la' : 'no cambia la') + ' sanción de este trimestre. Si Hacienda ' + (n === 1 ? 'la' : 'las') + ' encuentra antes, es una omisión: ' + eur(s.omision) + '.', n, 'fuera_de_plazo') : null,
+      s.a_tiempo ? linea('p-curso', varios(s.a_tiempo, 'factura aún en plazo', 'facturas aún en plazo'),
+        (s.hasta ? (s.a_tiempo === 1 ? 'Tienes hasta el ' : 'La primera acaba el ') + s.hasta + '. ' : '') + 'Si se ' + (s.a_tiempo === 1 ? 'envía' : 'envían') + ' a tiempo, no hay sanción.', s.a_tiempo, 'pendientes_en_plazo') : null,
+      s.pasadas ? linea('p-aviso', varios(s.pasadas, 'factura estaba en plazo ese día y ya no', 'facturas estaban en plazo ese día y ya no'), 'Descarga y compara de nuevo para saber si ya ' + (s.pasadas === 1 ? 'está' : 'están') + ' en el SII.') : null));
+}
+
+// el año entero: una fila por sociedad y una columna por trimestre. Al pulsar un importe, debajo, de dónde sale
+function tablaSan(r) {
+  const S = estado.san, trimestres = [1, 2, 3, 4].map((q) => S.anio + 'T' + q);
+  const con = r.sociedades.map((s) => ({ ...s, xs: delAnioSan(s, S.anio) })).filter((s) => s.xs.length).sort((a, b) => sumaSan(b.xs) - sumaSan(a.xs) || a.nombre.localeCompare(b.nombre));
+  const sin = r.sociedades.filter((s) => !con.some((x) => x.nif === s.nif));
+  const elegir = (nif, t) => { S.celda = [nif, t]; pintar(); enfocaSan(nif + '|' + t); facturasSan(); };
+  const celda = (s, t) => {
+    const x = s.celdas[t], clave = s.nif + '|' + t;
+    if (!x) return el('td', { class: 'num', style: 'color: var(--texto-3)' }, el('span', { class: 'celda-san', text: t > r.trimestre ? '' : '–' }));
+    return el('td', { class: 'num' }, el('button', { class: 'celda-san', 'data-celda': clave, 'aria-pressed': String(!!S.celda && S.celda.join('|') === clave), onclick: () => elegir(s.nif, t),
+      'aria-label': s.nombre + ', ' + cortoSan(t) + ': ' + eur(x.sancion) + ', ' + varios(x.facturas, 'factura', 'facturas') + ', ' + TOPE_SAN[x.regla] },
+    el('div', { text: eur(x.sancion) }), el('div', { class: 'nota' }, x.corrigen ? el('span', { class: 'punto p-ok', title: 'Tiene algo que alegar' }) : null, varios(x.facturas, 'factura', 'facturas') + ' · ' + TOPE_SAN[x.regla])));
+  };
+  const totales = trimestres.map((t) => con.reduce((n, s) => n + (s.celdas[t] ? s.celdas[t].sancion : 0), 0));
+  const anios = r.anios.filter((a) => a.facturas || a.anio === S.anio);
+  return el('section', { class: 'pila-8', 'aria-label': 'Por sociedad y trimestre' }, el('div', { class: 'cab-tarjeta' }, el('h2', { text: 'Por sociedad y trimestre' }),
+    anios.length > 1 ? el('div', { class: 'segmentado', role: 'group', 'aria-label': 'Año' }, ...anios.map((a) => el('button', { class: 'seg', 'data-anio': a.anio, 'aria-pressed': String(a.anio === S.anio),
+      onclick: () => { S.anio = a.anio; mayorSan(); pintar(); $('[data-anio="' + a.anio + '"]').focus(); facturasSan(); } }, String(a.anio)))) : null),
+  !con.length ? el('div', { class: 'tarjeta', text: 'Ninguna factura llegó tarde en ' + S.anio + '.' }) : el('div', { class: 'desliza' }, el('table', { class: 'tabla tabla-datos tabla-san' },
+    el('thead', {}, el('tr', {}, el('th', { text: 'Sociedad' }), ...trimestres.map((t) => el('th', { text: t[5] + 'T' + (t === r.trimestre ? ', en curso' : '') })), el('th', { text: String(S.anio) }))),
+    el('tbody', {}, ...con.map((s) => el('tr', {}, el('td', { text: s.nombre }), ...trimestres.map((t) => celda(s, t)), el('td', { class: 'num total-san', text: eur(sumaSan(s.xs)) }))),
+      con.length > 1 ? el('tr', { class: 'fila-total' }, el('td', { text: 'Total' }), ...totales.map((n) => el('td', { class: 'num', text: n ? eur(n) : '' })), el('td', { class: 'num', text: eur(totales.reduce((a, b) => a + b, 0)) })) : null))),
+  el('div', { class: 'nota' }, 'Cada factura cuenta en el trimestre en que llegó al SII. «Mínimo»: el 0,5 % no llega a 300 €. «Máximo»: pasa de 6.000 €.'
+    + (sin.length && con.length ? ' Sin retrasos en ' + S.anio + ': ' + (sin.length > 3 ? ent(sin.length) + ' sociedades' : sin.map((s) => s.nombre).join(', ').replace(/\.$/, '')) + '.' : '')));
+}
+
+// de dónde sale un importe, de izquierda a derecha
+function pasosSan(x, primero) {
+  const paso = (titulo, valor, nota, clase = '') => el('div', { class: 'paso-san' + clase }, el('div', { class: 'etiqueta', text: titulo }), el('div', { class: 'kpi-valor', text: valor }), el('div', { class: 'nota', text: nota }));
+  return el('div', { class: 'pasos-san' }, primero || paso(x.facturas === 1 ? 'La factura' : 'Las facturas suman', eur(x.importe), varios(x.facturas, 'factura', 'facturas') + ', con su IVA'),
+    paso('El 0,5 %', eur(x.pct), 'De ese importe, sin los topes'),
+    paso('Posible sanción', eur(x.sancion), x.regla === 'minimo' ? 'No llega a 300 €: se aplica el mínimo' : x.regla === 'maximo' ? 'Pasa de 6.000 €: se queda en el máximo' : 'Entre el mínimo y el máximo', ' fuerte'),
+    paso('Pagada en plazo, sin recurrir', eur(x.reducida), 'Un 40 % menos'));
+}
+
+function fichaSan() {
+  const S = estado.san, f = S.f;
+  if (!S.celda) return null;
+  if (!f) return cargando('Buscando sus facturas…');
+  if (!f.ok) return el('div', { class: 'tarjeta', text: f.mensaje });
+  const x = f.cuenta, ver = S.todas ? f.facturas : f.facturas.slice(0, 12);
+  const nota = (clase, titulo, texto) => el('div', { class: 'explica' }, punto(clase), el('div', { class: 'explica-texto' }, el('div', { text: titulo }), el('div', { class: 'nota', text: texto })));
+  return el('section', { class: 'tarjeta pila ficha-san', 'aria-label': 'De dónde sale' }, el('div', {}, el('h2', { text: f.nombre }), el('div', { class: 'nota', text: mayuscula(f.texto) + (x.parcial ? ', solo lo que llegó desde el ' + S.r.desde : '') })),
+    pasosSan(x),
+    el('div', { class: 'pila-8' },
+      x.corrigen ? nota('p-ok', x.corrigen === 1 ? 'Una corrige otra que se envió a tiempo' : ent(x.corrigen) + ' corrigen otras que se enviaron a tiempo',
+        'Una corrección no es un retraso. Sin ' + (x.corrigen === 1 ? 'ella' : 'ellas') + ', la sanción ' + (x.sin_ellas ? 'sería de ' + eur(x.sin_ellas) : 'desaparece') + '.') : null,
+      x.tecnicas ? nota('p-curso', x.tecnicas === 1 ? 'Una llegó en los cuatro días siguientes al plazo' : ent(x.tecnicas) + ' llegaron en los cuatro días siguientes al plazo',
+        'Si no se ' + (x.tecnicas === 1 ? 'pudo' : 'pudieron') + ' enviar por un fallo técnico que puedas demostrar, iba' + (x.tecnicas === 1 ? '' : 'n') + ' a tiempo: la sanción ' + (x.sin_tecnicas ? 'bajaría a ' + eur(x.sin_tecnicas) : 'desaparecería') + '.') : null,
+      nota('p-gris', 'Prescribe el ' + x.prescribe, 'Cuatro años después de la última que llegó tarde, si Hacienda no hace nada antes')),
+    el('div', { class: 'desliza' }, el('table', { class: 'tabla tabla-datos tabla-tardias' }, el('thead', {}, el('tr', {}, ...['Factura', 'Cliente o proveedor', 'Tenía hasta', 'Llegó al SII', 'Importe', 'Por qué es tarde'].map((h) => el('th', { text: h, style: h === 'Importe' ? 'text-align: right' : null })))),
+      el('tbody', {}, ...ver.map((y) => el('tr', {}, el('td', { class: 'm' }, el('div', { text: y.num }), el('div', { class: 'nota', text: y.libro })), el('td', { text: y.nombre }), el('td', { class: 'm', text: y.limite }), el('td', { class: 'm', text: y.llego }),
+        el('td', { class: 'num', text: eur(y.importe) }), el('td', {}, el('div', { style: 'color: var(--texto-2)', text: y.motivo }),
+          y.corrige ? el('div', { class: 'alega' }, punto('p-ok'), 'Corrige la ' + y.corrige.num + ', enviada a tiempo el ' + y.corrige.dia + ' y anulada') : y.tecnico ? el('div', { class: 'alega' }, punto('p-curso'), 'En los cuatro días de más por fallo técnico') : null)))))),
+    ver.length < f.facturas.length ? el('div', {}, el('button', { class: 'enlace', onclick: () => { S.todas = true; pintar(); } }, 'Ver las ' + ent(f.facturas.length))) : null);
+}
+
+// por qué llegaron tarde las del año y cómo evitarlo, de lo que más pasa a lo que menos
+function causasSan(r) {
+  const S = estado.san, suma = {};
+  for (const s of r.sociedades) for (const [, x] of delAnioSan(s, S.anio)) for (const [k, [n, imp]] of Object.entries(x.causas)) { const y = suma[k] = suma[k] || [0, 0]; y[0] += n; y[1] += imp; }
+  const total = Object.values(suma).reduce((a, [n]) => a + n, 0), xs = r.causas.filter(([k]) => suma[k]).sort((a, b) => suma[b[0]][0] - suma[a[0]][0]);
+  if (!total) return null;
+  return el('section', { class: 'tarjeta pila', 'aria-label': 'Por qué llegan tarde' }, el('div', { class: 'cab-tarjeta' }, el('h2', { text: 'Por qué llegan tarde, y cómo evitarlo' }), el('span', { class: 'nota', text: varios(total, 'factura', 'facturas') + ' en ' + S.anio })),
+    el('div', { class: 'causas-san' }, ...xs.map(([k, titulo, consejo]) => el('div', {}, el('div', { class: 'cab-tarjeta' }, el('strong', { text: titulo }), el('span', { class: 'm', text: varios(suma[k][0], 'factura', 'facturas') + ' · ' + pct(suma[k][0] * 100 / total) })),
+      el('div', { class: 'pista-san', 'aria-hidden': 'true' }, el('i', { style: 'width: ' + suma[k][0] * 100 / total + '%' })), el('div', { class: 'nota', text: 'Suman ' + eur(suma[k][1]) + '. ' + consejo })))));
+}
+
+// qué pasaría si hoy llegara tarde una factura
+function casoSan(r) {
+  const C = estado.san.caso, probar = async () => {
+    const x = await api().sancion_caso(C.nif, C.importe);
+    if (!x.ok) { cs.aviso(x.mensaje); return; }
+    C.r = Object.assign(x, { nombre: (r.sociedades.find((s) => s.nif === C.nif) || {}).nombre }); pintar(); $('#san-caso').focus();
+  };
+  const x = C.r, rot = (t, y, ancho) => el('label', { class: 'campo-r', style: 'flex: 0 1 ' + ancho }, el('span', { class: 'etiqueta', text: t }), y);
+  return el('section', { class: 'tarjeta pila', 'aria-label': 'Calcula un caso' }, el('div', {}, el('h2', { text: 'Calcula un caso' }), el('div', { class: 'nota', text: 'Cuánto subiría la sanción de este trimestre si hoy llegara tarde una factura más.' })),
+    el('div', { class: 'filtros', style: 'align-items: flex-end' }, rot('Sociedad', el('select', { class: 'campo', onchange: (ev) => { C.nif = ev.target.value; } }, el('option', { value: '', text: 'Ninguna: solo la factura' }), ...r.sociedades.map((s) => el('option', { value: s.nif, text: s.nombre, selected: s.nif === C.nif }))), '320px'),
+      rot('Importe con IVA', campo({ id: 'san-caso', class: 'campo importe', inputmode: 'decimal', value: C.importe, placeholder: '0,00', oninput: (ev) => { C.importe = ev.target.value; }, onkeydown: (ev) => { if (ev.key === 'Enter') probar(); } }), '180px'),
+      el('button', { class: 'btn2', onclick: probar }, 'Calcular')),
+    x ? el('div', { class: 'pila', 'aria-live': 'polite' }, pasosSan(x, el('div', { class: 'paso-san' }, el('div', { class: 'etiqueta', text: x.llevaba ? 'Con lo que ya lleva' : 'La factura' }), el('div', { class: 'kpi-valor', text: eur(x.importe) }), el('div', { class: 'nota', text: x.llevaba ? 'Este trimestre ya sumaba ' + eur(x.llevaba) : 'Con su IVA' }))),
+      el('div', { text: x.antes === null ? 'Costaría ' + eur(x.sancion) + '.' : x.mas ? x.nombre + ' pasaría de ' + eur(x.antes) + ' a ' + eur(x.sancion) + ': ' + eur(x.mas) + ' más.' : x.nombre + ' se quedaría igual, en ' + eur(x.sancion) + ': ' + (x.regla === 'maximo' ? 'ya está en el máximo.' : 'sigue por debajo del mínimo.') })) : null);
+}
+
+// ---- si llega una: hasta cuándo se puede alegar, pagar o recurrir
+function llegaSan() {
+  const L = estado.san.llega, calcula = async () => {
+    L.r = null;
+    if (L.dia) { const r = await api().sancion_plazos(L.que, L.dia, L.que === 'resolucion' ? L.importe : ''); if (!r.ok) cs.aviso(r.mensaje); else L.r = r; }
+    rellenar();
+  };
+  const caja = el('div', { id: 'san-llega', 'aria-live': 'polite' }), quedan = (n) => (n > 1 ? 'Quedan ' + ent(n) + ' días' : n === 1 ? 'Es mañana' : n === 0 ? 'Es hoy' : 'Ya ha pasado');
+  const linea = (titulo, dia, n, extra) => el('div', { class: 'paso-san' + (n < 0 ? ' pasado' : '') }, el('div', { class: 'etiqueta', text: titulo }), el('div', { class: 'kpi-valor', text: dia }), el('div', { class: 'nota', text: quedan(n) + (extra ? '. ' + extra : '') }));
+  function rellenar() {
+    const r = L.r;
+    caja.replaceChildren(...(!r ? [] : [el('div', { class: 'pasos-san dos' }, ...(r.alegar ? [linea('Puedes alegar hasta el', r.alegar, r.quedan, '15 días hábiles')]
+      : [linea('Pagar con la rebaja, hasta el', r.pagar, r.quedan_pagar, r.reducida ? 'Son ' + eur(r.reducida) + ', ' + eur(r.ahorro) + ' menos' : 'Un 40 % menos'), linea('Recurrir, hasta el', r.recurrir, r.quedan_recurrir, 'Un mes. Al recurrir se pierde la rebaja')]))]));
+  }
+  const rot = (t, y, ancho) => el('label', { class: 'campo-r', style: 'flex: 0 1 ' + ancho }, el('span', { class: 'etiqueta', text: t }), y);
+  rellenar();
+  return el('section', { class: 'tarjeta pila llega-san', 'aria-label': 'Hasta cuándo tienes' }, el('div', {}, el('h2', { text: '¿Hasta cuándo tienes?' }), el('div', { class: 'nota', text: 'Mira en la notificación si es la propuesta, que se puede alegar, o la resolución, que ya se paga o se recurre.' })),
+    el('div', { class: 'filtros', style: 'align-items: flex-end' }, el('div', { class: 'segmentado', role: 'group', 'aria-label': 'Qué te ha llegado' }, ...[['propuesta', 'La propuesta'], ['resolucion', 'La resolución']].map(([k, t]) =>
+      el('button', { class: 'seg', 'data-llega': k, 'aria-pressed': String(L.que === k), onclick: async () => { L.que = k; L.r = null; pintar(); $('[data-llega="' + k + '"]').focus(); if (L.dia) { await calcula(); pintar(); $('[data-llega="' + k + '"]').focus(); } } }, t))),
+    rot('Día en que se notificó', campo({ type: 'date', value: L.dia, onchange: (ev) => { L.dia = ev.target.value; calcula(); } }), '180px'),
+    L.que === 'resolucion' ? rot('Sanción, antes de la rebaja', campo({ class: 'campo importe', inputmode: 'decimal', value: L.importe, placeholder: 'Opcional', onchange: (ev) => { L.importe = ev.target.value; calcula(); } }), '200px') : null), caja,
+    el('div', { class: 'nota', text: 'Con los fines de semana y los festivos nacionales. Si tu comunidad o tu municipio tienen otros, puede ser algún día más. Vale la fecha que diga la notificación.' }));
 }
 
 // ------------------------------------------------------------------ equivalencias
@@ -2426,7 +2626,7 @@ async function cargarTexto(clave) {
 // ventana. Dentro del texto: **negrita**, `ruta o cifra` y [[tecla]]. Todo con textContent, nunca HTML
 async function prepararAyuda() {
   if (!estado.ayuda.g) estado.ayuda.g = (await api().ayuda()).grupos;
-  if (estado.vista === 'ayuda') pintar();
+  if (estado.vista === 'ayuda' || (estado.vista === 'sanciones' && estado.san.parte !== 'importes')) pintar();
 }
 
 const sinTildes = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -2459,7 +2659,7 @@ const enlaceSii = (tema, texto) => el('button', { class: 'enlace', onclick: () =
   Object.assign(estado.ayuda, { parte: 'sii', busca: '' }); estado.ayuda.tema.sii = tema; ir('ayuda', 'vista');
 } }, texto);
 
-// una página de la AEAT, en el navegador: se pide por su clave y la dirección la pone Python (faq_sii.url)
+// una página de la AEAT o un artículo del BOE, en el navegador: se pide por su clave y la dirección la pone Python (faq_sii.url y sanciones.url)
 const enlaceAeat = (clave, texto) => el('button', { class: 'enlace enlace-aeat', onclick: () => api().abrir_aeat(clave) }, texto, svg(ICONOS.fuera, 13));
 
 // una pregunta sobre el SII: se despliega con su respuesta y el enlace a la oficial. Las que se buscan, ya desplegadas
@@ -2468,7 +2668,7 @@ function preguntaAyuda(t, q) {
   return el('details', { open: buscando ? q.hallada : a.abiertas.has(clave),
     ontoggle: (ev) => { if (!buscando) a.abiertas[ev.target.open ? 'add' : 'delete'](clave); } },
   el('summary', {}, el('span', { text: q.pregunta }), svg(ICONOS.abrir)),
-  el('div', { class: 'faq-respuesta' }, ...bloquesAyuda(t, q.respuesta), enlaceAeat(q.citas[0], 'Ver en la AEAT')));
+  el('div', { class: 'faq-respuesta' }, ...bloquesAyuda(t, q.respuesta), el('div', { class: 'fuentes' }, ...(q.fuentes || [[q.citas[0], 'Ver en la AEAT']]).map(([k, texto]) => enlaceAeat(k, texto)))));
 }
 
 function bloquesAyuda(t, bloques) {

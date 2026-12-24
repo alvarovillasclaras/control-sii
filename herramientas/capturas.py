@@ -50,16 +50,17 @@ E.quien = lambda: {'pc': 'PC-FISCAL', 'usuario': 'Ana'}  # quien descarga, inven
 E.documentos = lambda: os.path.join(DEMO, 'luis', 'Documentos')
 CARPETA_LUIS = r'C:\Users\luis\Arbea\Fiscal - Documentos\Control SII'  # la que se ve en pantalla
 SALIDA = os.path.join(RAIZ, 'docs', 'capturas')
-PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'intragrupo', 'iva', 'iva-casillas', 'equivalencias', 'cartas-ficha', 'sociedades',
-             'ayuda-sii', 'equipo', 'unirse']
+PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'sanciones', 'sanciones-ficha', 'intragrupo', 'iva', 'iva-casillas', 'equivalencias', 'cartas-ficha',
+             'sociedades', 'ayuda-sii', 'equipo', 'unirse']
 # solo si se piden (para revisar avisos, no van al README): el de consulta mientras descarga el otro ordenador, el
 # que descargaba antes cuando otro ha tomado el relevo, qué sociedades descargar, la descarga esperando los
 # certificados, creando el Excel consolidado del final, terminada o vista desde el Inicio, el resto del Inicio, el
 # resultado de la última descarga, la primera pregunta de «Enviar un problema», la ayuda del programa, una búsqueda en
-# toda la ayuda, las facturas ya revisadas, la lista de quienes preguntan por el 347 y la lista de programas contables
+# toda la ayuda, las facturas ya revisadas, la lista de quienes preguntan por el 347, la lista de programas contables y las
+# otras dos partes de las sanciones
 EXTRAS = ['descargando', 'relevo', 'inicio-abajo', 'descarga-ultima', 'descarga-elegir', 'descarga-espera', 'descarga-excel',
           'descarga-fin', 'descarga-resultado', 'descarga-inicio', 'problema', 'problema-salir', 'ayuda', 'ayuda-carpetas',
-          'ayuda-buscar', 'comparar-revisadas', 'cartas', 'equivalencias-lista']
+          'ayuda-buscar', 'comparar-revisadas', 'cartas', 'equivalencias-lista', 'sanciones-como', 'sanciones-llega']
 HOY = date.today()
 CERRADO = (HOY.replace(day=1) - timedelta(days=1 if HOY.day >= 16 else 32)).replace(day=1)  # último mes cerrado
 MESES = list(range(1, CERRADO.month + 1)) if CERRADO.year == HOY.year else list(range(1, 13))
@@ -452,6 +453,41 @@ def peticiones_347(cfg):
     return clave
 
 
+def tarde_al_sii(cfg):
+    """Para «Sanciones»: una factura que pasa del máximo ella sola y, en Logística, unas que suman más que el mínimo; de ellas, una corrige otra enviada
+    a tiempo y otra llegó en los días de más por fallo técnico. Va lo último de todo: las demás pantallas no las llevan. Devuelve el NIF de Logística y
+    el trimestre."""
+    from controlsii import estadisticas as S
+    from controlsii import sanciones as Z
+    cons, plazo = os.path.join(cfg['rutas']['descargas_aeat'], C.CONSOLIDADO), S._Plazos(S.festivos_sii())
+    principio, fin = date(HOY.year, (HOY.month - 1) // 3 * 3 + 1, 1), HOY - timedelta(days=2)
+    if (fin - principio).days < 28:  # el trimestre acaba de empezar: las del anterior
+        fin = principio - timedelta(days=1)
+
+    def laborable(d):
+        return d - timedelta(days=max(d.weekday() - 4, 0))
+
+    def pon(fichero, cab, i, contra, num, base, dias, llego=None, estado='Correcta'):
+        d = laborable(fin - timedelta(days=dias))
+        limite = plazo.ultimo(fichero.lower(), d.replace(day=1).isoformat(), d.isoformat(), deducible=1.0)
+        llego = laborable(limite + timedelta(days=4)) if llego is None else laborable(fin - timedelta(days=llego))
+        cuota, ruta = round(base * 0.21, 2), os.path.join(cons, 'SII_%s_Facturas.csv' % fichero)
+        with open(ruta, encoding='utf-8-sig', newline='') as f:
+            _, *filas = list(csv.reader(f, delimiter=';'))
+        filas.append(fila(cab, ID='S-' + num, Sociedad=GRUPO[i][0], NIF_Titular=GRUPO[i][1], Ejercicio=d.year, Periodo='%02d' % d.month, Num_Factura=num,
+                          Num_Factura_Norm=num_factura_norm(num), Fecha_Expedicion=d.isoformat(), Fecha_Registro_Contable=d.isoformat(),
+                          Fecha_Presentacion=llego.isoformat(), Contraparte_ID=NIF_EXT[contra], Contraparte_Nombre=contra, Tipo_Factura='F1', Base_Total=base,
+                          Cuota_Repercutida=cuota, Cuota_Soportada=cuota, Cuota_Deducible=cuota, Total_Factura=round(base + cuota, 2), Estado=estado))
+        escribir_csv(ruta, cab, filas)
+        return llego
+    pon('Emitidas', CAB_EMI, 4, 'Construcciones Albarracín, S.A.', 'ING%02d-0899' % (ANIO % 100), 1180000.0, 20, 7)
+    pon('Recibidas', CAB_REC, 1, 'Combustibles Moncayo, S.L.', 'COM-60418', 48200.0, 24, 10)
+    pon('Recibidas', CAB_REC, 1, 'Talleres Alcázar, S.L.', 'TAL-4471', 31400.0, 24, 22, estado='Anulada')
+    pon('Recibidas', CAB_REC, 1, 'Talleres Alcázar, S.L.', 'TAL-4417', 31400.0, 24, 8)
+    llego = pon('Recibidas', CAB_REC, 1, 'Transportes Valdemar, S.A.', 'TRA-90233', 12650.0, 14)
+    return GRUPO[1][1], Z.trimestre(llego)
+
+
 def certificados():
     """Certificados inventados: uno a punto de caducar y Canarias sin el suyo en este ordenador."""
     out = []
@@ -580,6 +616,10 @@ def grabar(cfg):
     grabado['iva'] = {'mes': a.iva_mes(mes), 'nif': logistica, 'ficha': a.iva_sociedad(logistica, mes)}
     grabado['equivalencias'] = a.equivalencias()
     grabado['r347'] = {'clave': clave, 'lista': lista, 'fichas': {f['clave']: a.ficha347(f['clave']) for f in lista['filas']}}
+    celda = tarde_al_sii(cfg)
+    s = a.sanciones()
+    grabado['sanciones'] = {'todo': s, 'celda': celda, 'fichas': {'%s %s' % (x['nif'], t): a.sancion_facturas(x['nif'], t) for x in s['sociedades'] for t in x['celdas']},
+                            'plazos': a.sancion_plazos('resolucion', (HOY - timedelta(days=6)).isoformat(), '564,70'), 'dia': (HOY - timedelta(days=6)).isoformat()}
     return grabado
 
 
@@ -623,6 +663,7 @@ window.pywebview = { api: {
   estadisticas: () => copia(DEMO.estadisticas),
   iva_mes: () => copia(DEMO.iva.mes), iva_sociedad: () => copia(DEMO.iva.ficha), equivalencias: () => copia(DEMO.equivalencias),
   respuestas347: () => copia(DEMO.r347.lista), ficha347: (k) => copia(DEMO.r347.fichas[k]),
+  sanciones: () => copia(DEMO.sanciones.todo), sancion_facturas: (nif, t) => copia(DEMO.sanciones.fichas[nif + ' ' + t]), sancion_plazos: () => copia(DEMO.sanciones.plazos),
   marcar_revisadas: (claves, si, nota) => {  // como revisadas.py, sobre los datos de la captura
     const c = DEMO.comparacion;
     for (const x of c.incidencias) {
@@ -721,6 +762,15 @@ setTimeout(async () => {
     await ir('equivalencias', 'vista');
     return;
   }
+  if (PANTALLA.startsWith('sanciones')) {  // de dónde sale lo de Logística: con una que corrige otra y una por fallo técnico
+    estado.san.celda = DEMO.sanciones.celda;
+    Object.assign(estado.san.llega, { dia: DEMO.sanciones.dia, importe: '564,70', r: DEMO.sanciones.plazos });
+    await ir('sanciones', 'vista');
+    if (PANTALLA === 'sanciones-ficha') {  // más abajo: la cuenta de Logística, sus facturas y por qué llegan tarde
+      setTimeout(() => { const m = document.getElementById('contenido'); m.scrollTop += document.querySelector('.ficha-san').getBoundingClientRect().top - m.getBoundingClientRect().top - 20; }, 500);
+    } else if (PANTALLA !== 'sanciones') { estado.san.parte = PANTALLA.slice(10); pintar(); }
+    return;
+  }
   if (PANTALLA === 'cartas-ficha') {  // un proveedor que pregunta: con una factura en otro trimestre y otra que falta
     await ir('cartas', 'vista');
     await ficha347(DEMO.r347.clave);
@@ -760,7 +810,7 @@ def edge():
     sys.exit('No encuentro Microsoft Edge')
 
 
-ALTO = {'inicio': 1200, 'iva': 1230, 'iva-casillas': 1130, 'cartas-ficha': 1290}  # más altas: que se vean también las sociedades, o la respuesta entera
+ALTO = {'inicio': 1200, 'sanciones': 1288, 'sanciones-ficha': 1076, 'iva': 1230, 'iva-casillas': 1130, 'cartas-ficha': 1290}  # más altas: que se vea todo
 
 
 def _entera(png):

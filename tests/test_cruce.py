@@ -141,6 +141,7 @@ def test_en_fin_de_semana_el_plazo_ya_ha_acabado():
     r, _, _ = cruzar([lunes, martes], hoy=date(2026, 12, 18))
     assert r['L']['resultado'] == r['M']['resultado'] == 'Pendiente (en plazo)'
     assert r['L']['detalle'] == '4 días hábiles desde la fecha de la factura (14/12/2026)'
+    assert (r['L']['hasta'], r['M']['hasta']) == ('2026-12-18', '2026-12-21')  # hasta qué día se puede enviar cada una
     for dia in (19, 20):
         r, _, _ = cruzar([lunes, martes], hoy=date(2026, 12, dia))
         assert r['L']['resultado'] == 'FUERA DE PLAZO' and r['M']['resultado'] == 'Pendiente (en plazo)'
@@ -158,7 +159,7 @@ def test_8_dias_para_los_clientes_a_los_que_factura_un_tercero():
     r, _, _ = cruzar([conta('E', 'N1', 121, 21, fecha=dia4), conta('E', 'N2', 121, 21, fecha=dia2),
                       conta('E', 'N3', 121, 21, fecha=dia4, nif=otro), conta('E', 'N4', -50, -10, fecha=dia4),
                       conta('R', 'N5', 121, 21, fecha=dia4, nif=CLI)], emi=emi)
-    assert r['N1']['resultado'] == 'Pendiente (en plazo)' and r['N1']['dias'] == 7
+    assert r['N1']['resultado'] == 'Pendiente (en plazo)' and r['N1']['dias'] == 7 and r['N1']['hasta'] == '2026-12-17'
     assert r['N1']['detalle'] == '7 días hábiles desde la fecha de la factura (04/12/2026)'
     assert r['N1']['nota'] == 'Tiene 8 de plazo: las de este cliente las expide un tercero o el propio cliente'
     assert r['N2']['resultado'] == 'FUERA DE PLAZO' and r['N2']['dias'] == 9

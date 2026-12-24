@@ -232,6 +232,7 @@ def cifras(dir_cons, hasta, hoy, sociedades, festivos):
     hay facturas de meses cerrados, {'vacio': True} y lo demás que haya."""
     from controlsii import estadisticas as S
     from controlsii import indice
+    from controlsii import sanciones as Z
     d, h = primer_dia(hasta, -11), ultimo_dia(hasta)
     meses = ventana(hoy)
     por_mes = indice.por_mes(dir_cons, min(d, primer_dia(meses[0])), max(h, ultimo_dia(meses[-1])))
@@ -251,7 +252,7 @@ def cifras(dir_cons, hasta, hoy, sociedades, festivos):
                                         'anterior': mes[-2]['resultado'] if len(mes) > 1 else None,
                                         'mes_anterior': MESES[primer_dia(hasta, -1).month - 1]},
             'plazos': {'pct': round(en_plazo * 100.0 / (en_plazo + fuera), 1) if en_plazo + fuera else None,
-                       'fuera': fuera, 'total': en_plazo + fuera, 'sancion': pl['sancion']['total']},
+                       'fuera': fuera, 'total': en_plazo + fuera, 'sancion': float(Z.del_anio(dir_cons, hoy.year, hoy)), 'anio': hoy.year},
             'tarde': tarde, 'cuadre': r['estado']['cuadre'],
             'parciales': {lib: sum(x['facturas'] for x in r['estado']['cuadre'][lib] if x['cuadre'] == S.CUADRES[1])
                           for lib in ('emitidas', 'recibidas')},

@@ -389,6 +389,22 @@ def tarde_por_mes(dir_cons, desde, hasta):
     return out
 
 
+def para_sanciones(dir_cons, desde):
+    """(las facturas que llegaron tarde al SII desde ese día, con su «motivo»; las anuladas que se habían enviado a tiempo), sean del mes que
+    sean, para sanciones.py: con las segundas se ve cuáles de las primeras son una corrección."""
+    claves = ('nif_soc', 'sociedad', 'libro', 'periodo', 'expedicion', 'registro', 'presentacion', 'num', 'num_norm', 'nif_norm', 'nombre',
+              'total', 'isp', 'tipo', 'tercero', 'deducible')
+    pide = 'SELECT %s, %s FROM facturas WHERE libro IN (?, ?) AND ' % (', '.join(claves), TARDE)
+    db = _consulta(dir_cons)
+    try:
+        _con_plazos(db)
+        tarde = db.execute(pide + 'presentacion >= ? AND ' + SOLO_TARDE + ' ORDER BY presentacion, rowid', [*LIBROS, desde.isoformat()]).fetchall()
+        anuladas = db.execute(pide + "anulada = 1 AND presentacion IS NOT NULL AND %s = ''" % TARDE, LIBROS).fetchall() if tarde else []
+    finally:
+        db.close()
+    return tuple([dict(zip(claves + ('motivo',), f)) for f in filas] for filas in (tarde, anuladas))
+
+
 def por_mes(dir_cons, desde, hasta):
     """{NIF de la sociedad: {'aaaa/mm': {'emitidas': n, 'recibidas': n, 'iva': resultado}}} de los periodos del SII que
     van de desde a hasta, sin las anuladas. El resultado del IVA, como el de las estadísticas: repercutido, recargo y

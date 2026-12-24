@@ -86,13 +86,14 @@ def test_plazo_para_llevar_cada_factura_al_sii(caso, esperado):
 
 def test_el_plazo_acaba_con_su_ultimo_dia_habil():
     """Lo del lunes 14 tiene hasta el viernes 18: el sábado y el domingo siguen siendo 4 días hábiles, pero ya es tarde."""
-    from sii_comun import plazo_vencido, ultimo_habil
+    from sii_comun import plazo_vencido, ultimo_dia, ultimo_habil
     fest = X.festivos_nacionales([2026, 2027])
     vencido = lambda d: plazo_vencido(X.dias_habiles(date(2026, 12, 14), d, fest), 4, d, fest)  # noqa: E731
     assert [d for d in range(14, 23) if vencido(date(2026, 12, d))] == [19, 20, 21, 22]
     assert not plazo_vencido(3, 4, date(2026, 12, 19), fest)  # un sábado, con un día por delante
     assert ultimo_habil(date(2026, 12, 20), fest) == ultimo_habil(date(2026, 12, 18), fest) == date(2026, 12, 18)
     assert ultimo_habil(date(2026, 12, 8), fest) == date(2026, 12, 7)  # festivo
+    assert [ultimo_dia(date(2026, 12, d), 4, fest).day for d in (14, 12, 3)] == [18, 17, 10]  # un sábado empieza a contar el lunes; el 8, festivo
 
 
 def test_ultimo_dia_para_el_sii_si_el_15_no_es_habil():

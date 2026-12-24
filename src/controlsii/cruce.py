@@ -156,8 +156,9 @@ def _las_expide_un_tercero(emi):
 def cruzar(facturas, emi, rec, hoy, festivos, desde):
     """facturas: las del libro contable (libros.extraer). desde: date del primer periodo descargado del SII.
     Devuelve (resultados, solo_sii, cobertura {(nif, libro): [meses]}). De cada factura se dice qué le pasa («detalle»), lo que ayuda a
-    entenderlo («nota») y, si tiene otro importe, en qué: «difs», [qué, en el SII, en la contabilidad, la diferencia]."""
-    from sii_comun import plazo_sii, plazo_vencido, ultimo_habil
+    entenderlo («nota»), hasta qué día se puede enviar la que falta («hasta») y, si tiene otro importe, en qué: «difs», [qué, en el SII, en la
+    contabilidad, la diferencia]."""
+    from sii_comun import plazo_sii, plazo_vencido, ultimo_dia, ultimo_habil
     terceros = _las_expide_un_tercero(emi)
     ix_e, ix_r, ix_r2 = defaultdict(list), defaultdict(list), defaultdict(list)
     for r in emi:
@@ -196,7 +197,7 @@ def cruzar(facturas, emi, rec, hoy, festivos, desde):
         fila = OrderedDict(nif_tit=f['nif_tit'], libro=f['libro'], numero=f['numero'], fecha=f['fecha'], f_contab=f['f_contab'],
                            nif=f['nif'], nombre=f['nombre'], base=f['base'], cuota=f['cuota'], total=f['total'],
                            origen=f['origen'], resultado='', detalle='', nota='', difs=[], periodo_sii='', fexp_sii=None,
-                           base_sii=None, cuota_sii=None, total_sii=None, estado_sii='', dias=None)
+                           base_sii=None, cuota_sii=None, total_sii=None, estado_sii='', dias=None, hasta='')
         if s is None:
             anul = [c for c in cands if c['anulada']]
             dias = dias_habiles(fref, hoy, festivos) if fref else None
@@ -206,6 +207,7 @@ def cruzar(facturas, emi, rec, hoy, festivos, desde):
             fila['dias'] = dias
             vencido = dias is None or plazo_vencido(dias, plazo, hoy, festivos)
             fila['resultado'] = 'En el SII solo anulada' if anul else 'FUERA DE PLAZO' if vencido else 'Pendiente (en plazo)'
+            fila['hasta'] = ultimo_dia(fref, plazo, festivos).isoformat() if fref else ''
             if anul:
                 fila['periodo_sii'], fila['estado_sii'] = anul[0]['periodo'], anul[0]['Estado']
             if f.get('excluida'):  # no se va a enviar: no hay plazo que contar

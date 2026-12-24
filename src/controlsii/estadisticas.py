@@ -12,12 +12,9 @@ from heapq import heappush, heapreplace
 from controlsii import cruce  # noqa: F401  (pone a mano los módulos del motor)
 from controlsii import extraer as X
 from controlsii.nif import normalizar as nif_norm
-from sii_comun import PLAZO, limite_sii, plazo_sii, plazo_vencido  # la regla del plazo, la misma del Excel de cada sociedad
+from sii_comun import PLAZO, limite_sii, plazo_sii, plazo_vencido, ultimo_dia  # la regla del plazo, la del Excel de cada sociedad
 from sii_consolidado import quien_expide
 
-# sanción por llevar el SII con retraso (art. 200.3 de la Ley General Tributaria): un 0,5 % del importe de cada factura,
-# con un mínimo de 300 € y un máximo de 6.000 € por trimestre. Orientativa: sin reducciones.
-SANCION_PCT, SANCION_MIN, SANCION_MAX = 0.005, 300.0, 6000.0
 MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
 ESTADOS = OrderedDict([('correcta', 'Correctas'), ('aceptadaconerrores', 'Aceptadas con errores'), ('anulada', 'Anuladas')])
 TRAS_EL_15 = 'después del día 15 del mes siguiente'  # aunque no hayan pasado los días hábiles, tampoco llega a tiempo
@@ -148,13 +145,19 @@ class _Plazos:
             return True, n, TRAS_EL_15
         return False, n, desde
 
+    def ultimo(self, libro, periodo, inicio, tipo='', tercero=False, deducible=0.0):
+        """El último día (date) en que la factura aún llegaba a tiempo, o None si no se sabe. Con lo mismo que retraso()."""
+        plazo, tope = plazo_sii(libro == 'emitidas', int(inicio[:4]) if inicio else None, tipo, tercero, deducible)
+        dias = [ultimo_dia(date.fromisoformat(inicio), plazo, self.festivos)] if inicio else []
+        return min(dias + ([date.fromisoformat(self._limite(periodo))] if tope and periodo else []), default=None)
+
     def por_que(self, libro, periodo, inicio, presentacion, tipo='', tercero=False, deducible=0.0):
         """Por qué llegó tarde al SII, en una frase, o '' si llegó en plazo o no se sabe. Con lo mismo que retraso()."""
         x = self.retraso(libro, periodo, inicio, presentacion, tipo, tercero, deducible)
         if not x or not x[0]:
             return ''
         if x[2] == TRAS_EL_15:
-            return 'Después del día 15 del mes siguiente a su periodo (%s)' % periodo[:7].replace('-', '/')
+            return '%s a su periodo (%s)' % (TRAS_EL_15.capitalize(), periodo[:7].replace('-', '/'))
         emitida = libro == 'emitidas'
         plazo = plazo_sii(emitida, int(inicio[:4]), tipo, tercero, deducible)[0]
         desde = 'la expedición' if emitida else 'el registro contable (%s/%s/%s)' % (inicio[8:], inicio[5:7], inicio[:4])
@@ -257,7 +260,6 @@ class _Calculo:
         # plazos de envío
         self.plazo_mes = defaultdict(lambda: {'emitidas': [0, 0], 'recibidas': [0, 0]})
         self.plazo_soc = defaultdict(lambda: [0, 0])     # facturas con fecha y fuera de plazo, de los dos libros
-        self.trimestres = defaultdict(lambda: [0, 0.0])  # (NIF, año, trimestre) -> fuera de plazo: facturas e importe
         self.peores, self.tarde = [], 0  # las «top» que más tarde llegaron (montículo) y cuántas van fuera de plazo
         self.libros, self.ranking, self.estados, self.cuadre, self.facturas = {}, {}, {}, {}, {}
 
@@ -265,7 +267,7 @@ class _Calculo:
         emitidas = libro == 'emitidas'
         d0, h0, nif, top = self.d0, self.h0, self.nif, self.top
         iva_mes, iva_soc, nombres = self.iva_mes, self.iva_soc, self.nombres
-        plazo_mes, plazo_soc, trimestres, peores = self.plazo_mes, self.plazo_soc, self.trimestres, self.peores
+        plazo_mes, plazo_soc, peores = self.plazo_mes, self.plazo_soc, self.peores
         retraso_de = self.plazos.retraso
         cuenta = OrderedDict((k, [0, 0.0]) for k in ESTADOS)  # por estado en la AEAT: facturas e importe
         claves = {}  # el estado tal como viene -> su clave en ESTADOS, u 'otras'
@@ -315,9 +317,6 @@ class _Calculo:
                     mes[1] += 1
                     s[1] += 1
                     importe += total
-                    t = trimestres[(nif_soc, int(per[:4]), (int(per[5:7]) - 1) // 3 + 1)]
-                    t[0] += 1
-                    t[1] += abs(total)
                     self.tarde += 1
                     if top > 0:
                         # las que más días tardaron y, a igualdad, las de más importe; luego, las primeras
@@ -371,21 +370,6 @@ class _Calculo:
     # ------------------------------------------------------------------ plazos de envío
     def _plazos(self):
         sociedades, nombres = self.sociedades, self.nombres
-        # posible sanción, por sociedad y trimestre (del periodo de las facturas)
-        sancion = []
-        for (nif, y, t), (n, imp) in self.trimestres.items():
-            sancion.append({'nif': nif, 'sociedad': sociedades.get(nif) or nombres.get(nif, nif),
-                            'trimestre': '%d %dT' % (y, t), 'facturas': n, 'importe': round(imp, 2),
-                            'sancion': round(min(max(imp * SANCION_PCT, SANCION_MIN), SANCION_MAX), 2)})
-        sancion.sort(key=lambda s: (-s['sancion'], s['trimestre'], s['sociedad']))
-        por_sociedad = {}
-        for x in sorted(sancion, key=lambda x: x['trimestre']):
-            g = por_sociedad.setdefault(x['nif'], {'nif': x['nif'], 'sociedad': x['sociedad'], 'trimestres': [],
-                                                   'facturas': 0, 'importe': 0.0, 'sancion': 0.0})
-            g['trimestres'].append(x['trimestre'])
-            g['facturas'] += x['facturas']
-            g['importe'] = round(g['importe'] + x['importe'], 2)
-            g['sancion'] = round(g['sancion'] + x['sancion'], 2)
         peores = [{'libro': 'Emitida' if libro == 'emitidas' else 'Recibida', 'sociedad': sociedades.get(nif) or soc,
                    'num': num, 'nombre': nombre, 'fecha': _dia(fecha), 'presentacion': _dia(pres), 'dias': dias,
                    'motivo': motivo, 'total': total}
@@ -396,8 +380,6 @@ class _Calculo:
         socs.sort(key=lambda x: (x['pct_en_plazo'] if x['pct_en_plazo'] is not None else 101, x['nombre']))
         return {'emitidas': self.libros['emitidas'], 'recibidas': self.libros['recibidas'], 'sociedades': socs,
                 'meses': [dict(periodo=_txt(m), **v) for m, v in sorted(self.plazo_mes.items())],
-                'sancion': {'total': round(sum(s['sancion'] for s in sancion), 2), 'trimestres': sancion,
-                            'sociedades': sorted(por_sociedad.values(), key=lambda g: (-g['sancion'], g['sociedad']))},
                 'peores': peores, 'plazo': PLAZO}
 
     # ------------------------------------------------------------------ clientes y proveedores
