@@ -865,12 +865,17 @@ def fotografiar(indice, pantallas, salida=SALIDA, ancho=1600, alto=1000, escala=
     for p in pantallas:
         nombre = p + ('-oscuro' if oscuro else '') + '.png'
         destino, foto = os.path.join(salida, nombre), os.path.join(DEMO, nombre)  # aparte: la de antes nunca pasa por nueva
-        subprocess.run([edge(), '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run',
-                        '--disable-extensions', '--user-data-dir=' + os.path.join(DEMO, 'edge', nombre),
-                        '--blink-settings=preferredColorScheme=%d' % (0 if oscuro else 1),  # 0 oscuro, 1 claro
-                        '--force-device-scale-factor=%s' % escala, '--window-size=%d,%d' % (ancho, ALTO.get(p, alto)),
-                        '--virtual-time-budget=4000', '--screenshot=' + foto, url + '?p=' + p],
-                       capture_output=True, timeout=120)
+        for intento in range(3):  # con el ordenador ocupado, Edge a veces se queda parado: se corta y se repite con otro perfil
+            try:
+                subprocess.run([edge(), '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run',
+                                '--disable-extensions', '--user-data-dir=' + os.path.join(DEMO, 'edge', '%s-%d' % (nombre, intento)),
+                                '--blink-settings=preferredColorScheme=%d' % (0 if oscuro else 1),  # 0 oscuro, 1 claro
+                                '--force-device-scale-factor=%s' % escala, '--window-size=%d,%d' % (ancho, ALTO.get(p, alto)),
+                                '--virtual-time-budget=4000', '--screenshot=' + foto, url + '?p=' + p],
+                               capture_output=True, timeout=45)
+                break
+            except subprocess.TimeoutExpired:
+                print('%-11s Edge se ha quedado parado (intento %d)' % (p, intento + 1))
         # Edge puede pasarle el trabajo a otro proceso y terminar enseguida: se espera a que la foto esté entera
         limite = time.time() + 60
         while not _entera(foto):
