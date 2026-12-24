@@ -83,13 +83,15 @@ def test_del_libro_al_353(tmp_path, monkeypatch):
     assert [(e['nif'], e['resultado'], e['participacion'], e['justificante']) for e in x['entidades']] == [(SOC, D('-83.4'), 0, '3220000000001'), (AGRO['nif'], 0, D('75.5'), '3220000000002')]
     P.anadir(cfg, [pdf353(tmp_path, {1: D('-83.4'), 3: D('-83.4'), 5: D('-83.4'), 6: D('83.4')}, [(SOC, D('-83.4'), None, '3220000000001'), (AGRO['nif'], 0, 75.5, '3220000000002')])])
     a = P.pantalla(cfg, cons, MES)['agregado']
-    assert a['repaso'] == [] and a['fichero'] == 'presentado' and a['declarado'] == D('-83.4') and a['presentado']['justificante'] == '3530000000001'
+    assert (a['repaso'], a['centimos']) == ([], '') and a['fichero'] == 'presentado' and a['declarado'] == D('-83.4') and a['presentado']['justificante'] == '3530000000001'
     assert (a['falta'], a['complementaria']) == (0, None)
     with pytest.raises(ValueError, match='ya está presentado'):
         P.generar_353(cfg, cons, MES)
     # lo que quedó a compensar pasa solo al mes siguiente, que tampoco sale a ingresar
     a = P.pantalla(cfg, cons, '2026/12')['agregado']
     assert (a['pendientes'], a['origen'], a['casillas']['1'], a['casillas']['8'], a['casillas']['9']) == (D('83.4'), 'Del 353 de noviembre de 2026', D('-16.8'), 0, D('83.4'))
+    P.anadir(cfg, [pdf353(tmp_path, {1: 10, 3: 10, 5: 10}, [(SOC, 10, None, '3220000000001')], justificante='3530000000009', cuando='24-12-2026 a las 09:00:00')])
+    assert P.Mes(cfg, cons, '2026/12').pendientes() == (0, 'El 353 de noviembre de 2026 no dejó ninguna')
 
 
 def test_si_cambia_algo_el_fichero_ya_no_vale(tmp_path, monkeypatch):
@@ -400,8 +402,8 @@ def test_quien_tiene_razon_el_322_o_el_353(tmp_path, monkeypatch):
                    pdf353(tmp_path, {1: D('-83.38'), 3: D('-83.38'), 5: D('-83.38')}, [(SOC, D('-83.4'), None, '3220000000001'), (AGRO['nif'], D('0.02'), 75.5, '3220000000002')])])
     a = P.pantalla(cfg, cons, MES)['agregado']
     assert a['complementaria'] is None and abs(a['falta']) < 1
-    assert a['repaso'] == ['Arbea Logística, S.L.: el 353 lleva -83,40 € y su 322 dice -183,40 €. Con tu libro sale lo del 353: lo que hay que corregir es el 322.',
-                           'El resultado de Arbea Agro, S.L. cambia en céntimos de un modelo a otro.']
+    assert a['repaso'] == ['Arbea Logística, S.L.: el 353 lleva -83,40 € y su 322 dice -183,40 €. Con tu libro sale lo del 353: lo que hay que corregir es el 322.']
+    assert a['centimos'] == 'El resultado de Arbea Agro, S.L. cambia en céntimos de un modelo a otro.'
 
 
 def test_las_cuotas_a_compensar_que_puso_el_353(tmp_path, monkeypatch):
@@ -428,7 +430,9 @@ def test_la_ventana(tmp_path, monkeypatch):
     assert len(v.iva_pdf()['leidos']) == 2 and v.iva_datos_353(MES, '5') == {'ok': True} and v.iva_ficheros('353', MES)['ok']
     assert v.iva_complementaria('322', SOC, MES)['ok'] and len(abiertos) == 3 and v.iva_complementaria('353', '', MES)['mensaje'].startswith('Para una complementaria')
     assert v.iva_justificante(SOC, MES, 'x')['mensaje'].startswith('El justificante') and v.iva_justificante(SOC, MES, '') == {'ok': True}
-    json.dumps(v.iva_presentar(MES))  # todo puede ir a la ventana
+    p = v.iva_presentar(MES)
+    json.dumps(p)  # todo puede ir a la ventana
+    assert [e['resultado']['calculado'] for e in p['hoja353']['entidades']] == [-83.4, 0] and p['hoja353']['liquidacion'][1]['celda']['calculado'] == 5
     assert [s['resultado'] for s in v.iva_mes(MES)['sociedades']] == [-83.4, 0]
     monkeypatch.setattr(E, 'es_consulta', lambda cfg: True)
     assert not v.iva_presentar()['ok'] and not v.iva_pdf()['ok']

@@ -1,9 +1,11 @@
-"""El 322 de una sociedad con la forma del modelo, para leerlo de un vistazo: sus páginas, sus apartados y cada importe detrás del número de su
-casilla, con lo calculado y lo presentado.
+"""El 322 de una sociedad y el 353 del grupo con la forma de su modelo, para leerlos de un vistazo: sus apartados y cada importe detrás del número de
+su casilla, con lo calculado y lo presentado.
 
-Es una vista, no el documento oficial. El orden y los números son los del formulario de la AEAT de 2026 y de 2027 (los tests los comparan con
+Son una vista, no el documento oficial. El orden y los números son los del formulario de la AEAT de 2026 y de 2027 (los tests los comparan con
 modelos.PAGINAS); los textos, más cortos.
 """
+from decimal import Decimal
+
 from controlsii import iva as V
 from controlsii import presentar as P
 
@@ -43,6 +45,11 @@ APARTADOS = (
         ('Bienes usados', None, None, 97), ('Agencias de viajes', None, None, 98), ('Inmuebles y financieras no habituales, que restan', None, None, 79),
         ('Bienes de inversión, que restan', None, None, 99), ('Volumen de operaciones', None, None, 88))))
 TOTALES = {38, 62, 68, 70, 88}
+# el 353, por el orden del modelo: (texto, casilla)
+LIQUIDACION_353 = (
+    ('Suma de los resultados de los 322', 1), ('Cuotas a compensar de meses anteriores', 2), ('Aplicadas en este mes', 8), ('Pendientes para los meses siguientes (02 − 08)', 9),
+    ('Resultado (01 − 08)', 3), ('Ya ingresado, si es una complementaria', 4), ('Pago a cuenta de carburantes', 10), ('Resultado de la autoliquidación', 5))
+RARAS_353 = {4, 9, 10}
 # las que casi nadie rellena: en la pantalla salen si llevan algo o si se piden todas
 RARAS = {159, 171, 1, 162, 4, 7, 10, 165, 153, 156, 168, 27, 30, 33, 36, 39, 41, 43, 60, 61, 76, 67, 69, 112, 74, 81, 83, 128, 86, 95, 96, 97, 98, 79}
 
@@ -99,6 +106,38 @@ def hoja(calculadas, presentadas, filas=(), ajustes=(), diciembre=False):
                        'ajustes': [a['motivo'] for a in ajustes if a['casilla'] in suyas], 'total': bool(TOTALES & suyas), 'rara': bool(RARAS & suyas)})
         out.append({'titulo': titulo, 'pagina': pagina, 'renglones': xs})
     return out
+
+
+def _dos(calculado, presentado, hay, distinto=None):
+    """Un dato del 353, el que sale de los 322 y el que se presentó, con el otro al lado si no es el mismo."""
+    distinto = hay and calculado != presentado if distinto is None else distinto
+    return {'calculado': calculado, 'presentado': presentado, 'otro_c': presentado if distinto else None, 'otro_p': calculado if distinto else None}
+
+
+def del_353(cfg, dir_cons, mes):
+    """El 353 de un mes: {'entidades': [{'nif', 'nombre', 'dominante', 'del_grupo', 'resultado', 'participacion', 'justificante'}], 'liquidacion': [{'texto',
+    'celda', 'total', 'rara'}], 'tipo_presentado', 'complementaria': si lo es la última que se presentó}. Lo calculado es lo que llevaría su fichero: lo de los
+    322 presentados y, si falta alguno, lo del libro."""
+    m = P.Mes(cfg, dir_cons, mes)
+    p = m.presentado(m.nifs[0], '353')
+    dec, suyos = P._casillas(p), {e['nif']: e for e in (p or {}).get('entidades') or ()}
+    salen, c, _ = m.liquidar()
+    salen, hay, entidades = {e['nif']: e for e in salen}, dec is not None, []
+    for n in [*m.nifs, *(n for n in suyos if n not in m.nifs)]:
+        a, b, su322 = salen.get(n), suyos.get(n), m.presentado(n)
+        just = (a or {}).get('justificante') or None
+        otro = hay and b and su322 and b['justificante'] not in (su322['justificante'], *(su322.get('otros') or ()))  # vale también el de antes de una complementaria
+        entidades.append({'nif': n, 'nombre': m.nombres.get(n, n), 'dominante': n == m.nifs[0], 'del_grupo': a is not None,
+                          'resultado': _dos(a and a['resultado'], Decimal(b['resultado']) / 100 if b else None, hay),
+                          'participacion': None if n == m.nifs[0] else _dos(a and a['participacion'], Decimal(str(b['participacion'])) if b and b.get('participacion') else None, hay),
+                          'justificante': _dos(just, b['justificante'] if b else None, hay, bool(otro))})
+    liquidacion = []
+    for texto, n in LIQUIDACION_353:
+        x, y = c.get(n) or P.CERO, (dec or {}).get(n) or P.CERO
+        compara = hay and x != y and n != 4 and not (n == 5 and (dec or {}).get(4))  # en una complementaria, la [05] es solo lo que faltaba
+        liquidacion.append({'texto': texto, 'celda': dict(_dos(x, y if hay else None, hay, compara), n=n), 'total': n in (1, 5), 'rara': n in RARAS_353})
+    return {'entidades': entidades, 'liquidacion': liquidacion, 'complementaria': bool((dec or {}).get(4)),
+            'tipo_presentado': None if dec is None else 'D' if dec.get(7) else 'I' if m.declarado() > 0 else 'C' if m.declarado() < 0 else 'N'}
 
 
 def ficha(cfg, dir_cons, nif, mes):

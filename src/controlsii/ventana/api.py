@@ -1168,8 +1168,12 @@ class Api:
         return self._iva(lambda V, cfg, cons: hacer(presentar, cfg, cons), escribe)
 
     def iva_presentar(self, mes=None):
-        """Qué falta para los ficheros de un mes, qué se ha presentado ya y si es lo que se había calculado."""
-        return self._presentar(lambda P, cfg, cons: dict(P.pantalla(cfg, cons, mes), puede=not _no_puede(cfg, en_curso=False)))
+        """Qué falta para los ficheros de un mes, qué se ha presentado ya, si es lo que se había calculado y el 353 con la forma del modelo."""
+        def hacer(P, cfg, cons):
+            from controlsii import hoja
+            r = P.pantalla(cfg, cons, mes)
+            return dict(r, hoja353=hoja.del_353(cfg, cons, r['mes']), puede=not _no_puede(cfg, en_curso=False))
+        return self._presentar(hacer)
 
     def iva_datos_grupo(self, datos):
         """El número del grupo, el REDEME, la participación de cada dependiente y su actividad."""

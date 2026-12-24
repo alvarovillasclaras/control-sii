@@ -4,13 +4,15 @@ from decimal import Decimal
 
 import pytest
 
+import libros_erp as B
+
 from controlsii import hoja as H
 from controlsii import iva as V
 from controlsii import modelos as M
 from controlsii import presentar as P
 from controlsii.ventana import api as A
 from test_iva import CASILLAS, MES, SOC, montar
-from test_presentar import AGRO, con_iva, grupo, pdf322
+from test_presentar import AGRO, con_iva, grupo, pdf322, pdf353
 
 D = Decimal
 
@@ -104,3 +106,39 @@ def test_la_ventana_la_pide(tmp_path, monkeypatch):
     P.poner_justificante(cfg, AGRO['nif'], MES, '3220000000044')  # sin su PDF no hay nada que comparar
     f = v.iva_sociedad(AGRO['nif'], MES)
     assert f['visto']['a_mano'] and f['comparacion'] is None and celda(f['hoja'], 68)['presentado'] is None
+
+
+# ------------------------------------------------------------------ el 353
+def test_el_353_antes_de_presentarlo(tmp_path, monkeypatch):
+    cfg, cons = grupo(tmp_path, monkeypatch)
+    P.anadir(cfg, [pdf322(tmp_path)])
+    x = H.del_353(cfg, cons, MES)
+    assert [(e['nombre'], e['dominante'], e['resultado']['calculado'], (e['participacion'] or {}).get('calculado'), e['justificante']['calculado']) for e in x['entidades']] == [
+        ('Arbea Logística, S.L.', True, D('-83.4'), None, '3220000000001'), ('Arbea Agro, S.L.', False, 0, D('75.5'), None)]
+    assert [(r['celda']['n'], r['celda']['calculado'], r['celda']['presentado']) for r in x['liquidacion'] if r['celda']['calculado']] == [(1, D('-83.4'), None), (3, D('-83.4'), None), (5, D('-83.4'), None)]
+    assert (x['tipo_presentado'], x['complementaria']) == (None, False) and all(r['celda']['otro_c'] is None for r in x['liquidacion'])
+    assert [n for _, n in H.LIQUIDACION_353] == [int(c) for _, _, q, c in M.campos(M._del_anio(M.PAGINAS['353', 1], 2027)) if q in ('casilla', 'signo') and c.isdigit()]
+
+
+def test_el_353_presentado_junto_a_los_322(tmp_path, monkeypatch):
+    cfg, cons = grupo(tmp_path, monkeypatch)
+    ajena = B.cif('B', '0020001')
+    P.anadir(cfg, [pdf322(tmp_path), pdf322(tmp_path, AGRO['nif'], {}), pdf353(tmp_path, {1: 100, 3: 100, 5: 100}, [
+        (SOC, 100, None, '3229999999999'), (AGRO['nif'], 0, 90, '3220000000002'), (ajena, 0, 100, '3220000000008')])])
+    x = H.del_353(cfg, cons, MES)
+    una, otra, la_ajena = x['entidades']
+    assert (una['resultado']['otro_p'], una['resultado']['otro_c'], una['justificante']['otro_p'], una['justificante']['presentado']) == (D('-83.4'), 100, '3220000000001', '3229999999999')
+    assert (otra['participacion']['presentado'], otra['participacion']['otro_p'], otra['resultado']['otro_p'], otra['justificante']['otro_p']) == (90, D('75.5'), None, None)
+    assert (la_ajena['nombre'], la_ajena['del_grupo'], la_ajena['resultado']['calculado']) == (ajena, False, None)
+    assert {r['celda']['n']: r['celda']['otro_p'] for r in x['liquidacion'] if r['celda']['otro_p'] is not None} == {1: D('-83.4'), 3: D('-83.4'), 5: D('-83.4')} and x['tipo_presentado'] == 'I'
+
+
+def test_el_353_con_las_complementarias(tmp_path, monkeypatch):
+    """El justificante de antes de corregir un 322 también es suyo, y la [05] de una complementaria no es todo el resultado."""
+    cfg, cons = grupo(tmp_path, monkeypatch)
+    V.ajustar(cfg, SOC, MES, 46, '-1.000', 'No se deduce')
+    c = con_iva(CASILLAS, D(-1000))  # a ingresar 916,60 €
+    P.anadir(cfg, [pdf322(tmp_path, casillas={**c, 69: D(5), 70: D('911.6')}, just='3220000000077', anterior='3220000000001'), pdf322(tmp_path, AGRO['nif'], {}),
+                   pdf353(tmp_path, {1: D('916.6'), 3: D('916.6'), 4: D('911.6'), 5: 5}, [(SOC, D('916.6'), None, '3220000000001'), (AGRO['nif'], 0, 75.5, '3220000000002')])])
+    x = H.del_353(cfg, cons, MES)
+    assert x['entidades'][0]['justificante']['otro_p'] is None and all(r['celda']['otro_p'] is None for r in x['liquidacion']) and (x['tipo_presentado'], x['complementaria']) == ('I', True)
