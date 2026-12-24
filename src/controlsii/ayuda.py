@@ -274,13 +274,26 @@ def guia(cfg):
                                                                   'en otra'],
                        ['El resultado es otro', 'se declaró más o menos de lo que sale ahora. Puede que el libro haya cambiado '
                                                 'después de presentar']),
+                ('p', 'Si el 353 y el 322 de una sociedad no dicen lo mismo, también dice cuál de los dos coincide con tu libro.'),
+                ('h', 'Las complementarias'),
+                ('p', 'Al pulsar lo que se presentó distinto se ven las casillas y, si toca, el botón que prepara la complementaria. '
+                      'Lleva todos los importes bien y el justificante de la que corrige:'),
+                ('lista', ['**si el resultado sube**, la casilla [69] lleva lo que ya se declaró y la [70], la diferencia;',
+                           '**si no cambia**, la [69] va en blanco. La AEAT las prevé para cuando el resultado sube, pero su web '
+                           'admite también estas;',
+                           '**si baja**, no vale una complementaria: se pide a la AEAT una rectificación (art. 120.3 de la Ley General '
+                           'Tributaria).']),
+                ('p', 'El 353 solo necesita la suya si lo que se declaró no es lo que sale ahora. Va la última: antes hay que presentar las '
+                      'de los 322 y añadir sus PDF, porque lleva sus justificantes. Si sale a ingresar fuera de plazo, la AEAT añade '
+                      'un recargo: un 1 % y otro 1 % por cada mes completo de retraso, o un 15 % desde los doce meses (art. 27 de la '
+                      'misma ley).'),
                 ('h', 'El 322 de diciembre'),
                 ('p', 'Lleva además el volumen de operaciones del año, porque las sociedades que están en el SII no presentan el '
                       '390. Sale de sumar los doce meses de tu libro. También pide la actividad y el epígrafe del IAE de cada '
                       'sociedad, que se toman del PDF de otro diciembre si lo añades. Lo que falte en tus libros se suma con un '
                       'ajuste en las casillas del año.'),
                 ('h', 'Lo que se rellena en la web'),
-                ('lista', ['las complementarias y las rectificaciones;',
+                ('lista', ['las rectificaciones, y la complementaria de un 353 en el que se pidió la devolución;',
                            'la prorrata, los sectores diferenciados, el régimen de grupos avanzado y la tributación a varias '
                            'Administraciones;',
                            'el 353 de un grupo de más de 21 sociedades, que no cabe en una página;',

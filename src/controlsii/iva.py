@@ -82,7 +82,7 @@ NOMBRES = OrderedDict([  # las que se pueden ajustar a mano, las más corrientes
     (72, 'Exportaciones y operaciones asimiladas'), (71, 'Entregas intracomunitarias de bienes y servicios'),
     (120, 'No sujetas por reglas de localización'), (122, 'Sujetas con inversión del sujeto pasivo'),
     (76, 'Regularización de cuotas del art. 80.Cinco.5.ª LIVA'), (77, 'IVA a la importación liquidado por la Aduana'),
-    (112, 'Pago a cuenta de gasolinas, gasóleos y biocarburantes'), (69, 'Autoliquidaciones anteriores del mismo periodo'),
+    (112, 'Pago a cuenta de gasolinas, gasóleos y biocarburantes'),
     (67, 'Regularización anual, si se tributa también a una Hacienda foral'), (25, 'Modificación de bases'), (26, 'Modificación de cuotas'),
     (47, 'Bienes de inversión en España, base'), (48, 'Bienes de inversión en España, cuota'), (49, 'Importaciones, base'),
     (50, 'Importaciones, cuota'), (53, 'Compras a la UE, base'), (54, 'Compras a la UE, cuota deducible'),
@@ -483,7 +483,7 @@ def calcular(facturas, codigos, ajustes=(), modelo='322'):
     cas[63] = dev - ded + cas[76]
     cas[64], cas[65] = Decimal(100), cas[63]
     cas[68] = cas[65] + cas[77] - cas[66] + cas[67]
-    cas[70] = cas[68] - cas[69] - cas[112]
+    cas[70] = cas[68] - cas[112]  # la [69], lo que ya se declaró, solo va en las complementarias (presentar.py)
     filas = sorted(F.filas.values(), key=lambda x: (_ORDEN.index(x['clave'].split(':')[1].split(' ')[0]), x['clave']))
     return {'filas': filas, 'casillas': {k: v for k, v in sorted(cas.items()) if v or k in (38, 62, 63, 68, 70)}, 'devengado': dev,
             'deducible': ded, 'resultado': cas[70], 'sin_confirmar': pendientes}
@@ -811,7 +811,7 @@ def _por_decir(d, progs, sociedades):
 
 
 def _el_del_mes(r, en_grupo):
-    """El resultado de una sociedad en un mes. En un grupo es la [68], la que va al 353: antes de restar lo ya ingresado."""
+    """El resultado de una sociedad en un mes. En un grupo es la [68], la que va al 353: antes de restar el pago a cuenta de carburantes."""
     return r['casillas'][68] if en_grupo else r['resultado']
 
 
@@ -890,7 +890,7 @@ def _resultado(r, en_grupo):
         return [('Resultado: devengado menos deducible', None, r['devengado'] - r['deducible'], True)]
     out = [('Devengado menos deducible', 63, c[63], False), ('Atribuible al Estado, 100 %', 65, c.get(65, Decimal(0)), False)]
     out[:0] = [(NOMBRES[76], 76, c[76], False)] if 76 in c else []
-    out += [(NOMBRES[n], n, c.get(n, Decimal(0)), False) for n in (77, 66, 67, 69, 112) if n in c or n == 66]
+    out += [(NOMBRES[n], n, c.get(n, Decimal(0)), False) for n in (77, 66, 67, 112) if n in c or n == 66]
     return out + [('Resultado del 322', 70, c[70], True)]
 
 
@@ -1077,7 +1077,7 @@ def escribir_excel(cfg, dir_cons, nif, mes):
         r, n = fila(), x['casilla']
         celda = lambda k: donde.get(k, '0')  # noqa: E731
         formula = {None: '=ROUND(%s-%s,2)' % (totales['dev'], totales['ded']), 63: '=ROUND(%s-%s+%s,2)' % (totales['dev'], totales['ded'], celda(76)),
-                   65: '=%s' % celda(63), 70: '=ROUND(%s+%s-%s+%s-%s-%s,2)' % tuple(celda(k) for k in (65, 77, 66, 67, 69, 112))}.get(n)
+                   65: '=%s' % celda(63), 70: '=ROUND(%s+%s-%s+%s-%s,2)' % tuple(celda(k) for k in (65, 77, 66, 67, 112))}.get(n)
         a, b = (INF._estilo(ws, INF._f(bold=True, color=INF.NAVY), INF.ARENA, fin),
                 INF._estilo(ws, INF._f(bold=True, color=INF.NAVY), INF.ARENA, fin, der, INF.FMT_EUR)) if x['final'] else (texto, eur)
         ws.append([None, INF._celda(ws, x['texto'], a), INF._celda(ws, _corchetes(n) if n else None, a), INF._celda(ws, None, a), INF._celda(ws, None, a),

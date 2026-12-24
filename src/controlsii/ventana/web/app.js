@@ -1553,6 +1553,7 @@ async function hacerPres(que, pide, alSalir) {
 }
 const ficherosPres = (modelo) => hacerPres(modelo, () => api().iva_ficheros(modelo, estado.iva.mes), (r) => cs.aviso(modelo === '353' ? 'Fichero del 353 guardado: se ha abierto su carpeta'
   : varios(r.hechos, 'fichero guardado', 'ficheros guardados') + (r.mal.length ? ' y ' + ent(r.mal.length) + ' sin hacer' : '') + ': se ha abierto su carpeta'));
+const compPres = (modelo, nif) => hacerPres('comp' + modelo + nif, () => api().iva_complementaria(modelo, nif, estado.iva.mes), () => cs.aviso('Complementaria guardada: se ha abierto su carpeta'));
 const pdfPres = () => hacerPres('pdf', () => api().iva_pdf(), (r) => { if (r.leidos.length || r.mal.length) { estado.iva.pres.lectura = r; estado.iva.pres.datos = null; } });
 
 function vistaPresentar() {
@@ -1566,7 +1567,7 @@ function vistaPresentar() {
     kpi('1. Un fichero por sociedad', todos(hechos), 'En la web de la AEAT: Importar, repasar y presentar.', enlaceAeat('modelo322', 'Abrir el 322'),
       xs.every((s) => s.presentado) ? null : boton('322', hechos && !porHacer ? 'Prepararlos otra vez' : 'Preparar los ficheros', () => ficherosPres('322'), porHacer && !sinDatos, sinDatos)),
     kpi('2. El PDF que da la AEAT', todos(con), 'Trae el justificante, que va en el 353, y sirve para comprobar que se presentó lo calculado. Solo se lee.', boton('pdf', 'Añadir los PDF', pdfPres, !sinDatos && !porHacer && !!a.faltan)),
-    kpi('3. El 353 del grupo', eur(a.casillas['5']), TIPO_353[a.tipo] + '. ' + (a.presentado ? 'Presentado' + (a.presentado.cuando ? ' el ' + a.presentado.cuando : '') + (a.declarado !== a.casillas['5'] ? ' por ' + eur(a.declarado) : '') + '.' : sinDatos ? '' : a.motivo),
+    kpi('3. El 353 del grupo', eur(a.declarado === null ? a.casillas['5'] : a.declarado), a.presentado ? 'Presentado' + (a.presentado.cuando ? ' el ' + a.presentado.cuando : '') + (a.complementaria && a.falta > 0 ? '. Toca una complementaria' : '') : TIPO_353[a.tipo] + '. ' + (sinDatos ? '' : a.motivo),
       enlaceAeat('modelo353', 'Abrir el 353'), a.presentado ? null : boton('353', 'Preparar el fichero', () => ficherosPres('353'), a.fichero === 'falta' || a.fichero === 'viejo', a.fichero === 'no')));
   const revisar = xs.filter((s) => s.revisar && !s.presentado), avisos = [
     revisar.length ? { clase: 'p-aviso', titulo: revisar.length === 1 ? 'Falta revisar ' + revisar[0].nombre : 'Faltan ' + ent(revisar.length) + ' sociedades por revisar', detalle: (revisar.length === 1 ? 'No cuadra con el SII o tiene' : 'No cuadran con el SII o tienen') + ' códigos sin confirmar. Míralo antes de presentar', va: 'mes' } : null,
@@ -1576,7 +1577,7 @@ function vistaPresentar() {
       avisos.length ? el('section', { class: 'tarjeta' }, avisosIva(avisos)) : null,
       el('section', { class: 'pila-8' }, el('div', { class: 'cab-tarjeta' }, el('h2', { text: 'El 322 de cada sociedad' }), sinDatos || P.datos ? null : el('div', { class: 'botones' },
         el('span', { class: 'nota', text: 'Grupo ' + r.datos.numero + (r.datos.redeme ? ', en el REDEME' : '') }), r.puede ? el('button', { class: 'enlace', onclick: abrirDatosPres }, 'Datos del grupo') : null)), tablaPres(r)),
-      tarjeta353(r), el('div', { class: 'nota', text: 'Los ficheros se guardan en «3. Informes», en la carpeta del IVA del mes. Las complementarias, la prorrata y los sectores diferenciados se rellenan en la web de la AEAT.' }))];
+      tarjeta353(r), el('div', { class: 'nota', text: 'Los ficheros se guardan en «3. Informes», en la carpeta del IVA del mes. La prorrata y los sectores diferenciados se rellenan en la web de la AEAT.' }))];
 }
 
 function tablaPres(r) {
@@ -1587,22 +1588,35 @@ function tablaPres(r) {
       const [t, c] = FICHERO_IVA[s.fichero], p = s.presentado, x = s.comparacion, abierta = P.abierta === s.nif;
       return [el('tr', {}, el('td', {}, el('button', { class: 'enlace', onclick: () => { estado.iva.vuelve = true; sociedadIva(s.nif); } }, s.nombre), s.dominante ? el('span', { class: 'chip', style: 'margin-left: 8px', text: 'Dominante' }) : null),
         el('td', { class: 'num', text: eur(s.resultado) }),
-        el('td', {}, el('span', { class: 'estado estado-largo' }, punto(sinDatos ? 'p-gris' : c), sinDatos ? 'Sin preparar' : s.motivo || t), p && p.cuando ? el('div', { class: 'nota bajo-punto', text: 'El ' + p.cuando }) : null),
+        el('td', {}, el('span', { class: 'estado estado-largo' }, punto(sinDatos ? 'p-gris' : c), sinDatos ? 'Sin preparar' : s.motivo || t), p && p.cuando ? el('div', { class: 'nota bajo-punto', text: 'El ' + p.cuando }) : null,
+          s.complementaria && NOTA_COMP[s.complementaria.fichero] ? el('div', { class: 'nota bajo-punto', text: NOTA_COMP[s.complementaria.fichero] }) : null),
         el('td', {}, P.just && P.just.nif === s.nif ? justificantePres(s) : p ? [el('span', { class: 'm', text: p.justificante }), p.complementaria ? el('div', { class: 'nota', text: 'Complementaria' }) : null,
           p.a_mano && r.puede ? el('div', {}, el('button', { class: 'enlace', onclick: () => escribirJust(s, p.justificante) }, 'Cambiarlo')) : null]
           : r.puede ? el('button', { class: 'enlace', onclick: () => escribirJust(s, '') }, 'Escribirlo a mano') : ''),
         el('td', {}, !p ? '' : !x ? el('span', { class: 'estado estado-largo' }, punto('p-gris'), 'Escrito a mano: sin comprobar') : !x.casillas.length ? el('span', { class: 'estado estado-largo' }, punto('p-ok'), 'Igual que lo calculado')
           : el('button', { class: 'enlace estado estado-largo', 'data-nif': s.nif, 'aria-expanded': abierta ? 'true' : 'false', onclick: () => { P.abierta = abierta ? null : s.nif; pintar(); document.querySelector('[data-nif="' + s.nif + '"]').focus(); } },
-            punto(!x.diferencia ? 'p-gris' : Math.abs(x.diferencia) < 1 ? 'p-aviso' : 'p-mal'), !x.diferencia ? 'Mismo resultado, con ' + varios(x.casillas.length, 'importe distinto', 'importes distintos') : 'El resultado es otro: ' + eur(Math.abs(x.diferencia)) + (x.diferencia > 0 ? ' más' : ' menos')))),
-      abierta && x ? el('tr', { class: 'abierta' }, el('td', { colspan: '5' }, distintasPres(x))) : null];
+            punto(Math.abs(x.diferencia) < 1 ? 'p-gris' : 'p-mal'), x.centimos ? 'Cambia en céntimos' : Math.abs(x.diferencia) >= 1 ? 'El resultado es otro: ' + eur(Math.abs(x.diferencia)) + (x.diferencia > 0 ? ' más' : ' menos')
+              : (x.diferencia ? 'Céntimos de diferencia, con ' : 'Mismo resultado, con ') + varios(x.casillas.length, 'importe distinto', 'importes distintos')))),
+      abierta && x ? el('tr', { class: 'abierta' }, el('td', { colspan: '5' }, distintasPres(s))) : null];
     }))));
 }
 
-function distintasPres(x) {
-  const que = !x.diferencia ? 'Lo que se paga no cambia: son casillas informativas o importes que van en otra.' : Math.abs(x.diferencia) < 1 ? 'Es un redondeo de céntimos.'
-    : x.diferencia < 0 ? 'Se declaró menos de lo que sale ahora. Si el libro está bien, hace falta una complementaria.' : 'Se declaró más de lo que sale ahora. Si el libro está bien, se puede pedir la rectificación.';
-  return el('div', { class: 'pila-8' }, el('div', { class: 'nota', text: que }), el('table', { class: 'tabla llana' }, el('thead', {}, el('tr', {}, ...['Concepto', 'Casilla', 'Calculado', 'Presentado'].map((h, i) => el('th', { text: h, style: derecha(i, 2) })))),
-    el('tbody', {}, ...x.casillas.map((c) => el('tr', {}, el('td', { text: c.texto }), el('td', { class: 'm nota', text: c.casilla ? '[' + c.casilla + ']' : '' }), el('td', { class: 'num', text: eur(c.calculado) }), el('td', { class: 'num', text: eur(c.presentado) }))))));
+const NOTA_COMP = { hecho: 'Complementaria preparada', viejo: 'Complementaria: prepárala otra vez' };
+const NO_BAJA = 'Una complementaria no vale para bajar el resultado: eso se pide a la AEAT como una rectificación.';
+// el botón de una complementaria o, si no se puede hacer, por qué. k: {fichero, motivo}
+function botonComp(modelo, nif, k) {
+  const P = estado.iva.pres, que = 'comp' + modelo + nif, hecha = k.fichero === 'hecho';
+  if (k.fichero === 'no') return el('div', { text: k.motivo });
+  return el('div', { class: 'pila-8' }, hecha ? el('div', { text: 'Está con los demás ficheros. Impórtala, preséntala y añade su PDF.' }) : null,
+    P.r.puede ? el('div', {}, el('button', { class: 'btn2', disabled: !!P.ocupado, onclick: () => compPres(modelo, nif) }, P.ocupado === que ? 'Un momento…' : hecha ? 'Prepararla otra vez' : 'Preparar la complementaria')) : null);
+}
+
+function distintasPres(s) {
+  const x = s.comparacion, igual = Math.abs(x.diferencia) < 1, que = x.centimos ? 'Es redondeo: no hay que hacer nada.' : igual ? 'Lo que se paga no cambia: son casillas informativas o importes que van en otra. Si hace falta corregirlas, la web de la AEAT admite una complementaria con el mismo resultado.'
+    : x.diferencia < 0 ? 'Se declaró menos de lo que sale ahora. Si tu libro está bien, toca una complementaria.' : 'Se declaró más de lo que sale ahora. ' + NO_BAJA;
+  return el('div', { class: 'pila-8' }, el('div', { text: que }), el('table', { class: 'tabla llana' }, el('thead', {}, el('tr', {}, ...['Concepto', 'Casilla', 'Calculado', 'Presentado'].map((h, i) => el('th', { text: h, style: derecha(i, 2) })))),
+    el('tbody', {}, ...x.casillas.map((c) => el('tr', {}, el('td', { text: c.texto }), el('td', { class: 'm nota', text: c.casilla ? '[' + c.casilla + ']' : '' }), el('td', { class: 'num', text: eur(c.calculado) }), el('td', { class: 'num', text: eur(c.presentado) }))))),
+    s.complementaria && (igual || x.diferencia < 0) ? botonComp('322', s.nif, s.complementaria) : null);
 }
 
 // el justificante de un 322 cuyo PDF no se puede leer
@@ -1664,7 +1678,10 @@ function tarjeta353(r) {
       c['10'] ? linea('Pago a cuenta de carburantes', 10) : null, linea(TIPO_353[a.tipo], 5, null, true), elegir),
     el('div', { class: 'pila-8' }, el('h3', { text: 'Comprobación' }), !p ? el('div', { class: 'nota', text: 'Cuando lo presentes, añade también su PDF: se compara sociedad a sociedad con los 322, el resultado y el justificante.' })
       : [el('div', { class: 'nota', text: 'Presentado' + (p.cuando ? ' el ' + p.cuando : '') + ' con el justificante ' + p.justificante + ', por ' + eur(a.declarado) + '.' }),
-        bien ? el('div', { class: 'explica' }, punto('p-ok'), el('div', { text: 'Coincide con los 322 presentados, sociedad a sociedad' })) : null, ...(a.repaso || []).map((t) => el('div', { class: 'explica' }, punto('p-mal'), el('div', { class: 'explica-texto', text: t })))])));
+        bien ? el('div', { class: 'explica' }, punto('p-ok'), el('div', { text: 'Coincide con los 322 presentados, sociedad a sociedad' })) : null, ...(a.repaso || []).map((t) => el('div', { class: 'explica' }, punto('p-mal'), el('div', { class: 'explica-texto', text: t }))),
+        a.complementaria ? el('div', { class: 'explica' }, punto('p-mal'), el('div', { class: 'explica-texto pila-8' }, el('div', { text: 'Con tus libros sale ' + eur(Math.abs(a.falta)) + (a.falta > 0 ? ' más de lo declarado: toca una complementaria del 353.' : ' menos de lo declarado. ' + NO_BAJA) }),
+          a.falta > 0 ? botonComp('353', '', a.complementaria) : null))
+          : a.repaso && a.repaso.length ? el('div', { class: 'explica' }, punto('p-ok'), el('div', { class: 'explica-texto', text: 'Lo declarado es lo que sale con tus libros: no falta nada por pagar' })) : null])));
 }
 
 // ---- las casillas de una sociedad: de qué sale cada una, a la izquierda; qué se ha comprobado, a la derecha

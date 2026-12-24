@@ -310,8 +310,8 @@ def iva_del_mes(cfg):
 
 
 def presentar_iva(cfg, mes):
-    """Los modelos del grupo: los del mes anterior, presentados, y los de este, a medias: cuatro 322 con su PDF, uno con una compra que no se
-    declaró, y los otros dos por presentar. Devuelve los PDF que faltan por añadir."""
+    """Los modelos del grupo: los del mes anterior, presentados, y los de este, a medias: cuatro 322 con su PDF, uno con una compra deducida dos
+    veces, y los otros dos por presentar. Devuelve los PDF que faltan por añadir."""
     from controlsii import extraer as X
     from controlsii import iva as V
     from controlsii import presentar as PR
@@ -321,9 +321,8 @@ def presentar_iva(cfg, mes):
         M, entidades, hechos = PR.Mes(cfg, cons, m), [], []
         for i, n in enumerate(M.nifs):
             c, just = dict(M.casillas(n)), '322%d%09d' % (ANIO % 10, 100200300 + 7919 * int(m[5:7]) + 104729 * i)
-            if m == mes and i == 2:  # una compra de 600 € que se quedó fuera
-                c.update({45: c[45] - 600, 46: c[46] - 126})
-                for k, x in ((62, -126), (63, 126), (65, 126), (68, 126), (70, 126)):
+            if m == mes and i == 2:  # una compra de 600 € que contó dos veces
+                for k, x in ((45, 600), (46, 126), (62, 126), (63, -126), (65, -126), (68, -126), (70, -126)):
                     c[k] += x
             hechos.append(Q.modelo_322(os.path.join(carpeta, '322 %s %d.pdf' % (m.replace('/', '-'), i)), m, n, M.nombres[n], c, dominante=dominante, justificante=just,
                                        cuando='%02d-%02d-%d a las 10:%02d:00' % (18 + i // 3, int(m[5:7]) + 1, ANIO, 10 + 7 * i)))
@@ -846,7 +845,7 @@ def edge():
     sys.exit('No encuentro Microsoft Edge')
 
 
-ALTO = {'inicio': 1200, 'sanciones': 1288, 'sanciones-ficha': 1076, 'iva': 1230, 'iva-casillas': 1130, 'iva-ficheros': 1452, 'cartas-ficha': 1290}  # más altas: que se vea todo
+ALTO = {'inicio': 1200, 'sanciones': 1288, 'sanciones-ficha': 1076, 'iva': 1230, 'iva-casillas': 1130, 'iva-ficheros': 1504, 'cartas-ficha': 1290}  # más altas: que se vea todo
 
 
 def _entera(png):
