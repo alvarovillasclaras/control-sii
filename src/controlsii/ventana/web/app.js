@@ -1759,7 +1759,7 @@ function cabeceraHoja(f, que) {
   const m = f.modelo, p = f.visto, r = que === 'presentado' ? m.presentado : m.resultado, [punt, dice] = p ? comoSePresento(f.comparacion) : ['p-gris', 'Añade su PDF para ver lo presentado'];
   const dato = (t, v, letra) => (v ? el('div', {}, el('div', { class: 'etiqueta', text: t }), el('div', { class: letra ? null : 'm', text: v })) : null);
   return el('section', { class: 'hoja-cab', 'aria-label': 'Modelo 322' }, el('div', { class: 'hoja-num' }, el('span', { text: 'Modelo' }), el('strong', { text: '322' })),
-    el('div', { class: 'hoja-datos' }, dato('Ejercicio', m.ejercicio), dato('Período', m.periodo), dato('NIF', f.nif), dato('Nº de grupo', m.numero), dato('Entidad', m.dominante ? 'Dominante' : 'Dependiente', true),
+    el('div', { class: 'hoja-datos' }, dato('Ejercicio', m.ejercicio), dato('Período', m.periodo), dato('NIF', f.nif), dato('Nº de grupo', m.numero), dato('Entidad', m.dominante ? 'Dominante' : 'Dependiente', true), m.actividad ? dato('Actividad e IAE', m.actividad.filter(Boolean).join(' · ')) : null,
       p ? dato('Justificante', p.justificante) : null, p ? dato('Presentado', p.cuando) : null),
     el('div', { class: 'hoja-resultado' }, el('div', { class: 'etiqueta', text: r >= 0 ? 'Suma en el 353' : 'Resta en el 353' }), el('div', { class: 'kpi-valor', text: eur(r) }),
       el('button', { class: 'enlace estado', title: 'Ver sus ficheros y lo presentado', onclick: verPresentar }, punto(punt), dice)));
