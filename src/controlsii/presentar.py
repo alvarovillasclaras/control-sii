@@ -54,11 +54,14 @@ def _nombres(cfg):
     return {s['nif']: s['nombre'] for s in cfg.get('sociedades') or []}
 
 
-def _grupo(g):
-    """Las sociedades del grupo, la dominante la primera. ValueError si no hay grupo."""
-    x = g['grupo'] or {}
+def _grupo(cfg, g):
+    """Las sociedades del grupo, la dominante la primera. ValueError si no hay grupo o si alguna ya no está en Control SII: el 353 saldría sin ella."""
+    x, nombres = g['grupo'] or {}, _nombres(cfg)
     if not x.get('sociedades'):
         raise ValueError('De momento, los ficheros son para los grupos de IVA: el 322 de cada sociedad y el 353.')
+    fuera = [n for n in x['sociedades'] if n not in nombres]
+    if fuera:
+        raise ValueError('En el grupo de IVA está %s, que ya no está entre tus sociedades. Repásalo en «Cambiar el grupo».' % fuera[0])
     return [x['dominante']] + [n for n in x['sociedades'] if n != x['dominante']]
 
 
@@ -82,7 +85,7 @@ def datos_del_grupo(g):
 def poner_datos(cfg, datos):
     """Guarda lo que se escribe a mano (datos_del_grupo), sin lo que ya dicen los PDF: si mañana cambia, cambiará solo."""
     d = V.guardado(cfg)
-    sociedades, nombres, ya = _grupo(d), _nombres(cfg), datos_del_grupo(dict(d, presentacion={}))
+    sociedades, nombres, ya = _grupo(cfg, d), _nombres(cfg), datos_del_grupo(dict(d, presentacion={}))
     numero = re.sub(r'\s', '', str(datos.get('numero') or '')).upper()
     if not M.GRUPO.fullmatch(numero):
         raise ValueError('El número del grupo es el que os dio la AEAT, por ejemplo IVA0123/26.')
@@ -170,7 +173,7 @@ def poner_justificante(cfg, nif, mes, numero):
     """El justificante de un 322 escrito a mano, para cuando no se puede leer su PDF. Vacío, lo quita."""
     d = V.guardado(cfg)
     numero, k = re.sub(r'\s', '', str(numero or '')), _clave('322', nif, mes)
-    if nif not in _grupo(d) or not re.fullmatch(r'20\d\d/(0[1-9]|1[0-2])', str(mes)):
+    if nif not in _grupo(cfg, d) or not re.fullmatch(r'20\d\d/(0[1-9]|1[0-2])', str(mes)):
         raise ValueError('Elige la sociedad y el mes.')
     if numero and not re.fullmatch(r'322\d{10}', numero):
         raise ValueError('El justificante de un 322 tiene 13 cifras y empieza por 322.')
@@ -217,7 +220,7 @@ class Mes:
     def __init__(self, cfg, dir_cons, mes=None, hoy=None):
         from controlsii import indice
         _, self.por, self.meses, _, self.cods, self.g = V._datos(cfg, dir_cons)
-        self.cfg, self.hoy, self.nifs, self.nombres = cfg, hoy or date.today(), _grupo(self.g), _nombres(cfg)
+        self.cfg, self.hoy, self.nifs, self.nombres = cfg, hoy or date.today(), _grupo(cfg, self.g), _nombres(cfg)
         self.mes = mes if mes in self.meses else V.mes_propuesto(self.meses, self.hoy)
         self.datos, self.hechos, self.diciembre = datos_del_grupo(self.g), self.g['presentados'], self.mes.endswith('/12')
         self.suyo = (self.g['presentacion'].get('meses') or {}).get(self.mes) or {}
@@ -246,16 +249,19 @@ class Mes:
         """El fichero de una sociedad. ValueError si no se puede hacer, con el motivo."""
         if not self.datos['numero']:
             raise ValueError('Falta el número del grupo.')
-        c, anual = self.casillas(nif), None
+        c, anual, x = self.casillas(nif), None, self.x[nif]
         if c.get(69):
             raise ValueError('La casilla [69] es de una complementaria, y esas se rellenan en la web de la AEAT.')
+        vacia = not x['facturas'] and not any(v for n, v in c.items() if n != 64)
+        if vacia and any(y['sii']['facturas'] for y in x['comprobacion'].values()):  # falta su libro: no es que no tenga actividad
+            raise ValueError('En tu libro no hay ninguna factura suya de este mes, y en el SII sí.')
         if self.diciembre:
             codigo, iae = self.datos['actividad'].get(nif) or ('', '')
             if not codigo or codigo.startswith('A') and not iae:
                 raise ValueError('En diciembre hacen falta su actividad y su epígrafe del IAE.')
             anual = {'actividad': codigo, 'iae': iae, 'casillas': self.anual(nif)}
         return M.fichero_322({'mes': self.mes, 'nif': nif, 'nombre': self.nombres[nif], 'grupo': self.datos['numero'], 'dominante': self.nifs[0], 'redeme': self.datos['redeme'],
-                              'casillas': c, 'anual': anual, 'sin_actividad': not self.x[nif]['facturas'] and not any(v for n, v in c.items() if n != 64)})
+                              'casillas': c, 'anual': anual, 'sin_actividad': vacia})
 
     # ---- el 353
     def pendientes(self):
@@ -271,7 +277,8 @@ class Mes:
         entidades = []
         for n in self.nifs:
             p = self.presentado(n)
-            c = _casillas(p) or self.casillas(n)
+            c = _casillas(p)
+            c = self.casillas(n) if c is None else c
             entidades.append({'nif': n, 'resultado': c.get(68, CERO), 'justificante': p['justificante'] if p else '', 'carburantes': c.get(112, CERO),
                               'participacion': None if n == self.nifs[0] else Decimal(str(self.datos['participacion'].get(n, 100)))})
         c, tipo = M.liquidar_353([x['resultado'] for x in entidades], self.pendientes()[0], sum(x['carburantes'] for x in entidades), devolver=self.devolver())
@@ -387,10 +394,18 @@ def pantalla(cfg, dir_cons, mes=None, hoy=None):
                          'declarado': None if dec is None else dec.get(5, CERO), 'repaso': m.repaso_353(c)}}
 
 
+def _el_mes(cfg, dir_cons, mes, hoy):
+    """Para escribir un fichero, el mes que se pide y ningún otro: la pantalla, si no está en los libros, enseña el último."""
+    m = Mes(cfg, dir_cons, mes, hoy)
+    if m.mes != mes:
+        raise ValueError('En tus libros ya no hay nada de ese mes.')
+    return m
+
+
 def generar_322(cfg, dir_cons, mes, hoy=None):
     """Escribe el fichero de cada sociedad que no se ha presentado. Si uno no se puede hacer, tampoco se deja el que hubiera, que ya no vale. Devuelve
     {'carpeta', 'hechos': cuántos, 'por_revisar': [las que no cuadran con el SII], 'mal': [{'nombre', 'motivo'}]}."""
-    m = Mes(cfg, dir_cons, mes, hoy)
+    m = _el_mes(cfg, dir_cons, mes, hoy)
     hechos, revisar, mal = 0, [], []
     for n in m.nifs:
         if m.presentado(n):
@@ -412,7 +427,7 @@ def generar_322(cfg, dir_cons, mes, hoy=None):
 
 def generar_353(cfg, dir_cons, mes, hoy=None):
     """Escribe el fichero del 353. Devuelve {'carpeta'}."""
-    m = Mes(cfg, dir_cons, mes, hoy)
+    m = _el_mes(cfg, dir_cons, mes, hoy)
     if m.presentado(m.nifs[0], '353'):
         raise ValueError('El 353 de este mes ya está presentado. Una complementaria se rellena en la web de la AEAT.')
     m.guardar('353', m.nifs[0], m.texto_353())

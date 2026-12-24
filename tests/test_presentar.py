@@ -10,6 +10,7 @@ import libros_erp as B
 import pdf_aeat as Q
 from controlsii import equipo as E
 from controlsii import extraer as X
+from controlsii import indice as I
 from controlsii import iva as V
 from controlsii import modelos as M
 from controlsii import presentar as P
@@ -136,6 +137,22 @@ def test_sin_grupo_no_hay_ficheros(tmp_path, monkeypatch):
     cfg, cons = montar(tmp_path, monkeypatch)
     with pytest.raises(ValueError, match='los ficheros son para los grupos de IVA'):
         P.pantalla(cfg, cons, MES)
+
+
+def test_no_se_hace_un_fichero_a_medias(tmp_path, monkeypatch):
+    cfg, cons = grupo(tmp_path, monkeypatch)
+    # el SII tiene facturas de una sociedad y el libro no: falta su libro, no es que no tenga actividad
+    del_sii = I.sumas_del_mes(cons, MES)
+    una = {'facturas': 2, 'base': 100.0, 'cuota': 21.0, 'deducible': 0.0, 'devengado': 21.0}
+    monkeypatch.setattr(I, 'sumas_del_mes', lambda dir_cons, mes: dict(del_sii, **{AGRO['nif']: {'emitidas': una}}))
+    r = P.generar_322(cfg, cons, MES)
+    assert r['hechos'] == 1 and r['mal'] == [{'nombre': 'Arbea Agro, S.L.', 'motivo': 'En tu libro no hay ninguna factura suya de este mes, y en el SII sí.'}]
+    for hacer in (P.generar_322, P.generar_353):  # un mes que no está en los libros nunca se cambia por otro
+        with pytest.raises(ValueError, match='ya no hay nada de ese mes'):
+            hacer(cfg, cons, '2026/03')
+    # una sociedad del grupo que se ha quitado de Control SII: el 353 saldría sin ella
+    with pytest.raises(ValueError, match=AGRO['nif'] + ', que ya no está entre tus sociedades'):
+        P.pantalla(dict(cfg, sociedades=[dict(B.SOC)]), cons, MES)
 
 
 def test_diciembre_suma_el_anio(tmp_path, monkeypatch):

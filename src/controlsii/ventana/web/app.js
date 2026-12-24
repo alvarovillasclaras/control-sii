@@ -1545,7 +1545,7 @@ async function hacerPres(que, pide, alSalir) {
   const P = estado.iva.pres;
   if (P.ocupado) return;
   P.ocupado = que; pintar();
-  const r = await pide();
+  const r = await pide().catch(() => ({ ok: false, mensaje: 'Algo ha fallado y no se ha hecho. Cuéntamelo con «Enviar un problema»' }));
   P.ocupado = '';
   if (!r.ok) { cs.aviso(r.mensaje); pintar(); return; }
   if (alSalir) alSalir(r);
