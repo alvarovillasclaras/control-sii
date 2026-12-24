@@ -1,4 +1,4 @@
-"""PDF inventados como los que da la AEAT al presentar un 322 o un 353: las mismas etiquetas en los mismos sitios, con datos de nadie.
+"""PDF inventados como los que da la AEAT al presentar un 322, un 353 o un 303: las mismas etiquetas en los mismos sitios, con datos de nadie.
 
 Los usan las pruebas y herramientas/capturas.py. escribir() hace un PDF de verdad, que abre cualquier programa.
 """
@@ -43,6 +43,13 @@ _DEDUCIBLE = ('39 40', '41 42', '43 44', '45 46', '47 48', '49 50', '51 52', '53
 _PAGINA_2 = {76: 754, 63: 737, 65: 720, 77: 703, 66: 686, 68: 667, 69: 638, 70: 622, 71: 539, 72: 522, 120: 505, 122: 488, 123: 471, 124: 454}
 _PAGINA_3 = (80, 81, 93, 94, 83, 84, 125, 126, 127, 128, 86, 95, 96, 97, 98, 79, 99, 88)
 _LIQUIDACION = {1: 306, 2: 293, 8: 281, 9: 268, 3: 251, 4: 234, 5: 217}
+# el 303: las filas de la primera página, y las demás casillas por su altura
+_DEVENGADO_303 = ('150 151 152', '165 166 167', '01 02 03', '153 154 155', '04 05 06', '07 08 09', '10 - 11', '12 - 13', '14 - 15', '156 157 158', '168 169 170', '16 17 18',
+                  '19 20 21', '22 23 24', '25 - 26', '- - 27')
+_DEDUCIBLE_303 = ('28 29', '30 31', '32 33', '34 35', '36 37', '38 39', '40 41', '- 42', '- 43', '- 44', '- 45', '- 46')
+_TIPOS_303 = {2: 4, 5: 10, 8: 21, 157: 1.75, 169: 0.5, 20: 1.4, 23: 5.2}  # van impresos, haya algo o no
+_PAGINA_3_303 = {59: 767, 60: 750, 120: 733, 122: 716, 123: 699, 124: 682, 63: 654, 75: 626, 76: 565, 64: 548, 66: 531, 77: 514, 110: 497, 78: 480, 87: 463, 69: 437, 70: 420,
+                 109: 405, 71: 389}
 
 
 def _con_importe(n, x, y, casillas, dx=62):
@@ -81,6 +88,36 @@ def modelo_322(ruta, mes, nif, nombre, casillas, grupo='IVA0123/26', dominante='
             tres += _con_importe(n, 435, 535 - 17 * i, casillas)
         paginas.append(tres)
     return escribir(ruta, paginas)
+
+
+def modelo_303(ruta, mes, nif, nombre, casillas, justificante='3030000000001', cuando='20-01-2027 a las 10:15:30', anterior='', actividad=None, sin_actividad=False, redeme=False,
+               voluntario=False):
+    """El PDF de un 303 presentado, con su página de la compensación o la devolución. casillas: {número: importe}; con la 72 o la 73, a compensar o a devolver."""
+    una = [(506, 750, '303'), (416, 710, 'Ejercicio'), (452, 709.6, mes[:4]), (505, 710, 'Período'), (534, 709.6, mes[5:7]), (40, 691.6, 'NIF'), (146, 691.6, 'Apellidos y nombre o Razón social'),
+           (39.7, 680.7, nif), (145, 680.2, nombre), (378, 658, 'Número justificante: ' + justificante), (35, 625.6, 'Sujeto pasivo inscrito en el Registro de devolución mensual (art. 30 RIVA)'),
+           (306, 624, 'Sujeto pasivo acogido voluntariamente al SII')] + ([(287, 624.5, 'X')] if redeme else []) + ([(549, 623, 'X')] if voluntario else [])
+    y, c = 399, {**_TIPOS_303, **casillas}
+    for fila, xs in [(f, (296, 396, 460)) for f in _DEVENGADO_303] + [(f, (361, 461)) for f in _DEDUCIBLE_303]:
+        for n, x in zip(fila.split(), xs):
+            if n != '-':
+                una += _con_importe(n, x, y, c, 30 if x == 396 else 62)
+        y -= 12
+    tres = [(167.5, 532, '6'), (167.5, 526, '5'), (181, 531.8, '100,00'), (52, 234, 'Sin actividad'), (117, 159, 'Autoliquidación rectificativa'), (448, 152, 'Nº. de justificante'),
+            (51, 135, 'En este caso, consigne a continuación el número de justificante identificativo de la autoliquidación anterior.')]
+    for n, alto in _PAGINA_3_303.items():
+        tres += _con_importe(n, 462, alto, casillas)
+    for n, x, alto in ((62, 361, 654), (74, 361, 626), (68, 42, 408), (108, 42, 356), (112, 42, 294)):
+        tres += _con_importe(n, x, alto, casillas)
+    tres += ([(100, 158, 'X'), (430, 134, anterior)] if anterior else []) + ([(120, 233, 'X')] if sin_actividad else [])
+    paginas = [_portada('303', justificante, cuando, nif, nombre), una, tres]
+    if mes.endswith('/12'):
+        cuatro = [(41.5, 733, 'Principal'), (525, 745.5, 'Epígrafe IAE')] + ([(477, 720, actividad[0]), (515, 720.3, actividad[1])] if actividad else [])
+        for i, n in enumerate(_PAGINA_3):
+            cuatro += _con_importe(n, 435, 535 - 17 * i, casillas)
+        paginas.append(cuatro)
+    seis = [(88, 740, '72'), (103, 737.6, 'C'), (143, 526, '73'), (158, 523.8, 'D'), (146, 440, '111')]
+    seis += [(x, alto, _eur(casillas[n])) for n, x, alto in ((72, 124, 738), (73, 179, 524.6), (111, 182, 438)) if casillas.get(n)]
+    return escribir(ruta, paginas + [seis])
 
 
 def modelo_353(ruta, mes, nif, nombre, casillas, entidades, grupo='IVA0123/26', justificante='3530000000001', cuando='23-12-2026 a las 09:00:00'):

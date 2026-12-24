@@ -138,7 +138,7 @@ def test_los_datos_que_no_valen(datos, dice, tmp_path, monkeypatch):
 
 def test_sin_grupo_no_hay_ficheros(tmp_path, monkeypatch):
     cfg, cons = montar(tmp_path, monkeypatch)
-    with pytest.raises(ValueError, match='los ficheros son para los grupos de IVA'):
+    with pytest.raises(ValueError, match='El 322 y el 353 son de los grupos de IVA'):
         P.pantalla(cfg, cons, MES)
 
 
@@ -202,7 +202,8 @@ def test_que_se_presento_distinto():
     assert x['diferencia'] == 21 and [c['casilla'] for c in x['casillas']] == [45, 46]  # las sumas, no: cambian por ellas
     assert [c['casilla'] for c in P.comparar(a, {**a, 63: D(-20)})['casillas']] == [63]  # salvo que solo cambien ellas
     assert P.comparar(a, {**a, 69: D(-30), 70: D(9)})['casillas'] == []  # y lo que ya se había declarado cambia de una complementaria a otra
-    assert set(P.TEXTOS) >= {c for fila in V.CASILLAS['322'].values() for c in ([fila] if isinstance(fila, int) else fila if isinstance(fila, tuple) else ()) if c} - {168, 169, 170}
+    for m in ('322', '303'):
+        assert set(P.TEXTOS[m]) >= {c for k, x in V.CASILLAS[m].items() if k not in ('recargo_otros', 'final', 'siempre') for c in ([x] if isinstance(x, int) else x if isinstance(x, tuple) else ()) if c}
 
 
 def test_de_dos_presentaciones_vale_la_ultima(tmp_path, monkeypatch):
@@ -239,7 +240,7 @@ def test_los_pdf_que_no_valen_se_dicen(tmp_path, monkeypatch):
     factura = Q.escribir(str(tmp_path / 'factura.pdf'), [[(50, 700, 'Una factura')]])
     r = P.anadir(cfg, [ajeno, factura, str(tmp_path / 'no esta.pdf')])
     assert r['leidos'] == [] and [x['fichero'] for x in r['mal']] == ['ajeno.pdf', 'factura.pdf', 'no esta.pdf']
-    assert [x['motivo'][:44] for x in r['mal']] == ['Es de OTRA EMPRESA SL, que no está entre tus', 'No es el PDF de un 322 ni de un 353 presenta', 'No se ha podido abrir.']
+    assert [x['motivo'][:44] for x in r['mal']] == ['Es de OTRA EMPRESA SL, que no está entre tus', 'No es el PDF de un 322, un 353 o un 303 pres', 'No se ha podido abrir.']
 
 
 def test_el_pdf_con_el_nif_de_antes_es_de_la_misma_sociedad(tmp_path, monkeypatch):

@@ -1,4 +1,4 @@
-"""Los modelos ya presentados: lee el PDF que da la AEAT al presentar un 322 o un 353 y saca su justificante, el día y cada casilla.
+"""Los modelos ya presentados: lee el PDF que da la AEAT al presentar un 322, un 353 o un 303 y saca su justificante, el día y cada casilla.
 
 En el formulario, el número de cada casilla está a la izquierda de su importe y a la misma altura. Así que para cada importe se busca el número
 más cercano. No depende de en qué sitio exacto esté cada casilla, que cambia de un año a otro.
@@ -79,19 +79,35 @@ def _entidades(textos):
     return out
 
 
+def _quien(textos):
+    """(NIF, nombre) de quien presenta un 303: van los dos en la misma fila, debajo de sus títulos."""
+    for x, y, nif in sorted((t for t in textos if _NIF.fullmatch(t[2])), key=lambda t: -t[1]):
+        return nif, next((s for a, b, s in sorted(textos) if a > x and abs(b - y) <= _FILA), '')
+    return '', ''
+
+
+# dónde dice cada modelo el justificante del que corrige
+_ANTERIOR = {'322': 'Número de justificante de la autoliquidación', '303': 'En este caso, consigne a continuación el número de justificante'}
+
+
 def leer(ruta):
-    """{'modelo', 'mes', 'nif', 'nombre', 'grupo', 'redeme', 'actividad' (código y epígrafe, en diciembre), 'justificante', 'cuando' (datetime o None),
-    'casillas', 'entidades' (solo el 353), 'anterior' (el justificante de la que complementa, o ''), 'sin_actividad'}. leer_pdf.NoSeLee, con el motivo, si no
-    es un 322 o un 353 presentado."""
+    """{'modelo', 'mes', 'nif', 'nombre', 'grupo', 'redeme', 'voluntario' (si lleva el SII porque quiere, en el 303), 'actividad' (código y epígrafe, en
+    diciembre), 'justificante', 'cuando' (datetime o None), 'casillas', 'entidades' (solo el 353), 'anterior' (el justificante de la que corrige, o ''),
+    'sin_actividad'}. leer_pdf.NoSeLee, con el motivo, si no es un 322, un 353 o un 303 presentado."""
     paginas = [[(x, y, s.strip()) for x, y, s in p if s.strip(' .')] for p in leer_pdf.textos(ruta)]
     portada, primera = paginas[0], paginas[1] if len(paginas) > 1 else []
-    modelo = _al_lado(portada, 'Modelo', r'\b(322|353)\b') or _al_lado(portada, 'MODELO', r'\b(322|353)\b')
+    modelo = _al_lado(portada, 'Modelo', r'\b(322|353|303)\b') or _al_lado(portada, 'MODELO', r'\b(322|353|303)\b')
     just = _al_lado(portada, 'Número de justificante', r'\d{13}', 400)
     if not modelo or not just:
-        raise leer_pdf.NoSeLee('No es el PDF de un 322 ni de un 353 presentado: tiene que ser el que da la AEAT al presentarlo.')
+        raise leer_pdf.NoSeLee('No es el PDF de un 322, un 353 o un 303 presentado: tiene que ser el que da la AEAT al presentarlo.')
     cuando = _al_lado(portada, 'Presentación realizada el', r'\d\d-\d\d-\d{4} a las \d\d:\d\d(:\d\d)?', 400)
     anio, mes = _al_lado(primera, 'Ejercicio', r'20\d\d', 90), _al_lado(primera, 'Período', r'\b(0[1-9]|1[0-2])\b', 90)
-    nif = _al_lado(primera, 'Sujeto pasivo', _NIF.pattern) or _al_lado(primera, 'Declarante', _NIF.pattern)
+    if modelo == '303':
+        nif, nombre = _quien(primera)
+        if _al_lado(primera, 'Período', r'\b[1-4]T\b', 90):
+            raise leer_pdf.NoSeLee('Es un 303 trimestral: quien lleva el SII lo presenta cada mes.')
+    else:
+        nif, nombre = _al_lado(primera, 'Sujeto pasivo', _NIF.pattern) or _al_lado(primera, 'Declarante', _NIF.pattern), ''
     if not (anio and mes and nif):  # en algunos, la AEAT pone una letra que no dice qué letras son
         raise leer_pdf.NoSeLee('Es un %s presentado, pero su texto no se puede leer. Su justificante es el %s: puedes escribirlo a mano.' % (modelo, just))
     casillas = {}
@@ -99,9 +115,10 @@ def leer(ruta):
         for k, v in _casillas(p).items():
             casillas.setdefault(k, v)
     return {'modelo': modelo, 'mes': '%s/%s' % (anio, mes), 'nif': nif, 'justificante': just, 'casillas': casillas, 'entidades': _entidades(primera) if modelo == '353' else [],
-            'nombre': _al_lado(portada, 'Apellidos y Nombre', r'(?<=: ).+|^[^:]+$', 400), 'grupo': _al_lado(primera, 'Nº Grupo', GRUPO.pattern),
-            'redeme': _marcado(primera, 'Sujeto pasivo inscrito en el Registro'), 'actividad': next((a for a in map(_actividad, paginas[2:]) if a[0]), ('', '')),
-            'cuando': _cuando(cuando), 'anterior': next((a for p in paginas[1:] for a in [_al_lado(p, 'Número de justificante de la autoliquidación', r'\d{13}', 420)] if a), ''),
+            'nombre': nombre or _al_lado(portada, 'Apellidos y Nombre', r'(?<=: ).+|^[^:]+$', 400), 'grupo': _al_lado(primera, 'Nº Grupo', GRUPO.pattern),
+            'redeme': _marcado(primera, 'Sujeto pasivo inscrito en el Registro'), 'voluntario': _marcado(primera, 'Sujeto pasivo acogido voluntariamente al SII'),
+            'actividad': next((a for a in map(_actividad, paginas[2:]) if a[0]), ('', '')),
+            'cuando': _cuando(cuando), 'anterior': next((a for p in paginas[1:] for a in [_al_lado(p, _ANTERIOR.get(modelo, _ANTERIOR['322']), r'\d{13}', 520)] if a), ''),
             'sin_actividad': any(_marcado(p, 'Sin actividad') for p in paginas[1:])}
 
 

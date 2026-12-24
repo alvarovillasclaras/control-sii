@@ -202,15 +202,16 @@ def pantalla(cfg, dir_cons):
         suyos = [x for x in d['formatos'] if x['firma'] in p['formatos']]
         if not suyos:
             continue  # uno guardado cuyos ficheros ya no están
-        falta, leidos = por_decir(suyos), [x for x in suyos if x['conocido']]
-        codigos = V.lista_reparto(cfg, dir_cons, k)
+        falta, leidos, modelos = por_decir(suyos), [x for x in suyos if x['conocido']], V.modelos_de(cfg, g, p['sociedades'])
+        codigos = V.lista_reparto(cfg, dir_cons, k, modelos)
         docs, col_docs = _juntos(leidos, 'documentos', 'libro')
         socs, col_socs = _juntos(leidos, 'sociedades', 'sociedad')
         sin_columna = [x for x in leidos if 'libro' not in x['columnas']]
         fichas.append({
             'id': k, 'nombre': nombre[k], 'propio': bool(p['nombre']), 'leido': bool(leidos), 'ficheros': len(suyos), 'ultimo': suyos[-1]['fichero'],
             'sociedades': [s['nombre'] for s in sociedades if s['nif'] in p['sociedades']],
-            'codigos': codigos['filas'], 'sin_codigos': codigos['sin_codigos'], 'formatos': _formatos(suyos),
+            'codigos': codigos['filas'], 'sin_codigos': codigos['sin_codigos'], 'opciones': V.opciones(modelos), 'abonos': V.casillas_de_los_abonos(modelos),
+            'formatos': _formatos(suyos),
             'documentos': {'columna': col_docs, 'filas': [{'valor': v, 'lineas': n, 'es': _es(*es)} for v, (n, es) in docs.items()],
                            'distingue': any(es[1] for _, es in docs.values())},
             'libros': [{'clave': _clave(x), 'fichero': x['fichero'], 'es': x['libro'],
@@ -218,7 +219,7 @@ def pantalla(cfg, dir_cons):
             'nombres': {'columna': col_socs, 'filas': [{'valor': v, 'lineas': n, 'nif': es[0]} for v, (n, es) in socs.items()]},
             'faltan': {'codigos': sum(not x['confirmado'] for x in codigos['filas']), 'columnas': len({x['firma'] for x in suyos if not x['conocido']}),
                        'documentos': len(falta['documentos']) + len(falta['libros']), 'sociedades': len(falta['sociedades'])}})
-    return {'programas': fichas, 'opciones': V.opciones(g), 'casillas': V.con_grupo(g), 'documentos': list(DOCUMENTOS.items()),
+    return {'programas': fichas, 'documentos': list(DOCUMENTOS.items()),
             'sociedades': [{'nif': s['nif'], 'nombre': s['nombre']} for s in sociedades], 'ilegibles': [x for x in d['nuevos'] if not x['formato']]}
 
 

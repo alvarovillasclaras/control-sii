@@ -1,4 +1,4 @@
-"""Los ficheros del 322 y del 353: cada campo en el sitio que dice la AEAT, y lo que se escribe es lo que se lee. Datos inventados."""
+"""Los ficheros del 322, del 353 y del 303: cada campo en el sitio que dice la AEAT, y lo que se escribe es lo que se lee. Datos inventados."""
 import json
 import os
 from decimal import Decimal
@@ -20,12 +20,13 @@ CASILLAS = {150: D(1000), 151: D(21), 152: D(210), 25: D(-100), 26: D(-21), 38: 
 @pytest.mark.parametrize('clave', sorted(OFICIAL))
 def test_cada_campo_esta_donde_dice_la_aeat(clave):
     modelo, anio, n = clave.split()
-    mios, suyos = M.campos(M._del_anio(M.PAGINAS[modelo, int(n)], int(anio))), OFICIAL[clave]
+    n = int(n) if n.isdigit() else n
+    mios, suyos = M.campos(M._del_anio(M.PAGINAS[modelo, n], int(anio))), OFICIAL[clave]
     tipos = {'casilla': 'Num', 'signo': 'N', 'tanto': 'Num'}
     assert {int(c): [p, l, tipos[q]] for p, l, q, c in mios if q in tipos and c.isdigit()} == {c: [p, l, t] for p, l, t, c in suyos if c}
     largos = {p: l for p, l, _, _ in suyos}
-    assert not [c for p, l, q, c in mios if q == 'dato' and c not in ('marcas', 'entidades') and largos.get(p) != l]
-    assert mios[-1][0] + mios[-1][1] - 1 == suyos[-1][0] + suyos[-1][1] - 1 == M._del_anio(M.LARGOS[modelo, int(n)], int(anio))
+    assert not [c for p, l, q, c in mios if q == 'dato' and c not in ('marcas', 'otras', 'entidades') and largos.get(p) != l]
+    assert mios[-1][0] + mios[-1][1] - 1 == suyos[-1][0] + suyos[-1][1] - 1 == M._del_anio(M.LARGOS[modelo, n], int(anio))
 
 
 def _322(mes='2026/11', casillas=CASILLAS, **mas):
@@ -128,6 +129,94 @@ def test_lo_que_no_es_un_fichero_de_estos():
     for malo in ('', 'hola', t[:-5], t.replace('<T32201000>', '<T32201001>'), t.replace('</T32202000>', '  </T32202000>'), t.replace('IVA0123/26P', 'IVA0123/26P ')):
         with pytest.raises(ValueError):
             M.leer(malo)
+
+
+# ------------------------------------------------------------------ el 303
+C303 = {7: D(1000), 8: D(21), 9: D(210), 14: D(-100), 15: D(-21), 27: D(189), 28: D('50.55'), 29: D('10.62'), 45: D('10.62'), 46: D('178.38'), 59: D('3000.01')}
+TIPOS = {2: 4, 5: 10, 8: 21, 20: D('1.4'), 23: D('5.2'), 157: D('1.75'), 169: D('0.5')}  # van escritos aunque su fila no lleve nada
+
+
+def _303(mes='2027/01', casillas=C303, saldo=(0,), **mas):
+    c, tipo = M.liquidar_303(casillas, *saldo)
+    return M.fichero_303(dict({'mes': mes, 'nif': OTRA, 'nombre': 'Compañía Agrícola Arbea, S.L.', 'redeme': False, 'tipo': tipo, 'casillas': c}, **mas))
+
+
+@pytest.mark.parametrize('mes', ['2026/01', '2026/11', '2027/01', '2031/06'])
+def test_el_303_que_se_escribe_es_el_que_se_lee(mes):
+    t = _303(mes, saldo=(D(100),))
+    x = M.leer(t)
+    assert (x['modelo'], x['mes'], x['datos']['nif'], x['datos']['nombre'], x['datos']['tipo']) == ('303', mes, OTRA, 'COMPAÑIA AGRICOLA ARBEA S L', 'I')
+    assert {k: v for k, v in x['casillas'].items() if v} == {**TIPOS, **C303, 64: D('178.38'), 65: 100, 66: D('178.38'), 110: 100, 78: 100, 69: D('78.38'), 71: D('78.38')}
+    # ni foral ni simplificado, ni conjunta, ni criterio de caja, ni cambios en la prorrata especial, ni concurso; ni el SII porque quiere, ni es diciembre
+    assert x['datos']['marcas'] == '223222222' and x['datos']['otras'] == ('200' if mes == '2026/01' else '2002')
+    assert len(t) == 2 * len('<T3030AAAAMM0000>') + 1 + len('<AUX></AUX>') + 300 + 1581 + 1017 + 823 and '\n' not in t
+    assert [t[i:i + 11] for i in range(len(t)) if t.startswith('<T303', i)][1:] == ['<T30301000>', '<T30303000>', '<T303DID00>']
+
+
+def test_el_303_de_2026_es_el_de_2027_con_otros_huecos():
+    """Las mismas casillas y en el mismo orden: solo cambian los huecos que se guarda la AEAT."""
+    for n in (1, 3, 4, 'DID'):
+        a, b = ([x for x in M.campos(M._del_anio(M.PAGINAS['303', n], anio)) if x[2] not in ('blancos', 'ceros')] for anio in (2026, 2027))
+        assert [x[1:] for x in a] == [x[1:] for x in b] and a[-1] == b[-1]
+        assert [x[3] for x, y in zip(a, b) if x[0] != y[0]] == (['70', '109', '112', '71', 'sin_actividad', 'rectificativa', 'anterior', '111', 'motivo'] if n == 3 else [])
+
+
+def test_las_marcas_del_303():
+    datos = lambda **mas: M.leer(_303(**mas))['datos']  # noqa: E731
+    assert datos(redeme=True, voluntario=True)['marcas'] == '213222222' and datos(voluntario=True)['otras'] == '1002'
+    assert datos(casillas={**C303, 74: D(50), 75: D('10.5')})['marcas'] == '223221222'  # ha comprado a quien tiene el criterio de caja
+    assert datos(casillas={**C303, 112: D(5)})['otras'] == '2001'
+    x = M.leer(_303(casillas={46: D(0)}, sin_actividad=True))
+    assert (x['datos']['tipo'], x['datos']['sin_actividad'], x['datos']['rectificativa'], x['datos']['motivo']) == ('N', 'X', '', '')
+    assert {k: v for k, v in x['casillas'].items() if v} == {**TIPOS, 65: 100}
+
+
+def test_diciembre_del_303_lleva_las_operaciones_del_anio():
+    anual = {'actividad': 'A03', 'iae': '6512', 'casillas': {80: D(12000), 94: D(3000), 99: D(500), 88: D(14500)}}
+    x = M.leer(_303('2027/12', anual=anual))
+    assert (x['datos']['otras'], x['datos']['actividad'], x['datos']['iae'], x['casillas'][88], x['casillas'][94]) == ('2112', 'A03', '6512', 14500, 3000)
+    assert M.leer(_303('2026/12', anual=dict(anual, casillas={88: D(0)})))['datos']['otras'] == '2122'
+    assert 80 not in M.leer(_303('2027/11', anual=anual))['casillas']  # solo en diciembre
+
+
+def test_lo_que_no_admite_el_303():
+    for mas, dice in [({'casillas': {**C303, 153: D(10), 154: D(5), 155: D('0.5')}}, r'pide a cero la casilla \[153\]'), ({'casillas': {**C303, 29: D(-1)}}, r'La casilla \[29\] no admite importes negativos'),
+                      ({'mes': '2025/12'}, 'desde 2026'), ({'casillas': {**C303, 112: D(300)}, 'saldo': (D(500),)}, 'no admite un resultado a compensar')]:
+        with pytest.raises(ValueError, match=dice):
+            _303(**mas)
+
+
+@pytest.mark.parametrize('sale, pendientes, mas, casillas, tipo', [
+    (100, 0, {}, {64: 100, 65: 100, 66: 100, 78: 0, 87: 0, 69: 100, 71: 100, 111: 0}, 'I'),
+    (100, 40, {}, {110: 40, 78: 40, 87: 0, 69: 60, 71: 60}, 'I'),
+    (1000, 1200, {}, {110: 1200, 78: 1000, 87: 200, 69: 0, 71: 0}, 'N'),  # el ejemplo de las instrucciones de la AEAT
+    (-80, 40, {}, {78: 0, 87: 40, 69: -80, 71: -80}, 'C'),
+    (-80, 40, {'devolver': True}, {78: 40, 87: 0, 69: -120, 71: -120}, 'D'),  # al devolver, todo
+    (30, 40, {'devolver': True}, {78: 40, 87: 0, 69: -10, 71: -10}, 'D'),
+    (100, 40, {'devolver': True}, {78: 40, 69: 60, 71: 60}, 'I'),
+    (0, 0, {'devolver': True}, {71: 0}, 'N'),
+    # las rectificativas: si sube, lo que falta; si baja, la [111] es lo que se pagó de más
+    (150, 0, {'anterior': 90}, {69: 150, 70: 90, 71: 60, 111: 0}, 'I'),
+    (90, 0, {'anterior': 90}, {69: 90, 70: 90, 71: 0, 111: 0}, 'N'),
+    (D('237.5'), 0, {'anterior': D('262.5')}, {69: D('237.5'), 70: D('262.5'), 71: -25, 111: 25}, 'N'),  # el ejemplo de la AEAT
+    (-50, 0, {'anterior': 100}, {69: -50, 70: 100, 71: -150, 111: 100}, 'C'),  # y los 50 €, a compensar
+    (-50, 0, {'anterior': 100, 'devolver': True}, {71: -150, 111: 100}, 'D')])
+def test_las_cuentas_del_303(sale, pendientes, mas, casillas, tipo):
+    c, t = M.liquidar_303({46: D(sale)}, D(pendientes), **mas)
+    assert t == tipo and {k: c[k] for k in casillas} == casillas
+
+
+def test_una_rectificativa_del_303():
+    c, tipo = M.liquidar_303(C303, 0, False, D(200))
+    x = M.leer(M.fichero_303({'mes': '2027/01', 'nif': OTRA, 'nombre': 'Arbea', 'tipo': tipo, 'casillas': c, 'anterior': '3030000000009'}))
+    assert (x['datos']['rectificativa'], x['datos']['anterior'], x['datos']['motivo'], x['datos']['tipo']) == ('X', '3030000000009', 'X', 'N')
+    assert [x['casillas'][n] for n in (69, 70, 71, 111)] == [D('178.38'), 200, D('-21.62'), D('21.62')]
+
+
+def test_un_fichero_con_una_pagina_que_no_es_suya():
+    for mal in (_303().replace('<T30303000>', '<T30302000>'), _303().replace('<T303DID00>', '<T303XXX00>')):
+        with pytest.raises(ValueError, match='una página que no es de este modelo'):
+            M.leer(mal)
 
 
 def test_los_numeros_de_grupo_que_admite_la_aeat():

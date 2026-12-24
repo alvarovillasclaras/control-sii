@@ -11,6 +11,9 @@ El orden es el que pide la AEAT:
 **Si después cambia algo**, la complementaria del 322 o del 353: lleva todas las casillas bien, el justificante de la que corrige y, si el resultado sube,
 lo que ya se declaró. Para bajarlo no vale: eso se pide a la AEAT como una rectificación (art. 122.2 de la Ley General Tributaria).
 
+El 303 de las sociedades que no están en el grupo lo prepara presentar303.py, que usa de aquí lo común: leer los PDF, comparar lo presentado con lo
+calculado y escribir los ficheros (Presentar).
+
 Se guarda en iva.json: en «presentados», lo que dice cada PDF, y en «presentacion», lo que piden los ficheros y el libro no dice (el número del grupo,
 la participación de cada dependiente, su actividad y las cuotas a compensar), si se escribe a mano. Si no, sale de los últimos PDF.
 """
@@ -32,22 +35,33 @@ ACTIVIDADES = OrderedDict([  # los códigos de actividad de la página de diciem
     ('A03', 'Empresarial'), ('A01', 'Arrendamiento de inmuebles'), ('A02', 'Ganadería independiente'), ('A04', 'Profesional, artística o deportiva'),
     ('A05', 'Otra actividad profesional'), ('B01', 'Agrícola'), ('B02', 'Ganadera dependiente'), ('B03', 'Forestal'), ('B04', 'Mejillón en batea'),
     ('B05', 'Pesquera'), ('C', 'Todavía sin iniciar')])
-# casilla del año, en la página de diciembre: las de cada mes que suma
-DEL_ANIO = {80: (150, 165, 12, 153, 15, 18, 25), 93: (71,), 94: (72,), 84: (120,), 125: (122,), 126: (123,), 127: (124,)}
+# casilla del año, en la página de diciembre: las de cada mes que suma. En el 303, las ventas al 0 % van con las exentas
+DEL_ANIO = {'322': {80: (150, 165, 12, 153, 15, 18, 25), 93: (71,), 94: (72,), 84: (120,), 125: (122,), 126: (123,), 127: (124,)},
+            '303': {80: (165, 1, 153, 4, 7, 14), 93: (59,), 94: (60, 150), 84: (120,), 125: (122,), 126: (123,), 127: (124,)}}
 RESTAN = (79, 99)  # del volumen de operaciones
-TEXTOS = {
-    **V.NOMBRES, **V.ANUALES, 21: 'Compras a la UE, base', 22: 'Compras a la UE, cuota devengada', 23: 'Compras con inversión del sujeto pasivo, base',
+RESULTADO = {'322': 68, '303': 69}  # con lo que ya se declaró, si se corrige una anterior: lo que de verdad sale del mes
+_LOS_DOS = V._los_dos({
+    **V.NOMBRES['322'], **V.ANUALES, 21: 'Compras a la UE, base', 22: 'Compras a la UE, cuota devengada', 23: 'Compras con inversión del sujeto pasivo, base',
     24: 'Compras con inversión del sujeto pasivo, cuota devengada', 36: 'Modificación del recargo de equivalencia, base', 37: 'Modificación del recargo de equivalencia, cuota',
     38: 'Total devengado', 51: 'Importaciones de bienes de inversión, base', 52: 'Importaciones de bienes de inversión, cuota',
     55: 'Bienes de inversión de la UE, base', 56: 'Bienes de inversión de la UE, cuota deducible', 62: 'Total deducible', 63: 'Devengado menos deducible',
-    65: 'Atribuible al Estado', 68: 'Resultado', 84: 'No sujetas por reglas de localización, en el año', 88: 'Volumen de operaciones del año',
+    65: 'Atribuible al Estado', 68: 'Resultado', 74: 'Compras con criterio de caja, base', 75: 'Compras con criterio de caja, cuota',
+    84: 'No sujetas por reglas de localización, en el año', 88: 'Volumen de operaciones del año',
     123: 'No sujetas, en ventanilla única', 124: 'Sujetas, en ventanilla única', 125: 'Con inversión del sujeto pasivo, en el año',
-    126: 'No sujetas, en ventanilla única, en el año', 127: 'Sujetas, en ventanilla única, en el año'}
-SUMAS = (38, 62, 63, 65, 68, 88)  # salen de otras: si cambian, es por una de las demás
-NO_CUENTAN = (64, 69, 70)  # siempre 100 %, lo ya declarado y lo que falta: las dos últimas cambian de una complementaria a otra
+    126: 'No sujetas, en ventanilla única, en el año', 127: 'Sujetas, en ventanilla única, en el año'})
+TEXTOS = {'322': _LOS_DOS['322'], '303': {
+    **_LOS_DOS['303'], 46: 'Devengado menos deducible', 64: 'Suma de resultados', 110: 'Cuotas a compensar de meses anteriores',
+    78: 'Cuotas a compensar, aplicadas en el mes', 87: 'Cuotas a compensar, para los meses siguientes', 108: 'Otros ajustes, por discrepancia de criterio',
+    62: 'Ventas con criterio de caja, base', 63: 'Ventas con criterio de caja, cuota'}}
+SUMAS = {'322': (38, 62, 63, 65, 68, 88), '303': (27, 45, 46, 64, 66, 69, 78, 87, 88)}  # salen de otras: si cambian, es por una de las demás
+# siempre 100 %, lo ya declarado y lo que falta: las últimas cambian al corregir una anterior
+NO_CUENTAN = {'322': (64, 69, 70), '303': (65, 70, 71, 72, 73, 109, 111)}
 # las filas con el tipo escrito al lado: (base, tipo, cuota). En cuál va cada tipo no importa
-_POR_TIPO = (('Ventas al %s %%', ((150, 151, 152), (165, 166, 167), (12, 13, 14), (153, 154, 155), (15, 16, 17), (18, 19, 20))),
-             ('Recargo de equivalencia al %s %%', ((156, 157, 158), (168, 169, 170), (27, 28, 29), (30, 31, 32), (33, 34, 35))))
+_VENTAS, _RECARGO = 'Ventas al %s %%', 'Recargo de equivalencia al %s %%'
+_POR_TIPO = {'322': ((_VENTAS, ((150, 151, 152), (165, 166, 167), (12, 13, 14), (153, 154, 155), (15, 16, 17), (18, 19, 20))),
+                     (_RECARGO, ((156, 157, 158), (168, 169, 170), (27, 28, 29), (30, 31, 32), (33, 34, 35)))),
+             '303': ((_VENTAS, ((150, 151, 152), (165, 166, 167), (1, 2, 3), (153, 154, 155), (4, 5, 6), (7, 8, 9))),
+                     (_RECARGO, ((156, 157, 158), (168, 169, 170), (16, 17, 18), (19, 20, 21), (22, 23, 24))))}
 CERO = Decimal(0)
 NO_BAJA = 'Una complementaria no vale para bajar el resultado: eso se pide a la AEAT como una rectificación.'
 
@@ -64,7 +78,7 @@ def _grupo(cfg, g):
     """Las sociedades del grupo, la dominante la primera. ValueError si no hay grupo o si alguna ya no está en Control SII: el 353 saldría sin ella."""
     x, nombres = g['grupo'] or {}, _nombres(cfg)
     if not x.get('sociedades'):
-        raise ValueError('De momento, los ficheros son para los grupos de IVA: el 322 de cada sociedad y el 353.')
+        raise ValueError('El 322 y el 353 son de los grupos de IVA. Tus sociedades presentan el 303.')
     fuera = [n for n in x['sociedades'] if n not in nombres]
     if fuera:
         raise ValueError('En el grupo de IVA está %s, que ya no está entre tus sociedades. Repásalo en «Cambiar el grupo».' % fuera[0])
@@ -102,29 +116,41 @@ def poner_datos(cfg, datos):
             raise ValueError('La participación en %s es un porcentaje: 100 o 75,50.' % nombres[nif])
         participacion[nif] = x
     for nif in sociedades:
-        codigo, iae = ((datos.get('actividad') or {}).get(nif) or ('', ''))[:2]
-        iae = re.sub(r'[\s.]', '', str(iae or ''))
-        if not codigo and not iae:
-            continue
-        if codigo not in ACTIVIDADES or not re.fullmatch(r'\d{0,4}', iae):
-            raise ValueError('Elige la actividad de %s y escribe su epígrafe del IAE, de cuatro cifras como mucho.' % nombres[nif])
-        actividad[nif] = [codigo, iae]
+        x = la_actividad(nombres[nif], (datos.get('actividad') or {}).get(nif))
+        if x:
+            actividad[nif] = x
     nuevo = {'numero': numero, 'redeme': bool(datos.get('redeme')), 'participacion': {n: v for n, v in participacion.items() if v != ya['participacion'].get(n, 100)},
              'actividad': {n: v for n, v in actividad.items() if v != ya['actividad'].get(n)}}
-    d['presentacion'] = dict({k: v for k, v in d['presentacion'].items() if k == 'meses'}, **{k: v for k, v in nuevo.items() if v != ya[k] and v != {}})
+    d['presentacion'] = dict({k: v for k, v in d['presentacion'].items() if k in ('meses', '303')}, **{k: v for k, v in nuevo.items() if v != ya[k] and v != {}})
     V._escribir(cfg, d)
+
+
+def la_actividad(nombre, escrita):
+    """[código, epígrafe del IAE] de una sociedad, tal como va en el fichero de diciembre; [] si no se ha escrito nada."""
+    codigo, iae = (list(escrita or ()) + ['', ''])[:2]
+    iae = re.sub(r'[\s.]', '', str(iae or ''))
+    if not codigo and not iae:
+        return []
+    if codigo not in ACTIVIDADES or not re.fullmatch(r'\d{0,4}', iae):
+        raise ValueError('Elige la actividad de %s y escribe su epígrafe del IAE, de cuatro cifras como mucho.' % nombre)
+    return [codigo, iae]
+
+
+def escritas(pendientes, mes):
+    """Las cuotas a compensar escritas a mano, en céntimos; None si se han dejado en blanco. ValueError si no se entienden o si el mes no vale."""
+    escrito = str(pendientes if pendientes is not None else '').strip()
+    x = L.importe(escrito) if escrito else None
+    if not re.fullmatch(r'20\d\d/(0[1-9]|1[0-2])', str(mes)) or escrito and (x is None or x < 0):
+        raise ValueError('Escribe las cuotas a compensar en positivo, por ejemplo 1.815,40. Si no quedaba ninguna, 0.')
+    return None if x is None else int(round(x * 100))
 
 
 def poner_mes(cfg, mes, pendientes, devolver=False):
     """Lo que necesita el 353 de un mes y no está en ningún sitio: las cuotas a compensar de meses anteriores ('' para tomarlas del 353 anterior) y si
     se pide la devolución."""
-    escrito = str(pendientes if pendientes is not None else '').strip()
-    x = L.importe(escrito) if escrito else None
-    if not re.fullmatch(r'20\d\d/(0[1-9]|1[0-2])', str(mes)) or escrito and (x is None or x < 0):
-        raise ValueError('Escribe las cuotas a compensar en positivo, por ejemplo 1.815,40. Si no quedaba ninguna, 0.')
-    d = V.guardado(cfg)
+    x, d = escritas(pendientes, mes), V.guardado(cfg)
     meses = dict(d['presentacion'].get('meses') or {})
-    meses[mes] = {'pendientes': None if x is None else int(round(x * 100)), 'devolver': bool(devolver)}
+    meses[mes] = {'pendientes': x, 'devolver': bool(devolver)}
     d['presentacion'] = dict(d['presentacion'], meses=meses)
     V._escribir(cfg, d)
 
@@ -158,7 +184,7 @@ def anadir(cfg, rutas):
         d['presentados'][k] = _el_ultimo(d['presentados'].get(k), {
             'justificante': x['justificante'], 'cuando': x['cuando'].isoformat() if x['cuando'] else '', 'anterior': x['anterior'], 'fichero': x['fichero'],
             'casillas': {str(n): int(v * 100) for n, v in x['casillas'].items()}, 'numero': x['grupo'] if x['modelo'] == '322' else '', 'redeme': x['redeme'],
-            'actividad': list(x['actividad']) if x['actividad'][0] else [],
+            'voluntario': x['voluntario'], 'actividad': list(x['actividad']) if x['actividad'][0] else [],
             'entidades': [{'nif': e['nif'], 'resultado': int(e['resultado'] * 100), 'justificante': e['justificante'],
                            'participacion': float(e['participacion'] or 0)} for e in x['entidades']]})
     if leidos:
@@ -176,13 +202,14 @@ def _el_ultimo(hay, nuevo):
 
 
 def poner_justificante(cfg, nif, mes, numero):
-    """El justificante de un 322 escrito a mano, para cuando no se puede leer su PDF. Vacío, lo quita."""
+    """El justificante de un 322 o de un 303 escrito a mano, para cuando no se puede leer su PDF. Vacío, lo quita."""
     d = V.guardado(cfg)
-    numero, k = re.sub(r'\s', '', str(numero or '')), _clave('322', nif, mes)
-    if nif not in _grupo(cfg, d) or not re.fullmatch(r'20\d\d/(0[1-9]|1[0-2])', str(mes)):
+    modelo = V.modelo_de(d, nif)
+    numero, k = re.sub(r'\s', '', str(numero or '')), _clave(modelo, nif, mes)
+    if nif not in _nombres(cfg) or not re.fullmatch(r'20\d\d/(0[1-9]|1[0-2])', str(mes)):
         raise ValueError('Elige la sociedad y el mes.')
-    if numero and not re.fullmatch(r'322\d{10}', numero):
-        raise ValueError('El justificante de un 322 tiene 13 cifras y empieza por 322.')
+    if numero and not re.fullmatch(modelo + r'\d{10}', numero):
+        raise ValueError('El justificante de un %s tiene 13 cifras y empieza por %s.' % (modelo, modelo))
     if numero:
         d['presentados'][k] = {'justificante': numero, 'a_mano': True, 'cuando': '', 'usuario': E.quien()['usuario'], 'puesto': date.today().isoformat()}
     else:
@@ -195,77 +222,167 @@ def _casillas(p):
     return None if not p or p.get('a_mano') else {int(n): Decimal(v) / 100 for n, v in p['casillas'].items()}
 
 
-def _por_lo_que_son(c):
-    """{(orden, texto, casilla o None): importe} de las casillas de un 322. Las filas que llevan el tipo escrito al lado, por su tipo."""
-    c, out = {n: v for n, v in c.items() if v and n not in NO_CUENTAN}, {}
-    for i, (texto, filas) in enumerate(_POR_TIPO):
+def _por_lo_que_son(c, modelo):
+    """{(orden, texto, casilla o None): importe} de las casillas de un 322 o de un 303. Las filas que llevan el tipo escrito al lado, por su tipo."""
+    c, out = {n: v for n, v in c.items() if v and n not in NO_CUENTAN[modelo]}, {}
+    for i, (texto, filas) in enumerate(_POR_TIPO[modelo]):
         for b, t, q in filas:
             base, tipo, cuota = (c.pop(n, CERO) for n in (b, t, q))
             for j, (parte, v) in enumerate((('base', base), ('cuota', cuota))):
                 if v:
                     k = ((0, i, -tipo, j), '%s, %s' % (texto % V._numero(tipo), parte), None)
                     out[k] = out.get(k, CERO) + v
-    out.update({((1, n), TEXTOS.get(n, 'Casilla %d' % n), n): v for n, v in c.items()})
+    out.update({((1, n), TEXTOS[modelo].get(n, 'Casilla %d' % n), n): v for n, v in c.items()})
     return out
 
 
-def comparar(calculadas, declaradas):
+def comparar(calculadas, declaradas, modelo='322'):
     """Lo presentado contra lo calculado: {'diferencia' (del resultado: positiva si se declaró de más), 'centimos' (¿es todo redondeo?), 'casillas':
     [{'texto', 'casilla', 'calculado', 'presentado'}]}. Las que son la suma de otras, solo si no hay ninguna más distinta."""
-    a, b = _por_lo_que_son(calculadas), _por_lo_que_son(declaradas)
+    a, b, r = _por_lo_que_son(calculadas, modelo), _por_lo_que_son(declaradas, modelo), RESULTADO[modelo]
     xs = [(k, a.get(k, CERO), b.get(k, CERO)) for k in sorted({*a, *b}, key=lambda k: (k[0], k[1])) if a.get(k, CERO) != b.get(k, CERO)]
-    xs = [x for x in xs if x[0][2] not in SUMAS] or xs
-    return {'diferencia': declaradas.get(68, CERO) - calculadas.get(68, CERO), 'centimos': bool(xs) and all(abs(x - y) < CENTIMOS for _, x, y in xs),
+    xs = [x for x in xs if x[0][2] not in SUMAS[modelo]] or xs
+    return {'diferencia': declaradas.get(r, CERO) - calculadas.get(r, CERO), 'centimos': bool(xs) and all(abs(x - y) < CENTIMOS for _, x, y in xs),
             'casillas': [{'texto': k[1], 'casilla': k[2], 'calculado': x, 'presentado': y} for k, x, y in xs]}
 
 
-# ------------------------------------------------------------------ el mes de un grupo
-class Mes:
-    """Todo lo que hace falta para presentar un mes, calculado una vez."""
+# ------------------------------------------------------------------ un mes
+class Presentar:
+    """Todo lo que hace falta para presentar un mes, calculado una vez: lo común del 322 y del 303."""
+    MODELO, CORRIGE = '322', 'complementaria'  # el de cada sociedad, y cómo se llama la que corrige a otra
+    NADA = (64,)  # las casillas que llevan algo aunque no haya habido actividad
 
     def __init__(self, cfg, dir_cons, mes=None, hoy=None):
         from controlsii import indice
-        _, self.por, self.meses, _, self.cods, self.g = V._datos(cfg, dir_cons)
-        self.cfg, self.hoy, self.nifs, self.nombres = cfg, hoy or date.today(), _grupo(cfg, self.g), _nombres(cfg)
+        _, self.por, self.meses, self.sii, self.cods, self.g = V._datos(cfg, dir_cons)
+        self.cfg, self.hoy, self.nifs, self.nombres = cfg, hoy or date.today(), self.suyas(cfg, self.g), _nombres(cfg)
         self.mes = mes if mes in self.meses else V.mes_propuesto(self.meses, self.hoy)
-        self.datos, self.hechos, self.diciembre = datos_del_grupo(self.g), self.g['presentados'], self.mes.endswith('/12')
-        self.suyo = (self.g['presentacion'].get('meses') or {}).get(self.mes) or {}
+        self.hechos, self.diciembre = self.g['presentados'], self.mes.endswith('/12')
         sumas = indice.sumas_del_mes(dir_cons, self.mes)
         self.x = {n: V._una(n, self.mes, self.por, self.cods, sumas, self.g) for n in self.nifs}
 
     def casillas(self, nif):
         return {k: v for k, v in self.x[nif]['casillas'].items() if k not in V.ANUALES}
 
-    def presentado(self, nif, modelo='322', mes=None):
-        return self.hechos.get(_clave(modelo, nif, mes or self.mes))
+    def presentan(self):
+        """Las sociedades que tienen que presentar el mes."""
+        return self.nifs
+
+    def presentado(self, nif, modelo=None, mes=None):
+        return self.hechos.get(_clave(modelo or self.MODELO, nif, mes or self.mes))
 
     def anual(self, nif):
         """El volumen de operaciones del año, que va en diciembre: las casillas de cada mes, sumadas, y lo que se ajuste a mano."""
-        out = {n: CERO for n in (*DEL_ANIO, *V.ANUALES)}
+        out = {n: CERO for n in (*DEL_ANIO[self.MODELO], *V.ANUALES)}
         for m in ('%s/%02d' % (self.mes[:4], k) for k in range(1, 13)):
-            c = V.calcular(self.por.get((nif, m)) or [], self.cods, V.ajustes_de(self.g, nif, m))['casillas']
-            for n, suyas in DEL_ANIO.items():
+            c = V.del_mes(nif, m, self.por, self.cods, self.g)['casillas']
+            for n, suyas in DEL_ANIO[self.MODELO].items():
                 out[n] += sum(c.get(k, CERO) for k in suyas)
             for n in V.ANUALES:
                 out[n] += c.get(n, CERO)
         out[88] = sum(-v if n in RESTAN else v for n, v in out.items())
         return out
 
+    def con_el_anio(self, nif):
+        """Sus casillas y, en diciembre, las del año: lo que se compara con lo presentado."""
+        return {**self.casillas(nif), **(self.anual(nif) if self.diciembre else {})}
+
+    def comparada(self, nif):
+        """Lo presentado de una sociedad contra lo calculado (comparar), o None si no se ha leído su PDF."""
+        dec = _casillas(self.presentado(nif))
+        return None if dec is None else comparar(self.con_el_anio(nif), dec, self.MODELO)
+
+    def lo_demas(self, nif, c, actividad):
+        """(sin actividad, los datos del año o None) para el fichero de una sociedad. ValueError si falta algo."""
+        x, anual = self.x[nif], None
+        vacia = not x['facturas'] and not any(v for n, v in c.items() if n not in self.NADA)
+        if vacia and any(y['sii']['facturas'] for y in x['comprobacion'].values()):  # falta su libro: no es que no tenga actividad
+            raise ValueError('En tu libro no hay ninguna factura suya de este mes, y en el SII sí.')
+        if self.diciembre:
+            codigo, iae = actividad or ('', '')
+            if not codigo or codigo.startswith('A') and not iae:
+                raise ValueError('En diciembre hacen falta su actividad y su epígrafe del IAE.')
+            anual = {'actividad': codigo, 'iae': iae, 'casillas': self.anual(nif)}
+        return vacia, anual
+
+    # ---- los ficheros
+    def carpeta(self):
+        raiz = (self.cfg.get('rutas') or {}).get('informes') or os.path.join(self.cfg['carpeta_datos'], C.SUB_INFORMES)
+        return os.path.join(raiz, 'IVA de %s' % self.mes.replace('/', '-'), CARPETA)
+
+    def ruta(self, modelo, nif, comp=False):
+        nombre = C.para_fichero('%s %s - %s' % (modelo, self.mes.replace('/', '-'), self.nombres[nif]))[:90].strip(' -.')
+        return os.path.join(self.carpeta(), nombre + (' - ' + self.CORRIGE if comp else '') + '.' + modelo)
+
+    def fichero(self, modelo, nif, comp=False):
+        """(en qué está su fichero, o el de la que lo corrige, y por qué no se puede hacer): 'presentado', 'no', 'falta', 'hecho' o 'viejo', si lo que hay en
+        la carpeta ya no es lo que saldría ahora."""
+        if self.presentado(nif, modelo) and not comp:
+            return 'presentado', ''
+        try:
+            texto = self.texto(modelo, nif, comp)
+        except ValueError as e:
+            return 'no', str(e)
+        try:
+            with open(self.ruta(modelo, nif, comp), encoding=M.CODIGO, newline='') as f:
+                return 'hecho' if f.read() == texto else 'viejo', ''
+        except OSError:
+            return 'falta', ''
+
+    def guardar(self, modelo, nif, comp=False):
+        texto, ruta = self.texto(modelo, nif, comp), self.ruta(modelo, nif, comp)
+        os.makedirs(os.path.dirname(ruta), exist_ok=True)
+        M.guardar(C.tmp_junto(ruta), texto)
+        C.reemplazar(C.tmp_junto(ruta), ruta)
+        return ruta
+
+    def fila(self, nif):
+        """Una sociedad en la pantalla: su resultado, en qué está su fichero, qué se presentó y, si no es lo mismo, en qué está la que lo corrige."""
+        c, x, (fichero, motivo) = self.casillas(nif), self.comparada(nif), self.fichero(self.MODELO, nif)
+        return {'nif': nif, 'nombre': self.nombres[nif], 'resultado': c.get(RESULTADO[self.MODELO], CERO), 'revisar': self.x[nif]['estado'] == 'revisar', 'fichero': fichero,
+                'motivo': motivo, 'presentado': _visto(self.presentado(nif)), 'comparacion': x,
+                'complementaria': _comp(self, self.MODELO, nif) if x and x['casillas'] and not x['centimos'] else None}
+
+    def sin_libro(self):
+        """En diciembre, los meses del año de los que no hay nada en los libros: el volumen de operaciones no estará entero."""
+        return [V.texto_mes(x) for x in ('%s/%02d' % (self.mes[:4], k) for k in range(1, 13)) if x not in self.meses] if self.diciembre else []
+
+    def generar(self):
+        """Escribe el fichero de cada sociedad que no se ha presentado. Si uno no se puede hacer, tampoco se deja el que hubiera, que ya no vale. Devuelve
+        {'carpeta', 'hechos': cuántos, 'por_revisar': [las que no cuadran con el SII], 'mal': [{'nombre', 'motivo'}]}."""
+        hechos, revisar, mal = 0, [], []
+        for n in self.presentan():
+            if self.presentado(n):
+                continue
+            try:
+                self.guardar(self.MODELO, n)
+            except ValueError as e:
+                mal.append({'nombre': self.nombres[n], 'motivo': str(e)})
+                if os.path.isfile(self.ruta(self.MODELO, n)):
+                    os.remove(self.ruta(self.MODELO, n))
+                continue
+            hechos += 1
+            if self.x[n]['estado'] == 'revisar':
+                revisar.append(self.nombres[n])
+        if not hechos:
+            raise ValueError(mal[0]['motivo'] if mal else 'Todos los %s de este mes están ya presentados.' % self.MODELO)
+        return {'carpeta': self.carpeta(), 'hechos': hechos, 'por_revisar': revisar, 'mal': mal}
+
+
+class Mes(Presentar):
+    """El mes de un grupo de IVA: el 322 de cada sociedad y el 353."""
+    suyas = staticmethod(_grupo)
+
+    def __init__(self, cfg, dir_cons, mes=None, hoy=None):
+        super().__init__(cfg, dir_cons, mes, hoy)
+        self.datos, self.suyo = datos_del_grupo(self.g), (self.g['presentacion'].get('meses') or {}).get(self.mes) or {}
+
     def texto_322(self, nif, comp=False):
         """El fichero de una sociedad, o el de su complementaria. ValueError si no se puede hacer, con el motivo."""
         if not self.datos['numero']:
             raise ValueError('Falta el número del grupo.')
-        c, anterior, anual, x = self.casillas(nif), '', None, self.x[nif]
-        if comp:
-            c, anterior = self._corregida(nif, c)
-        vacia = not x['facturas'] and not any(v for n, v in c.items() if n != 64)
-        if vacia and any(y['sii']['facturas'] for y in x['comprobacion'].values()):  # falta su libro: no es que no tenga actividad
-            raise ValueError('En tu libro no hay ninguna factura suya de este mes, y en el SII sí.')
-        if self.diciembre:
-            codigo, iae = self.datos['actividad'].get(nif) or ('', '')
-            if not codigo or codigo.startswith('A') and not iae:
-                raise ValueError('En diciembre hacen falta su actividad y su epígrafe del IAE.')
-            anual = {'actividad': codigo, 'iae': iae, 'casillas': self.anual(nif)}
+        c, anterior = self._corregida(nif, self.casillas(nif)) if comp else (self.casillas(nif), '')
+        vacia, anual = self.lo_demas(nif, c, self.datos['actividad'].get(nif))
         return M.fichero_322({'mes': self.mes, 'nif': nif, 'nombre': self.nombres[nif], 'grupo': self.datos['numero'], 'dominante': self.nifs[0], 'redeme': self.datos['redeme'],
                               'casillas': c, 'anual': anual, 'sin_actividad': vacia, 'anterior': anterior})
 
@@ -388,39 +505,8 @@ class Mes:
             out.append('Las cuotas a compensar de meses anteriores son %s en el 353 y tendrían que ser %s.' % (V._eur(dec.get(2, CERO)), V._eur(calculadas[2])))
         return out, 'El resultado de %s cambia en céntimos de un modelo a otro.' % _cuales(centimos) if centimos else ''
 
-    # ---- los ficheros
-    def carpeta(self):
-        raiz = (self.cfg.get('rutas') or {}).get('informes') or os.path.join(self.cfg['carpeta_datos'], C.SUB_INFORMES)
-        return os.path.join(raiz, 'IVA de %s' % self.mes.replace('/', '-'), CARPETA)
-
-    def ruta(self, modelo, nif, comp=False):
-        nombre = C.para_fichero('%s %s - %s' % (modelo, self.mes.replace('/', '-'), self.nombres[nif]))[:90].strip(' -.')
-        return os.path.join(self.carpeta(), nombre + (' - complementaria' if comp else '') + '.' + modelo)
-
     def texto(self, modelo, nif, comp=False):
         return self.texto_322(nif, comp) if modelo == '322' else self.texto_353(comp)
-
-    def fichero(self, modelo, nif, comp=False):
-        """(en qué está su fichero, o el de su complementaria, y por qué no se puede hacer): 'presentado', 'no', 'falta', 'hecho' o 'viejo', si lo que hay en la
-        carpeta ya no es lo que saldría ahora."""
-        if self.presentado(nif, modelo) and not comp:
-            return 'presentado', ''
-        try:
-            texto = self.texto(modelo, nif, comp)
-        except ValueError as e:
-            return 'no', str(e)
-        try:
-            with open(self.ruta(modelo, nif, comp), encoding=M.CODIGO, newline='') as f:
-                return 'hecho' if f.read() == texto else 'viejo', ''
-        except OSError:
-            return 'falta', ''
-
-    def guardar(self, modelo, nif, comp=False):
-        texto, ruta = self.texto(modelo, nif, comp), self.ruta(modelo, nif, comp)
-        os.makedirs(os.path.dirname(ruta), exist_ok=True)
-        M.guardar(C.tmp_junto(ruta), texto)
-        C.reemplazar(C.tmp_junto(ruta), ruta)
-        return ruta
 
 
 def _cuales(xs):
@@ -440,19 +526,12 @@ def _visto(p):
 def pantalla(cfg, dir_cons, mes=None, hoy=None):
     """Qué falta para cada fichero, qué se ha presentado y si es lo que se había calculado."""
     m = Mes(cfg, dir_cons, mes, hoy)
-    filas = []
-    for n in m.nifs:
-        p, c = m.presentado(n), m.casillas(n)
-        dec, (fichero, motivo) = _casillas(p), m.fichero('322', n)
-        x = None if dec is None else comparar({**c, **(m.anual(n) if m.diciembre else {})}, dec)
-        filas.append({'nif': n, 'nombre': m.nombres[n], 'dominante': n == m.nifs[0], 'resultado': c.get(68, CERO), 'revisar': m.x[n]['estado'] == 'revisar', 'fichero': fichero, 'motivo': motivo,
-                      'presentado': _visto(p), 'comparacion': x, 'complementaria': _comp(m, '322', n) if x and x['casillas'] and not x['centimos'] else None})
+    filas = [dict(m.fila(n), dominante=n == m.nifs[0]) for n in m.nifs]
     entidades, c, tipo = m.liquidar()
     p, (pendientes, origen), (fichero, motivo) = m.presentado(m.nifs[0], '353'), m.pendientes(), m.fichero('353', m.nifs[0])
     falta, (repaso, centimos) = None if m.declarado() is None else m.falta(), m.repaso_353(c)
     return {'meses': m.meses, 'mes': m.mes, 'texto_mes': V.texto_mes(m.mes), 'mes_antes': V.texto_mes(V._mes_antes(m.mes)), 'diciembre': m.diciembre, 'sociedades': filas,
-            'sin_libro': [V.texto_mes(x) for x in ('%s/%02d' % (m.mes[:4], k) for k in range(1, 13)) if x not in m.meses] if m.diciembre else [],
-            'datos': m.datos, 'actividades': [[k, t] for k, t in ACTIVIDADES.items()],
+            'sin_libro': m.sin_libro(), 'datos': m.datos, 'actividades': [[k, t] for k, t in ACTIVIDADES.items()],
             'agregado': {'casillas': {str(k): v for k, v in c.items()}, 'tipo': tipo, 'fichero': fichero, 'motivo': motivo, 'faltan': sum(not x['justificante'] for x in entidades),
                          'pendientes': pendientes, 'origen': origen, 'devolver': m.devolver(), 'puede_devolver': m.puede_devolver(), 'presentado': _visto(p),
                          'declarado': m.declarado(), 'repaso': repaso, 'centimos': centimos, 'falta': falta,
@@ -464,40 +543,22 @@ def _comp(m, modelo, nif):
     return dict(zip(('fichero', 'motivo'), m.fichero(modelo, nif, comp=True)))
 
 
-def _el_mes(cfg, dir_cons, mes, hoy):
+def el_mes(cfg, dir_cons, mes, hoy, clase=Mes):
     """Para escribir un fichero, el mes que se pide y ningún otro: la pantalla, si no está en los libros, enseña el último."""
-    m = Mes(cfg, dir_cons, mes, hoy)
+    m = clase(cfg, dir_cons, mes, hoy)
     if m.mes != mes:
         raise ValueError('En tus libros ya no hay nada de ese mes.')
     return m
 
 
 def generar_322(cfg, dir_cons, mes, hoy=None):
-    """Escribe el fichero de cada sociedad que no se ha presentado. Si uno no se puede hacer, tampoco se deja el que hubiera, que ya no vale. Devuelve
-    {'carpeta', 'hechos': cuántos, 'por_revisar': [las que no cuadran con el SII], 'mal': [{'nombre', 'motivo'}]}."""
-    m = _el_mes(cfg, dir_cons, mes, hoy)
-    hechos, revisar, mal = 0, [], []
-    for n in m.nifs:
-        if m.presentado(n):
-            continue
-        try:
-            m.guardar('322', n)
-        except ValueError as e:
-            mal.append({'nombre': m.nombres[n], 'motivo': str(e)})
-            if os.path.isfile(m.ruta('322', n)):
-                os.remove(m.ruta('322', n))
-            continue
-        hechos += 1
-        if m.x[n]['estado'] == 'revisar':
-            revisar.append(m.nombres[n])
-    if not hechos:
-        raise ValueError(mal[0]['motivo'] if mal else 'Todos los 322 de este mes están ya presentados.')
-    return {'carpeta': m.carpeta(), 'hechos': hechos, 'por_revisar': revisar, 'mal': mal}
+    """Escribe el fichero del 322 de cada sociedad que no se ha presentado (Presentar.generar)."""
+    return el_mes(cfg, dir_cons, mes, hoy).generar()
 
 
 def generar_353(cfg, dir_cons, mes, hoy=None):
     """Escribe el fichero del 353. Devuelve {'carpeta'}."""
-    m = _el_mes(cfg, dir_cons, mes, hoy)
+    m = el_mes(cfg, dir_cons, mes, hoy)
     if m.presentado(m.nifs[0], '353'):
         raise ValueError('El 353 de este mes ya está presentado.')
     m.guardar('353', m.nifs[0])
@@ -506,7 +567,7 @@ def generar_353(cfg, dir_cons, mes, hoy=None):
 
 def generar_complementaria(cfg, dir_cons, modelo, nif, mes, hoy=None):
     """Escribe el fichero de la complementaria del 322 de una sociedad o del 353 del grupo. Devuelve {'carpeta'}."""
-    m = _el_mes(cfg, dir_cons, mes, hoy)
+    m = el_mes(cfg, dir_cons, mes, hoy)
     if modelo not in ('322', '353') or modelo == '322' and nif not in m.nifs:
         raise ValueError('Elige la sociedad y el mes.')
     m.guardar(modelo, nif if modelo == '322' else m.nifs[0], comp=True)
