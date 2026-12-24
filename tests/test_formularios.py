@@ -173,6 +173,21 @@ def test_cerrar_con_una_pregunta_abierta(tmp_path, monkeypatch):
     assert not hilo['t'].is_alive()
 
 
+def test_un_aviso_que_llega_al_cerrarse(tmp_path, monkeypatch):
+    """El formulario termina justo cuando la aplicación se cierra: su aviso llega con la pantalla ya desmontada, y no pasa nada."""
+    _config(tmp_path)
+    monkeypatch.setattr(P, 'estado', lambda: None)
+
+    async def prueba():
+        app = tui.ControlSII()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause(0.2)
+            await app.screen.remove_children()
+            app.post_message(tui.AvisoFormulario('_fin_formulario', 'comparar', '', 'ok'))
+            await pilot.pause(0.1)
+    asyncio.run(prueba())
+
+
 def test_capturar_es_por_hilo():
     """Dos hilos capturando a la vez no se mezclan (un panel se pinta mientras un formulario corre)."""
     res, barrera = {}, threading.Barrier(2)

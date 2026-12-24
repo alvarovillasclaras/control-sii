@@ -695,7 +695,8 @@ class ControlSII(App):
 
     @on(AvisoFormulario)
     def _aviso_formulario(self, m):
-        getattr(self, m.que)(*m.args)
+        if self.query('#opciones'):  # si ya no está, la aplicación se está cerrando: no queda pantalla que poner al día
+            getattr(self, m.que)(*m.args)
 
     def _form_poner(self, pagina, pregunta, pie):
         self.query_one('#form-texto', Static).update(Text.from_ansi((pagina or '').rstrip('\n')))
