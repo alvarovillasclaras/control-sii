@@ -964,13 +964,13 @@ def ficha(cfg, dir_cons, nif, mes):
             'ajustables': [[n, t] for n, t in ajustables(mes).items()]}
 
 
-def facturas_de(cfg, dir_cons, nif, mes, clave):
-    """Las facturas de una fila de la ficha, con lo que pone cada una en ella."""
+def facturas_de(cfg, dir_cons, nif, mes, claves):
+    """Las facturas de una fila de la ficha, o de varias, con lo que pone cada una en ella."""
     d, por, _, _, cods, _ = _datos(cfg, dir_cons)
-    x = next((x for x in calcular(por.get((nif, mes)) or [], cods)['filas'] if x['clave'] == clave), None)
-    return [] if x is None else [dict({k: d['facturas'][i][k] for k in ('numero', 'nombre', 'nif', 'fecha')}, base=b, cuota=_cent(c),
-                                      codigo=', '.join(OrderedDict.fromkeys(cods[p['clave']]['codigo'] for p in d['facturas'][i]['partes'])))
-                                 for i, (b, c) in x['ids'].items()]
+    claves = {claves} if isinstance(claves, str) else set(claves or ())
+    return [dict({k: d['facturas'][i][k] for k in ('numero', 'nombre', 'nif', 'fecha')}, base=b, cuota=_cent(c),
+                 codigo=', '.join(OrderedDict.fromkeys(cods[p['clave']]['codigo'] for p in d['facturas'][i]['partes'])))
+            for x in calcular(por.get((nif, mes)) or [], cods)['filas'] if x['clave'] in claves for i, (b, c) in x['ids'].items()]
 
 
 def _corchetes(*casillas):

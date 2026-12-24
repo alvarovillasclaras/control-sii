@@ -1127,12 +1127,16 @@ class Api:
         return self._iva(lambda V, cfg, cons: dict(V.resumen(cfg, cons, mes), puede=not _no_puede(cfg, en_curso=False)))
 
     def iva_sociedad(self, nif, mes):
-        return self._iva(lambda V, cfg, cons: dict(V.ficha(cfg, cons, nif, mes), puede=not _no_puede(cfg, en_curso=False)))
-
-    def iva_facturas(self, nif, mes, clave):
-        """Las facturas de una fila (las primeras MAX_IVA: el Excel las lleva todas)."""
+        """El IVA de una sociedad en un mes: si está en el grupo, con la forma del 322 (hoja.py)."""
         def hacer(V, cfg, cons):
-            fs = V.facturas_de(cfg, cons, nif, mes, clave)
+            from controlsii import hoja
+            return dict(hoja.ficha(cfg, cons, nif, mes), puede=not _no_puede(cfg, en_curso=False))
+        return self._iva(hacer)
+
+    def iva_facturas(self, nif, mes, claves):
+        """Las facturas de una fila o de varias (las primeras MAX_IVA: el Excel las lleva todas)."""
+        def hacer(V, cfg, cons):
+            fs = V.facturas_de(cfg, cons, nif, mes, claves)
             return {'n': len(fs), 'facturas': fs[:MAX_IVA]}
         return self._iva(hacer)
 

@@ -228,8 +228,9 @@ def guia(cfg):
                            'presentan el 303.',
                            '**Confirma los códigos** en «Equivalencias»: a qué casillas va cada código de IVA de tu programa. Se '
                            'propone con lo que dice el SII de esas facturas y, una vez confirmado, vale para todos los meses.',
-                           '**Repasa cada sociedad**: al pulsar el número de facturas de una fila se ven cuáles son. Si el libro y '
-                           'el SII no cuadran, salen las facturas que lo explican.',
+                           '**Repasa cada sociedad**: su 322 sale con la forma del modelo, cada importe en su casilla. Al pulsar el '
+                           'número de facturas de una fila se ven cuáles son. Si el libro y el SII no cuadran, salen las facturas que '
+                           'lo explican.',
                            '**Añade a mano** lo que no está en el libro, como las cuotas a compensar o la prorrata, con su '
                            'casilla y su motivo.',
                            '**Prepara los ficheros** para la AEAT con el botón de arriba. Tienes los pasos en el tema siguiente.']),
@@ -247,6 +248,10 @@ def guia(cfg):
                            '**Un código que sirve para cosas distintas** puede ir factura a factura, como esté cada una en el SII.']),
                 ('p', '«Ver en Excel» saca las casillas con fórmulas que suman las facturas de la segunda hoja, para comprobarlas '
                       'una a una.'),
+                ('h', 'Lo presentado y lo calculado'),
+                ('p', 'Cuando añades el PDF que da la AEAT, arriba puedes elegir entre ver el 322 como se presentó o como sale con tu '
+                      'libro. Las casillas que no son iguales salen marcadas, con los dos importes. Para verlas todas, también las que '
+                      'casi nadie rellena, está «Ver todas las casillas».'),
                 ('nota', 'Si el libro y el SII tienen las mismas facturas, un céntimo de diferencia por cada una (y como mucho 1 €) '
                          'es redondeo. Las sociedades que presentan el 303 salen por conceptos, todavía sin el número de casilla.'),
                 ('p', '**En equipo**, el IVA solo lo calcula el ordenador que descarga y compara.')],
