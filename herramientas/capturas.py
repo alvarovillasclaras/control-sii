@@ -51,7 +51,7 @@ E.quien = lambda: {'pc': 'PC-FISCAL', 'usuario': 'Ana'}  # quien descarga, inven
 E.documentos = lambda: os.path.join(DEMO, 'luis', 'Documentos')
 CARPETA_LUIS = r'C:\Users\luis\Arbea\Fiscal - Documentos\Control SII'  # la que se ve en pantalla
 SALIDA = os.path.join(RAIZ, 'docs', 'capturas')
-PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'sanciones', 'sanciones-ficha', 'intragrupo', 'iva', 'iva-casillas', 'iva-ficheros', 'equivalencias',
+PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'sanciones', 'sanciones-ficha', 'intragrupo', 'iva', 'iva-casillas', 'iva-ficheros', 'iva-353', 'equivalencias',
              'cartas-ficha', 'sociedades', 'ayuda-sii', 'equipo', 'unirse']
 # solo si se piden (para revisar avisos, no van al README): el de consulta mientras descarga el otro ordenador, el
 # que descargaba antes cuando otro ha tomado el relevo, qué sociedades descargar, la descarga esperando los
@@ -643,7 +643,8 @@ def grabar(cfg):
     presentar_iva(cfg, mes)
     a.iva_ficheros('322', mes)
     distribucion = GRUPO[2][1]  # la que se presentó con otro importe
-    grabado['iva'] = {'mes': a.iva_mes(mes), 'nif': distribucion, 'ficha': a.iva_sociedad(distribucion, mes), 'presentar': a.iva_presentar(mes)}
+    grabado['iva'] = {'mes': a.iva_mes(mes), 'nif': distribucion, 'ficha': a.iva_sociedad(distribucion, mes), 'presentar': a.iva_presentar(mes),
+                      'el353': a.iva_presentar('%s/%02d' % (mes[:4], int(mes[5:7]) - 1))}  # el del mes anterior, ya presentado
     grabado['equivalencias'] = a.equivalencias()
     grabado['r347'] = {'clave': clave, 'lista': lista, 'fichas': {f['clave']: a.ficha347(f['clave']) for f in lista['filas']}}
     celda = tarde_al_sii(cfg)
@@ -691,7 +692,7 @@ window.pywebview = { api: {
   opciones_datos: () => copia(DEMO.opciones), facturas: () => copia(DEMO.facturas),
   intragrupo: () => copia(DEMO.intragrupo), comparacion: () => copia(DEMO.comparacion),
   estadisticas: () => copia(DEMO.estadisticas),
-  iva_mes: () => copia(DEMO.iva.mes), iva_sociedad: () => copia(DEMO.iva.ficha), iva_presentar: () => copia(DEMO.iva.presentar), equivalencias: () => copia(DEMO.equivalencias),
+  iva_mes: () => copia(DEMO.iva.mes), iva_sociedad: () => copia(DEMO.iva.ficha), iva_presentar: () => copia(PANTALLA === 'iva-353' ? DEMO.iva.el353 : DEMO.iva.presentar), equivalencias: () => copia(DEMO.equivalencias),
   respuestas347: () => copia(DEMO.r347.lista), ficha347: (k) => copia(DEMO.r347.fichas[k]),
   sanciones: () => copia(DEMO.sanciones.todo), sancion_facturas: (nif, t) => copia(DEMO.sanciones.fichas[nif + ' ' + t]), sancion_plazos: () => copia(DEMO.sanciones.plazos),
   marcar_revisadas: (claves, si, nota) => {  // como revisadas.py, sobre los datos de la captura
@@ -784,9 +785,10 @@ setTimeout(async () => {
   if (PANTALLA.startsWith('iva')) {  // el mes, las casillas de una sociedad o los ficheros para la AEAT, con lo que se presentó distinto a la vista
     await ir('iva', 'vista');
     await new Promise((r) => setTimeout(r, 50));
-    if (PANTALLA === 'iva-casillas') await sociedadIva(DEMO.iva.nif);
+    if (PANTALLA === 'iva-casillas') await verSociedad(DEMO.iva.nif);
+    if (PANTALLA === 'iva-353') verPres('el353');
     if (PANTALLA === 'iva-ficheros') {
-      verPresentar();
+      verPres('presentar');
       await new Promise((r) => setTimeout(r, 50));
       estado.iva.pres.abierta = DEMO.iva.presentar.sociedades.find((s) => s.comparacion && s.comparacion.diferencia).nif;
       pintar();
@@ -846,7 +848,7 @@ def edge():
     sys.exit('No encuentro Microsoft Edge')
 
 
-ALTO = {'inicio': 1200, 'sanciones': 1288, 'sanciones-ficha': 1076, 'iva': 1230, 'iva-casillas': 1368, 'iva-ficheros': 1504, 'cartas-ficha': 1290}  # más altas: que se vea todo
+ALTO = {'inicio': 1200, 'sanciones': 1288, 'sanciones-ficha': 1076, 'iva': 1230, 'iva-casillas': 1368, 'iva-ficheros': 1220, 'cartas-ficha': 1290}  # más altas: que se vea todo
 
 
 def _entera(png):

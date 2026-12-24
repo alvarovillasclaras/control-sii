@@ -252,6 +252,9 @@ def guia(cfg):
                 ('p', 'Cuando añades el PDF que da la AEAT, arriba puedes elegir entre ver el 322 como se presentó o como sale con tu '
                       'libro. Las casillas que no son iguales salen marcadas, con los dos importes. Para verlas todas, también las que '
                       'casi nadie rellena, está «Ver todas las casillas».'),
+                ('p', '«Ver el 353» enseña el del grupo con la forma de su modelo: cada sociedad con su resultado, su participación y '
+                      'el justificante de su 322, y la liquidación. Si algo no es lo que dicen los 322, sale marcado con las dos cosas. '
+                      'Ahí se escriben también las cuotas a compensar de meses anteriores, si no has añadido el 353 del mes pasado.'),
                 ('nota', 'Si el libro y el SII tienen las mismas facturas, un céntimo de diferencia por cada una (y como mucho 1 €) '
                          'es redondeo. Las sociedades que presentan el 303 salen por conceptos, todavía sin el número de casilla.'),
                 ('p', '**En equipo**, el IVA solo lo calcula el ordenador que descarga y compara.')],
@@ -271,7 +274,7 @@ def guia(cfg):
                            'escribe su justificante a mano.',
                            '**Prepara el fichero del 353**, con el resultado y el justificante de cada 322 y las cuotas a compensar '
                            'que quedaran. La forma de pago y la cuenta se eligen en la web.',
-                           '**Añade también el PDF del 353**: se compara con los 322, sociedad a sociedad.']),
+                           '**Añade también el PDF del 353**: en «Ver el 353» se compara con los 322, sociedad a sociedad.']),
                 ('h', 'Qué dice la comprobación'),
                 _tabla(['Dice', 'Qué significa'],
                        ['Igual que lo calculado', 'coinciden todas las casillas, vaya cada tipo de IVA en la fila que vaya'],
@@ -288,10 +291,10 @@ def guia(cfg):
                            'admite también estas;',
                            '**si baja**, no vale una complementaria: se pide a la AEAT una rectificación (art. 120.3 de la Ley General '
                            'Tributaria).']),
-                ('p', 'El 353 solo necesita la suya si lo que se declaró no es lo que sale ahora. Va la última: antes hay que presentar las '
-                      'de los 322 y añadir sus PDF, porque lleva sus justificantes. Si sale a ingresar fuera de plazo, la AEAT añade '
-                      'un recargo: un 1 % y otro 1 % por cada mes completo de retraso, o un 15 % desde los doce meses (art. 27 de la '
-                      'misma ley).'),
+                ('p', 'El 353 solo necesita la suya si lo que se declaró no es lo que sale ahora, y su botón está en «Ver el 353». Va la '
+                      'última: antes hay que presentar las de los 322 y añadir sus PDF, porque lleva sus justificantes. Si sale a '
+                      'ingresar fuera de plazo, la AEAT añade un recargo: un 1 % y otro 1 % por cada mes completo de retraso, o un '
+                      '15 % desde los doce meses (art. 27 de la misma ley).'),
                 ('h', 'El 322 de diciembre'),
                 ('p', 'Lleva además el volumen de operaciones del año, porque las sociedades que están en el SII no presentan el '
                       '390. Sale de sumar los doce meses de tu libro. También pide la actividad y el epígrafe del IAE de cada '

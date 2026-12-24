@@ -290,7 +290,8 @@ class Mes:
             return Decimal(self.suyo['pendientes']) / 100, 'a_mano'
         c = _casillas(self.presentado(self.nifs[0], '353', antes))
         if c is not None:
-            return c.get(9, CERO) + c.get(6, CERO), 'Del 353 de %s' % V.texto_mes(antes)
+            quedan = c.get(9, CERO) + c.get(6, CERO)
+            return quedan, ('Del 353 de %s' if quedan else 'El 353 de %s no dejó ninguna') % V.texto_mes(antes)
         c = _casillas(self.presentado(self.nifs[0], '353')) or {}
         return c.get(2, CERO), 'Las que lleva el 353 presentado' if c.get(2) else ''
 
@@ -354,11 +355,12 @@ class Mes:
                               'casillas': c, 'entidades': entidades, 'anterior': self.presentado(self.nifs[0], '353')['justificante'] if comp else ''})
 
     def repaso_353(self, calculadas):
-        """Lo que no coincide entre el 353 presentado y los 322 de cada sociedad: [texto]. None si no se ha leído el 353."""
+        """Lo que no coincide entre el 353 presentado y los 322 de cada sociedad: ([texto], el de lo que solo cambia en céntimos). (None, '') si no se ha
+        leído el 353."""
         p = self.presentado(self.nifs[0], '353')
         dec = _casillas(p)
         if dec is None:
-            return None
+            return None, ''
         out, suyos, de_otro_mes, sueltos, centimos = [], {x['nif']: x for x in p['entidades']}, OrderedDict(), [], []
         meses = {j: k.split('|')[2] for k, x in self.hechos.items() if k.startswith('322|') for j in (x['justificante'], *(x.get('otros') or ()))}
         for n in self.nifs:
@@ -382,10 +384,9 @@ class Mes:
         out += ['El justificante de %s es el de su 322 de %s.' % (_cuales(xs), V.texto_mes(m)) for m, xs in de_otro_mes.items()]
         out += ['El justificante de %s no es el de su 322.' % _cuales(sueltos)] if sueltos else []
         out += ['%s está en el 353, pero no en tu grupo.' % self.nombres.get(n, n) for n in suyos]
-        out += ['El resultado de %s cambia en céntimos de un modelo a otro.' % _cuales(centimos)] if centimos else []
         if self.pendientes()[1] and dec.get(2, CERO) != calculadas[2]:
             out.append('Las cuotas a compensar de meses anteriores son %s en el 353 y tendrían que ser %s.' % (V._eur(dec.get(2, CERO)), V._eur(calculadas[2])))
-        return out
+        return out, 'El resultado de %s cambia en céntimos de un modelo a otro.' % _cuales(centimos) if centimos else ''
 
     # ---- los ficheros
     def carpeta(self):
@@ -448,13 +449,13 @@ def pantalla(cfg, dir_cons, mes=None, hoy=None):
                       'presentado': _visto(p), 'comparacion': x, 'complementaria': _comp(m, '322', n) if x and x['casillas'] and not x['centimos'] else None})
     entidades, c, tipo = m.liquidar()
     p, (pendientes, origen), (fichero, motivo) = m.presentado(m.nifs[0], '353'), m.pendientes(), m.fichero('353', m.nifs[0])
-    falta = None if m.declarado() is None else m.falta()
+    falta, (repaso, centimos) = None if m.declarado() is None else m.falta(), m.repaso_353(c)
     return {'meses': m.meses, 'mes': m.mes, 'texto_mes': V.texto_mes(m.mes), 'mes_antes': V.texto_mes(V._mes_antes(m.mes)), 'diciembre': m.diciembre, 'sociedades': filas,
             'sin_libro': [V.texto_mes(x) for x in ('%s/%02d' % (m.mes[:4], k) for k in range(1, 13)) if x not in m.meses] if m.diciembre else [],
             'datos': m.datos, 'actividades': [[k, t] for k, t in ACTIVIDADES.items()],
             'agregado': {'casillas': {str(k): v for k, v in c.items()}, 'tipo': tipo, 'fichero': fichero, 'motivo': motivo, 'faltan': sum(not x['justificante'] for x in entidades),
                          'pendientes': pendientes, 'origen': origen, 'devolver': m.devolver(), 'puede_devolver': m.puede_devolver(), 'presentado': _visto(p),
-                         'declarado': m.declarado(), 'repaso': m.repaso_353(c), 'falta': falta,
+                         'declarado': m.declarado(), 'repaso': repaso, 'centimos': centimos, 'falta': falta,
                          'complementaria': _comp(m, '353', m.nifs[0]) if falta is not None and abs(falta) >= CENTIMOS else None}}
 
 
