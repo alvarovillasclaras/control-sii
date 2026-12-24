@@ -1,0 +1,97 @@
+"""PDF inventados como los que da la AEAT al presentar un 322 o un 353: las mismas etiquetas en los mismos sitios, con datos de nadie.
+
+Los usan las pruebas y herramientas/capturas.py. escribir() hace un PDF de verdad, que abre cualquier programa.
+"""
+import zlib
+
+
+def escribir(ruta, paginas, comprime=True):
+    """Un PDF con lo que lleva cada página: [[(x, y, texto)…]…], en puntos desde la esquina de abajo a la izquierda."""
+    objetos = [b'<< /Type /Catalog /Pages 2 0 R >>',
+               b'<< /Type /Pages /Count %d /Kids [%s] >>' % (len(paginas), b' '.join(b'%d 0 R' % (4 + 2 * i) for i in range(len(paginas)))),
+               b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>']
+    for i, textos in enumerate(paginas):
+        c = b'\n'.join(b'BT /F1 8 Tf 1 0 0 1 %.1f %.1f Tm (%s) Tj ET' % (x, y, _escapa(s)) for x, y, s in textos)
+        objetos.append(b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents %d 0 R >>' % (5 + 2 * i))
+        z = zlib.compress(c) if comprime else c
+        objetos.append(b'<< /Length %d%s >>\nstream\n%s\nendstream' % (len(z), b' /Filter /FlateDecode' if comprime else b'', z))
+    out, donde = b'%PDF-1.4\n', []
+    for n, o in enumerate(objetos, 1):
+        donde.append(len(out))
+        out += b'%d 0 obj\n%s\nendobj\n' % (n, o)
+    fin = len(out)
+    out += b'xref\n0 %d\n0000000000 65535 f \n%s' % (len(objetos) + 1, b''.join(b'%010d 00000 n \n' % d for d in donde))
+    out += b'trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n' % (len(objetos) + 1, fin)
+    with open(ruta, 'wb') as f:
+        f.write(out)
+    return ruta
+
+
+def _escapa(s):
+    return s.encode('cp1252').replace(b'\\', b'\\\\').replace(b'(', b'\\(').replace(b')', b'\\)')
+
+
+def _eur(x):
+    return '{:,.2f}'.format(x).replace(',', ' ').replace('.', ',').replace(' ', '.')
+
+
+# el número de cada casilla, por filas: «-» es un hueco
+_DEVENGADO = ('159 160 161', '171 172 173', '01 02 03', '162 163 164', '04 05 06', '07 08 09', '10 - 11', '150 151 152', '165 166 167', '12 13 14',
+              '153 154 155', '15 16 17', '18 19 20', '21 - 22', '23 - 24', '25 - 26', '156 157 158', '168 169 170', '27 28 29', '30 31 32', '33 34 35',
+              '36 - 37', '- - 38')
+_DEDUCIBLE = ('39 40', '41 42', '43 44', '45 46', '47 48', '49 50', '51 52', '53 54', '55 56', '57 58', '- 59', '- 60', '- 61', '- 62')
+_PAGINA_2 = {76: 754, 63: 737, 65: 720, 77: 703, 66: 686, 68: 667, 69: 638, 70: 622, 71: 539, 72: 522, 120: 505, 122: 488, 123: 471, 124: 454}
+_PAGINA_3 = (80, 81, 93, 94, 83, 84, 125, 126, 127, 128, 86, 95, 96, 97, 98, 79, 99, 88)
+_LIQUIDACION = {1: 306, 2: 293, 8: 281, 9: 268, 3: 251, 4: 234, 5: 217}
+
+
+def _con_importe(n, x, y, casillas, dx=62):
+    """El número de una casilla y, si lleva algo, su importe a la derecha."""
+    v = casillas.get(int(n))
+    return [(x, y, str(n).zfill(2) if int(n) < 100 else str(n))] + ([(x + dx, y - 1.5, _eur(v))] if v else [])
+
+
+def _portada(modelo, justificante, cuando, nif, nombre):
+    return [(159, 771, 'INFORMACIÓN DE LA PRESENTACIÓN DE LA DECLARACIÓN'), (304, 731, 'Modelo %s' % modelo), (62, 683, 'Presentación realizada el:'), (185, 683, ' ' + cuando),
+            (62, 623, 'Número de justificante:'), (173, 623, ' ' + justificante), (62, 553, 'NIF Presentador:'), (143, 553, ' ' + nif),
+            (62, 533, 'Apellidos y Nombre / Razón social:'), (229, 533, ' ' + nombre)]
+
+
+def modelo_322(ruta, mes, nif, nombre, casillas, grupo='IVA0123/26', dominante='', justificante='3220000000001', cuando='22-12-2026 a las 10:15:30', anterior='', actividad=None,
+               sin_actividad=False, redeme=True):
+    """El PDF de un 322 presentado. casillas: {número: importe}. actividad: (código, epígrafe), en diciembre."""
+    una = [(512, 761, '322'), (37, 706, 'Sujeto pasivo:'), (102, 705, nif), (411, 717, 'Ejercicio '), (455, 716, mes[:4]), (501, 717, 'Período'), (536, 716, mes[5:7]),
+           (37.7, 665, 'Nº Grupo: '), (85, 663.5, grupo), (347, 665, 'NIF de la entidad dominante'), (452, 664, dominante or nif), (377, 685, 'Número justificante: ' + justificante),
+           (37, 598, 'Sujeto pasivo inscrito en el Registro de devolución mensual (art. 30 RIVA)')] + ([(285, 597, 'X')] if redeme else [])
+    y = 514
+    for fila, xs in [(f, (248, 377, 435)) for f in _DEVENGADO] + [(f, (311, 435)) for f in _DEDUCIBLE]:
+        for n, x in zip(fila.split(), xs):
+            if n != '-':
+                una += _con_importe(n, x, y, casillas, 20 if x == 377 else 62)
+        y -= 12
+    dos = [(171, 721, '64'), (183.6, 719.8, _eur(casillas.get(64, 100)))]
+    for n, alto in _PAGINA_2.items():
+        dos += _con_importe(n, 435, alto, casillas)
+    dos += [(36.7, 320, 'Autoliquidación complementaria'), (36.7, 293.5, 'Número de justificante de la autoliquidación anterior'), (379, 306, 'Sin actividad')]
+    dos += ([(225, 318, 'X'), (234, 292.6, anterior)] if anterior else []) + ([(530, 305, 'X')] if sin_actividad else [])
+    paginas = [_portada('322', justificante, cuando, nif, nombre), una, dos]
+    if mes.endswith('/12'):
+        tres = [(41.5, 733, 'Principal'), (514, 744, 'C'), (525, 745.5, 'Epígrafe IAE')] + ([(477, 720, actividad[0]), (515, 720.3, actividad[1])] if actividad else [])
+        for i, n in enumerate(_PAGINA_3):
+            tres += _con_importe(n, 435, 535 - 17 * i, casillas)
+        paginas.append(tres)
+    return escribir(ruta, paginas)
+
+
+def modelo_353(ruta, mes, nif, nombre, casillas, entidades, grupo='IVA0123/26', justificante='3530000000001', cuando='23-12-2026 a las 09:00:00'):
+    """El PDF de un 353 presentado. entidades: [(NIF, resultado, participación o None, justificante de su 322)], la dominante la primera. Como en los de
+    verdad, un resultado de cero no sale escrito."""
+    una = [(507, 759, '353'), (39.5, 710, 'Declarante:'), (97, 707, nif), (411, 720.6, 'Ejercicio'), (454, 719, mes[:4]), (499, 720.6, 'Período'), (537, 719, mes[5:7]),
+           (39.5, 665, 'Nº Grupo:'), (92, 663, grupo), (365, 602, '% de participación '), (239, 174, 'Número de justificante de la autoliquidación anterior ')]
+    for i, (n, resultado, participacion, just) in enumerate(entidades):
+        y = 577 - 12 * i
+        una += [(149, y, n), (441, y, just)] + ([(311, y, _eur(resultado))] if resultado else []) + ([(399, y, _eur(participacion))] if participacion else [])
+    for n, alto in _LIQUIDACION.items():
+        una += _con_importe(n, 417, alto, casillas, 79)
+    una += _con_importe(6, 110, 125, casillas, 45)
+    return escribir(ruta, [_portada('353', justificante, cuando, nif, nombre), una])

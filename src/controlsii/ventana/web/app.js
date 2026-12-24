@@ -131,8 +131,8 @@ const estado = {
   comp: null, compFiltro: 'todas', compBusca: '',  // la última comparación, qué facturas se ven y lo buscado
   compTocadas: new Set(),  // las que se han marcado o desmarcado en la lista que se ve: siguen a la vista hasta que cambie
   compNota: null, compConfirma: null,  // la factura cuya nota se escribe; al marcar toda la lista, la nota para todas
-  // el IVA: el mes, qué pantalla (mes o sociedad), lo que lleva cada una y la fila con las facturas a la vista
-  iva: { mes: null, n: 0, r: null, que: 'mes', nif: null, ficha: null, abierta: null, facturas: null, ajuste: null, grupo: null, difs: false },
+  // el IVA: el mes, qué pantalla (mes, sociedad o presentar), lo que lleva cada una y la fila con las facturas a la vista
+  iva: { mes: null, n: 0, r: null, que: 'mes', nif: null, ficha: null, abierta: null, facturas: null, ajuste: null, grupo: null, difs: false, pres: null, vuelve: false },
   // las equivalencias: qué programa y qué parte se ven, desde dónde se ha llegado y lo que se está cambiando (v: lo elegido y sin guardar)
   eq: { n: 0, r: null, id: null, firma: null, que: null, desde: '', pide: null, editar: null, v: {}, cambia: null, elegidos: {}, nombre: null, todos: false, guardando: false },
   // respuestas del 347: el año, sus peticiones, cuáles se ven, qué pantalla (lista, nueva o ficha) y lo que lleva cada una
@@ -242,7 +242,7 @@ async function ir(clave, tipo) {
     if (clave === 'ayuda') prepararAyuda();
     if (clave === 'intragrupo') prepararIntra();
     if (clave === 'comparar') cargarComparacion();
-    if (clave === 'iva') { Object.assign(estado.iva, { que: 'mes', ficha: null, grupo: null }); cargarIva(); }
+    if (clave === 'iva') { Object.assign(estado.iva, { que: 'mes', ficha: null, grupo: null, vuelve: false }); cargarIva(); }
     if (clave === 'equivalencias') { limpiaEq(); Object.assign(estado.eq, { r: null, id: null, que: null, desde: '' }, estado.eq.pide, { pide: null }); cargarEq(); }
     if (clave === 'cartas') { Object.assign(estado.r347, { que: 'lista', nueva: null, ficha: null }); cargar347(); }
     if (clave === 'sociedades' && !estado.socs) cargarSociedades();
@@ -1404,8 +1404,8 @@ function ponerFilaComp(tr, x) {
 }
 
 // ------------------------------------------------------------------ el IVA del mes
-// el IVA de cada sociedad con su libro, casilla a casilla y comprobado con el SII (iva.py). Dos pantallas en una: el mes y las
-// casillas de una sociedad. A qué casillas va cada código de IVA, en «Equivalencias»
+// el IVA de cada sociedad con su libro, casilla a casilla y comprobado con el SII (iva.py). Tres pantallas en una: el mes y las
+// casillas de una sociedad, y los ficheros para la AEAT. A qué casillas va cada código de IVA, en «Equivalencias»
 const ESTADOS_IVA = { lista: ['Lista', 'p-ok'], revisar: ['Falta revisar', 'p-aviso'], vacia: ['Sin facturas', 'p-gris'] };
 const mayuscula = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 const corchetes = (xs) => xs.map((c) => '[' + c + ']').join(' ');
@@ -1422,13 +1422,23 @@ async function cargarIva(mes, foco) {
   const b = foco && $('#' + foco);
   if (b && !b.disabled) b.focus();
 }
-const volverIva = () => { Object.assign(estado.iva, { que: 'mes', ficha: null, grupo: null }); cargarIva(); pintar(); };
+function volverIva() {
+  const I = estado.iva, aFicheros = I.que === 'sociedad' && I.vuelve;  // se ha abierto la sociedad desde los ficheros
+  Object.assign(I, { que: 'mes', ficha: null, grupo: null, vuelve: false });
+  if (aFicheros) verPresentar(); else { cargarIva(); pintar(); }
+}
 const cabeceraIva = (titulo, sub, accion) => cabeceraBeta('iva', volverIva, titulo, sub, accion);
 
 function vistaIva() {
   const I = estado.iva;
   if (I.que === 'sociedad') return I.ficha ? vistaCasillas() : [cabeceraIva(' '), cargando('Repartiendo las facturas…')];
-  return vistaMesIva();
+  return I.que === 'presentar' ? vistaPresentar() : vistaMesIva();
+}
+
+// el mes que se ve y las flechas para cambiarlo: carga(mes, dónde se deja el foco)
+function moverMes(r, carga) {
+  const i = r.meses.indexOf(r.mes), mover = (d, id, nombre) => el('button', { id, class: 'mes-boton', 'aria-label': nombre, title: nombre, disabled: !r.meses[i + d], onclick: () => carga(r.meses[i + d], id) }, svg(d < 0 ? ICONOS.volver : FLECHA));
+  return el('div', { class: 'elegir-mes', role: 'group', 'aria-label': 'Mes' }, mover(-1, 'iva-antes', 'Mes anterior'), el('span', { text: mayuscula(r.texto_mes) }), mover(1, 'iva-despues', 'Mes siguiente'));
 }
 
 // ---- el mes
@@ -1437,10 +1447,8 @@ function vistaMesIva() {
   if (!r) return [cabeceraIva(), cargando('Leyendo tus libros de IVA…')];
   if (!r.ok) return [cabeceraIva(), el('div', { class: 'tarjeta', text: r.mensaje })];
   if (!r.meses.length) return [cabeceraIva(), sinLibrosIva(r)];
-  const i = r.meses.indexOf(r.mes), t = r.total, grupo = !!(r.grupo && r.grupo.sociedades.length);
-  const mover = (d, id, nombre) => el('button', { id, class: 'mes-boton', 'aria-label': nombre, title: nombre, disabled: !r.meses[i + d], onclick: () => cargarIva(r.meses[i + d], id) }, svg(d < 0 ? ICONOS.volver : FLECHA));
-  const accion = el('div', { class: 'botones' }, el('div', { class: 'elegir-mes', role: 'group', 'aria-label': 'Mes' }, mover(-1, 'iva-antes', 'Mes anterior'),
-    el('span', { text: mayuscula(r.texto_mes) }), mover(1, 'iva-despues', 'Mes siguiente')), el('button', { class: 'btn2', onclick: () => verEquivalencias() }, 'Equivalencias'));
+  const t = r.total, grupo = !!(r.grupo && r.grupo.sociedades.length);
+  const accion = el('div', { class: 'botones' }, moverMes(r, cargarIva), el('button', { class: 'btn2', onclick: () => verEquivalencias() }, 'Equivalencias'), grupo ? el('button', { class: 'btn2', onclick: verPresentar }, 'Ficheros para la AEAT') : null);
   const suyas = r.sociedades.filter((s) => s.grupo), solas = r.sociedades.filter((s) => !s.grupo), activas = r.sociedades.filter((s) => s.estado !== 'vacia');
   const faltan = activas.filter((s) => s.estado === 'revisar'), mal = activas.filter((s) => !s.cuadra), n = activas.reduce((a, s) => a + s.facturas, 0);
   const signo = t.resultado > 0 ? 'A ingresar' : t.resultado < 0 ? 'A tu favor' : 'Ni a ingresar ni a devolver';
@@ -1456,7 +1464,7 @@ function vistaMesIva() {
   return [cabeceraIva(null, null, accion), el('div', { class: 'pila', style: 'gap: 24px' }, kpis, I.grupo || (!r.grupo && r.puede && r.sociedades.length > 1) ? tarjetaGrupo(r) : null, revisar,
     suyas.length ? parte('Grupo de IVA', 'Modelo 322 de cada sociedad y 353 del grupo', suyas, t, cambiar) : null,
     solas.length ? parte(suyas.length ? 'Fuera del grupo' : r.sociedades.length === 1 ? 'Tu sociedad' : 'Tus sociedades', 'Modelo 303', solas, null, suyas.length ? null : cambiar) : null,
-    el('div', { class: 'nota' }, ...r.notas.map((t) => el('div', { text: t })), 'De momento se calcula y se comprueba: todavía no prepara los ficheros de los modelos. No se envía nada a la AEAT.'))];
+    el('div', { class: 'nota' }, ...r.notas.map((t) => el('div', { text: t })), 'No se envía nada a la AEAT.' + (solas.length ? ' Para el 303, de momento se calcula y se comprueba: todavía no prepara el fichero.' : '')))];
 }
 
 function tablaIva(xs, total) {
@@ -1472,7 +1480,7 @@ function tablaIva(xs, total) {
 
 // lo que hay por revisar: cada cosa lleva a donde se arregla
 function avisosIva(avisos) {
-  const va = { sociedad: (a) => sociedadIva(a.nif), equivalencias: verEquivalencias };
+  const va = { sociedad: (a) => sociedadIva(a.nif), equivalencias: verEquivalencias, mes: volverIva };
   return el('ul', { class: 'lista-revisar' }, ...avisos.map((a) => {
     const dentro = [punto(a.clase), el('span', { class: 'revisar-texto' }, el('span', { text: a.titulo }), a.detalle ? el('span', { class: 'nota', text: a.detalle }) : null), va[a.va] ? svg(FLECHA) : null];
     return el('li', {}, va[a.va] ? el('button', { class: 'revisar', onclick: () => va[a.va](a) }, ...dentro) : el('div', { class: 'revisar' }, ...dentro));
@@ -1512,6 +1520,151 @@ function tarjetaGrupo(r) {
     G.marcadas.size ? el('label', { class: 'campo-r', style: 'max-width: 420px; flex: none' }, el('span', { class: 'etiqueta', text: 'La dominante, que presenta el 353' }),
       el('select', { class: 'campo', onchange: (ev) => { G.dominante = ev.target.value; } }, el('option', { value: '', text: 'Elige una' }), ...xs.filter((s) => G.marcadas.has(s.nif)).map((s) => el('option', { value: s.nif, text: s.nombre, selected: s.nif === G.dominante })))) : null,
     el('div', { class: 'botones' }, el('button', { class: 'btn', onclick: () => guardar([...G.marcadas], G.dominante) }, 'Guardar'), el('button', { class: 'btn2', onclick: () => { estado.iva.grupo = null; pintar(); } }, 'Cancelar')));
+}
+
+// ---- los ficheros del 322 y del 353 para la web de la AEAT, y si lo presentado es lo calculado (presentar.py): los tres pasos, cada
+// sociedad con lo suyo y el 353 del grupo
+const VACIO_PRES = () => ({ r: null, datos: null, just: null, pend: null, abierta: null, lectura: null, ocupado: '' });
+const FICHERO_IVA = { no: ['', 'p-aviso'], falta: ['Sin preparar', 'p-gris'], hecho: ['Preparado', 'p-curso'], viejo: ['Ha cambiado: prepáralo otra vez', 'p-aviso'], presentado: ['Presentado', 'p-ok'] };
+const TIPO_353 = { I: 'A ingresar', C: 'A compensar', D: 'A devolver', N: 'Ni a ingresar ni a devolver' };
+
+async function cargarPres(mes, foco) {
+  const I = estado.iva, n = ++I.n, r = await api().iva_presentar(mes || I.mes);
+  if (n !== I.n) return;
+  I.pres.r = r;
+  if (r.ok) I.mes = r.mes;
+  if (estado.vista !== 'iva' || I.que !== 'presentar') return;
+  pintar();
+  const b = foco && $('#' + foco);
+  if (b && !b.disabled) b.focus();
+}
+const verPresentar = () => { Object.assign(estado.iva, { que: 'presentar', grupo: null, pres: VACIO_PRES() }); cargarPres(); pintar(); };
+
+// algo que tarda o cambia lo guardado: mientras, los botones no responden; al volver, la pantalla se pone al día
+async function hacerPres(que, pide, alSalir) {
+  const P = estado.iva.pres;
+  if (P.ocupado) return;
+  P.ocupado = que; pintar();
+  const r = await pide();
+  P.ocupado = '';
+  if (!r.ok) { cs.aviso(r.mensaje); pintar(); return; }
+  if (alSalir) alSalir(r);
+  await cargarPres();
+}
+const ficherosPres = (modelo) => hacerPres(modelo, () => api().iva_ficheros(modelo, estado.iva.mes), (r) => cs.aviso(modelo === '353' ? 'Fichero del 353 guardado: se ha abierto su carpeta'
+  : varios(r.hechos, 'fichero guardado', 'ficheros guardados') + (r.mal.length ? ' y ' + ent(r.mal.length) + ' sin hacer' : '') + ': se ha abierto su carpeta'));
+const pdfPres = () => hacerPres('pdf', () => api().iva_pdf(), (r) => { if (r.leidos.length || r.mal.length) { estado.iva.pres.lectura = r; estado.iva.pres.datos = null; } });
+
+function vistaPresentar() {
+  const I = estado.iva, P = I.pres, r = P.r, titulo = 'Ficheros del 322 y el 353';
+  if (!r) return [cabeceraIva(titulo), cargando('Mirando cómo va el mes…')];
+  if (!r.ok) return [cabeceraIva(titulo), el('div', { class: 'tarjeta', text: r.mensaje })];
+  const xs = r.sociedades, a = r.agregado, hechos = xs.filter((s) => ['hecho', 'presentado'].includes(s.fichero)).length, con = xs.length - a.faltan, sinDatos = !r.datos.numero;
+  const boton = (que, texto, hacer, fuerte, quieto) => (r.puede ? el('div', { class: 'boton-paso' }, el('button', { class: fuerte ? 'btn' : 'btn2', disabled: !!P.ocupado || !!quieto, onclick: hacer }, P.ocupado === que ? 'Un momento…' : texto)) : null);
+  const todos = (n) => ent(n) + ' de ' + ent(xs.length), porHacer = xs.some((s) => ['falta', 'viejo'].includes(s.fichero));
+  const pasos = el('div', { class: 'kpis pasos-iva' },
+    kpi('1. Un fichero por sociedad', todos(hechos), 'En la web de la AEAT: Importar, repasar y presentar.', enlaceAeat('modelo322', 'Abrir el 322'),
+      xs.every((s) => s.presentado) ? null : boton('322', hechos && !porHacer ? 'Prepararlos otra vez' : 'Preparar los ficheros', () => ficherosPres('322'), porHacer && !sinDatos, sinDatos)),
+    kpi('2. El PDF que da la AEAT', todos(con), 'Trae el justificante, que va en el 353, y sirve para comprobar que se presentó lo calculado. Solo se lee.', boton('pdf', 'Añadir los PDF', pdfPres, !sinDatos && !porHacer && !!a.faltan)),
+    kpi('3. El 353 del grupo', eur(a.casillas['5']), TIPO_353[a.tipo] + '. ' + (a.presentado ? 'Presentado' + (a.presentado.cuando ? ' el ' + a.presentado.cuando : '') + (a.declarado !== a.casillas['5'] ? ' por ' + eur(a.declarado) : '') + '.' : sinDatos ? '' : a.motivo),
+      enlaceAeat('modelo353', 'Abrir el 353'), a.presentado ? null : boton('353', 'Preparar el fichero', () => ficherosPres('353'), a.fichero === 'falta' || a.fichero === 'viejo', a.fichero === 'no')));
+  const revisar = xs.filter((s) => s.revisar && !s.presentado), avisos = [
+    revisar.length ? { clase: 'p-aviso', titulo: revisar.length === 1 ? 'Falta revisar ' + revisar[0].nombre : 'Faltan ' + ent(revisar.length) + ' sociedades por revisar', detalle: (revisar.length === 1 ? 'No cuadra con el SII o tiene' : 'No cuadran con el SII o tienen') + ' códigos sin confirmar. Míralo antes de presentar', va: 'mes' } : null,
+    r.sin_libro.length ? { clase: 'p-aviso', titulo: 'El volumen de operaciones del año no está entero', detalle: 'En tus libros no hay nada de ' + r.sin_libro.join(', ') + '. Súmalo con un ajuste en las casillas del año', va: '' } : null].filter(Boolean);
+  return [cabeceraIva(titulo, 'Desde aquí no se envía nada: los importas y los presentas tú en la web de la AEAT', moverMes(r, cargarPres)),
+    el('div', { class: 'pila', style: 'gap: 24px' }, pasos, P.lectura ? lecturaPres() : null, P.datos ? datosPres() : sinDatos ? faltanPres() : null,
+      avisos.length ? el('section', { class: 'tarjeta' }, avisosIva(avisos)) : null,
+      el('section', { class: 'pila-8' }, el('div', { class: 'cab-tarjeta' }, el('h2', { text: 'El 322 de cada sociedad' }), sinDatos || P.datos ? null : el('div', { class: 'botones' },
+        el('span', { class: 'nota', text: 'Grupo ' + r.datos.numero + (r.datos.redeme ? ', en el REDEME' : '') }), r.puede ? el('button', { class: 'enlace', onclick: abrirDatosPres }, 'Datos del grupo') : null)), tablaPres(r)),
+      tarjeta353(r), el('div', { class: 'nota', text: 'Los ficheros se guardan en «3. Informes», en la carpeta del IVA del mes. Las complementarias, la prorrata y los sectores diferenciados se rellenan en la web de la AEAT.' }))];
+}
+
+function tablaPres(r) {
+  const P = estado.iva.pres, sinDatos = !r.datos.numero;  // se dice una vez, arriba
+  return el('div', { class: 'desliza' }, el('table', { class: 'tabla tabla-datos tabla-pres' },
+    el('thead', {}, el('tr', {}, ...['Sociedad', 'Resultado', 'Estado', 'Justificante', 'Lo presentado'].map((h, i) => el('th', { text: h, style: i === 1 ? 'text-align: right' : null })))),
+    el('tbody', {}, ...r.sociedades.flatMap((s) => {
+      const [t, c] = FICHERO_IVA[s.fichero], p = s.presentado, x = s.comparacion, abierta = P.abierta === s.nif;
+      return [el('tr', {}, el('td', {}, el('button', { class: 'enlace', onclick: () => { estado.iva.vuelve = true; sociedadIva(s.nif); } }, s.nombre), s.dominante ? el('span', { class: 'chip', style: 'margin-left: 8px', text: 'Dominante' }) : null),
+        el('td', { class: 'num', text: eur(s.resultado) }),
+        el('td', {}, el('span', { class: 'estado estado-largo' }, punto(sinDatos ? 'p-gris' : c), sinDatos ? 'Sin preparar' : s.motivo || t), p && p.cuando ? el('div', { class: 'nota bajo-punto', text: 'El ' + p.cuando }) : null),
+        el('td', {}, P.just && P.just.nif === s.nif ? justificantePres(s) : p ? [el('span', { class: 'm', text: p.justificante }), p.complementaria ? el('div', { class: 'nota', text: 'Complementaria' }) : null,
+          p.a_mano && r.puede ? el('div', {}, el('button', { class: 'enlace', onclick: () => escribirJust(s, p.justificante) }, 'Cambiarlo')) : null]
+          : r.puede ? el('button', { class: 'enlace', onclick: () => escribirJust(s, '') }, 'Escribirlo a mano') : ''),
+        el('td', {}, !p ? '' : !x ? el('span', { class: 'estado estado-largo' }, punto('p-gris'), 'Escrito a mano: sin comprobar') : !x.casillas.length ? el('span', { class: 'estado estado-largo' }, punto('p-ok'), 'Igual que lo calculado')
+          : el('button', { class: 'enlace estado estado-largo', 'data-nif': s.nif, 'aria-expanded': abierta ? 'true' : 'false', onclick: () => { P.abierta = abierta ? null : s.nif; pintar(); document.querySelector('[data-nif="' + s.nif + '"]').focus(); } },
+            punto(!x.diferencia ? 'p-gris' : Math.abs(x.diferencia) < 1 ? 'p-aviso' : 'p-mal'), !x.diferencia ? 'Mismo resultado, con ' + varios(x.casillas.length, 'importe distinto', 'importes distintos') : 'El resultado es otro: ' + eur(Math.abs(x.diferencia)) + (x.diferencia > 0 ? ' más' : ' menos')))),
+      abierta && x ? el('tr', { class: 'abierta' }, el('td', { colspan: '5' }, distintasPres(x))) : null];
+    }))));
+}
+
+function distintasPres(x) {
+  const que = !x.diferencia ? 'Lo que se paga no cambia: son casillas informativas o importes que van en otra.' : Math.abs(x.diferencia) < 1 ? 'Es un redondeo de céntimos.'
+    : x.diferencia < 0 ? 'Se declaró menos de lo que sale ahora. Si el libro está bien, hace falta una complementaria.' : 'Se declaró más de lo que sale ahora. Si el libro está bien, se puede pedir la rectificación.';
+  return el('div', { class: 'pila-8' }, el('div', { class: 'nota', text: que }), el('table', { class: 'tabla llana' }, el('thead', {}, el('tr', {}, ...['Concepto', 'Casilla', 'Calculado', 'Presentado'].map((h, i) => el('th', { text: h, style: derecha(i, 2) })))),
+    el('tbody', {}, ...x.casillas.map((c) => el('tr', {}, el('td', { text: c.texto }), el('td', { class: 'm nota', text: c.casilla ? '[' + c.casilla + ']' : '' }), el('td', { class: 'num', text: eur(c.calculado) }), el('td', { class: 'num', text: eur(c.presentado) }))))));
+}
+
+// el justificante de un 322 cuyo PDF no se puede leer
+const escribirJust = (s, v) => { estado.iva.pres.just = { nif: s.nif, v }; pintar(); $('#pres-just').focus(); };
+function justificantePres(s) {
+  const P = estado.iva.pres, guardar = () => hacerPres('just', () => api().iva_justificante(s.nif, estado.iva.mes, P.just.v), () => { P.just = null; });
+  return el('div', { class: 'pila-8' }, campo({ id: 'pres-just', value: P.just.v, inputmode: 'numeric', maxlength: '20', placeholder: '322…', 'aria-label': 'Justificante del 322 de ' + s.nombre, oninput: (ev) => { P.just.v = ev.target.value; },
+    onkeydown: (ev) => { if (ev.key === 'Enter') guardar(); if (ev.key === 'Escape') { P.just = null; pintar(); } } }),
+    el('div', { class: 'botones' }, el('button', { class: 'enlace', onclick: guardar }, 'Guardar'), el('button', { class: 'enlace', onclick: () => { P.just = null; pintar(); } }, 'Cancelar')));
+}
+
+// lo que se acaba de leer: de qué meses era y qué PDF no han valido
+function lecturaPres() {
+  const P = estado.iva.pres, l = P.lectura, meses = [...new Set(l.leidos.map((x) => x.mes))].sort(), n = (m, k) => l.leidos.filter((x) => x.mes === m && x.modelo === k).length;
+  const cosas = (m) => [n(m, '322') ? varios(n(m, '322'), 'modelo 322', 'modelos 322') : '', n(m, '353') ? 'el 353' : ''].filter(Boolean).join(' y ');
+  return el('section', { class: 'tarjeta pila-8', 'aria-live': 'polite' }, el('div', { class: 'cab-tarjeta' }, el('h2', { text: l.leidos.length ? varios(l.leidos.length, 'PDF leído', 'PDF leídos') : 'No se ha podido leer ningún PDF' }),
+    el('button', { class: 'enlace', onclick: () => { P.lectura = null; pintar(); } }, 'Cerrar')),
+    ...meses.map((m) => el('div', { class: 'explica' }, punto('p-ok'), el('div', { text: mayuscula(mesLargo(m)) + ': ' + cosas(m) }))),
+    ...l.mal.map((x) => el('div', { class: 'explica' }, punto('p-mal'), el('div', { class: 'explica-texto' }, el('div', { text: x.fichero }), el('div', { class: 'nota', text: x.motivo })))));
+}
+
+// lo que piden los ficheros y no está en el libro: sale de los PDF ya presentados o se escribe
+function faltanPres() {
+  const P = estado.iva.pres;
+  return el('section', { class: 'tarjeta pila-8' }, el('h2', { text: 'Faltan los datos del grupo' }), el('div', { style: 'max-width: 760px', text: 'Los ficheros piden el número del grupo y si está en el registro de devolución mensual. Si añades los PDF del último mes que presentaste (los 322 y el 353), salen de ahí, y también las cuotas a compensar que quedaran.' }),
+    estado.iva.pres.r.puede ? el('div', { class: 'botones' }, el('button', { class: 'btn', disabled: !!P.ocupado, onclick: pdfPres }, P.ocupado === 'pdf' ? 'Un momento…' : 'Añadir los PDF'), el('button', { class: 'btn2', onclick: abrirDatosPres }, 'Escribirlos')) : null);
+}
+function abrirDatosPres() {
+  const P = estado.iva.pres, d = P.r.datos, s = (v) => (v === undefined ? '100' : String(v).replace('.', ','));
+  P.datos = { numero: d.numero, redeme: d.redeme, participacion: Object.fromEntries(P.r.sociedades.map((x) => [x.nif, s(d.participacion[x.nif])])), actividad: Object.fromEntries(P.r.sociedades.map((x) => [x.nif, [...(d.actividad[x.nif] || ['', ''])]])) };
+  pintar(); $('#pres-datos input').focus();
+}
+function datosPres() {
+  const P = estado.iva.pres, D = P.datos, r = P.r, guardar = () => hacerPres('datos', () => api().iva_datos_grupo(D), () => { P.datos = null; });
+  return el('section', { class: 'tarjeta pila', id: 'pres-datos' }, el('div', { class: 'pila-8' }, el('h2', { text: 'Datos del grupo' }), el('div', { class: 'nota', text: 'Salen de los últimos PDF que hayas añadido. Lo que escribas aquí manda sobre ellos.' })),
+    el('div', { class: 'fila-datos' }, el('label', { class: 'campo-r', style: 'flex: 0 1 220px' }, el('span', { class: 'etiqueta', text: 'Número del grupo' }), campo({ value: D.numero, maxlength: '12', placeholder: 'IVA0123/26', oninput: (ev) => { D.numero = ev.target.value; } })),
+      el('label', { class: 'casilla-texto' }, el('input', { type: 'checkbox', checked: D.redeme, onchange: (ev) => { D.redeme = ev.target.checked; } }), 'En el registro de devolución mensual (REDEME)')),
+    el('div', { class: 'desliza' }, el('table', { class: 'tabla tabla-datos tabla-actividad' }, el('thead', {}, el('tr', {}, ...['Sociedad', 'Participación de la dominante, %', 'Actividad', 'Epígrafe del IAE'].map((h) => el('th', { text: h })))),
+      el('tbody', {}, ...r.sociedades.map((s) => el('tr', {}, el('td', { text: s.nombre }), el('td', {}, s.dominante ? el('span', { class: 'nota', text: 'Es la dominante' }) : campo({ class: 'campo importe', inputmode: 'decimal', value: D.participacion[s.nif], 'aria-label': 'Participación en ' + s.nombre, oninput: (ev) => { D.participacion[s.nif] = ev.target.value; } })),
+        el('td', {}, el('select', { class: 'campo', 'aria-label': 'Actividad de ' + s.nombre, onchange: (ev) => { D.actividad[s.nif][0] = ev.target.value; } }, el('option', { value: '', text: 'Sin elegir' }), ...r.actividades.map(([k, t]) => el('option', { value: k, text: k + ' · ' + t, selected: k === D.actividad[s.nif][0] })))),
+        el('td', {}, campo({ class: 'campo m', inputmode: 'numeric', maxlength: '6', value: D.actividad[s.nif][1], 'aria-label': 'Epígrafe del IAE de ' + s.nombre, oninput: (ev) => { D.actividad[s.nif][1] = ev.target.value; } }))))))),
+    el('div', { class: 'nota', text: 'La actividad y el epígrafe solo van en el fichero de diciembre, que lleva el volumen de operaciones del año.' }),
+    el('div', { class: 'botones' }, el('button', { class: 'btn', disabled: !!P.ocupado, onclick: guardar }, 'Guardar'), el('button', { class: 'btn2', onclick: () => { P.datos = null; pintar(); } }, 'Cancelar')));
+}
+
+function tarjeta353(r) {
+  const P = estado.iva.pres, a = r.agregado, c = a.casillas, guardar = (pend, dev) => hacerPres('mes353', () => api().iva_datos_353(r.mes, pend, dev), () => { P.pend = null; });
+  const linea = (texto, n, extra, final) => el('div', { class: 'linea-iva' + (final ? ' final' : '') }, el('span', {}, texto, extra), el('span', { class: 'm nota', text: '[' + String(n).padStart(2, '0') + ']' }), el('span', { class: 'm', text: eur(c[n]) }));
+  const cambia = P.pend !== null, escrito = a.origen === 'a_mano' ? 'Escritas a mano' : a.origen || 'No has añadido el 353 de ' + r.mes_antes + ': si quedaban, escríbelas';
+  const pend = a.presentado && !a.origen ? null : el('div', { class: 'nota' }, escrito + '. ', r.puede && !a.presentado ? el('button', { class: 'enlace', onclick: () => { P.pend = a.origen === 'a_mano' ? fmt.format(a.pendientes) : ''; pintar(); $('#pres-pend').focus(); } }, 'Cambiarlas') : null);
+  const escribe = cambia ? el('div', { class: 'botones', style: 'padding: 0 0 8px' }, campo({ id: 'pres-pend', class: 'campo importe', style: 'width: 160px', inputmode: 'decimal', value: P.pend, placeholder: '0,00', 'aria-label': 'Cuotas a compensar de meses anteriores',
+    oninput: (ev) => { P.pend = ev.target.value; }, onkeydown: (ev) => { if (ev.key === 'Enter') guardar(P.pend, a.devolver); } }), el('button', { class: 'btn2', onclick: () => guardar(P.pend, a.devolver) }, 'Guardar'), el('button', { class: 'enlace', onclick: () => { P.pend = null; pintar(); } }, 'Cancelar'),
+    el('span', { class: 'nota', text: 'En blanco, las del 353 anterior' })) : null;
+  const elegir = c['3'] < 0 && a.puede_devolver && r.puede && !a.presentado ? el('div', { class: 'botones' }, ...[[false, 'Compensar en los meses siguientes'], [true, 'Pedir la devolución']].map(([v, t]) => el('label', { class: 'casilla-texto' },
+    el('input', { type: 'radio', name: 'pres-dev', checked: a.devolver === v, onchange: () => guardar(a.origen === 'a_mano' ? fmt.format(a.pendientes) : '', v) }), t))) : null;
+  const p = a.presentado, bien = p && a.repaso && !a.repaso.length;
+  return el('section', { class: 'tarjeta pila' }, el('h2', { text: 'El 353 del grupo' }), el('div', { class: 'dos-mitades' },
+    el('div', {}, linea('Suma de los resultados de los 322', 1), linea('Cuotas a compensar de meses anteriores', 2, cambia ? null : pend), escribe, linea('Aplicadas este mes', 8), c['9'] ? linea('Quedan para los meses siguientes', 9) : null,
+      c['10'] ? linea('Pago a cuenta de carburantes', 10) : null, linea(TIPO_353[a.tipo], 5, null, true), elegir),
+    el('div', { class: 'pila-8' }, el('h3', { text: 'Comprobación' }), !p ? el('div', { class: 'nota', text: 'Cuando lo presentes, añade también su PDF: se compara sociedad a sociedad con los 322, el resultado y el justificante.' })
+      : [el('div', { class: 'nota', text: 'Presentado' + (p.cuando ? ' el ' + p.cuando : '') + ' con el justificante ' + p.justificante + ', por ' + eur(a.declarado) + '.' }),
+        bien ? el('div', { class: 'explica' }, punto('p-ok'), el('div', { text: 'Coincide con los 322 presentados, sociedad a sociedad' })) : null, ...(a.repaso || []).map((t) => el('div', { class: 'explica' }, punto('p-mal'), el('div', { class: 'explica-texto', text: t })))])));
 }
 
 // ---- las casillas de una sociedad: de qué sale cada una, a la izquierda; qué se ha comprobado, a la derecha

@@ -1,0 +1,217 @@
+"""Los ficheros del 322 y del 353 para importarlos en la web de la AEAT, con su diseño de registro.
+
+Cada página se describe campo a campo y por su orden (PAGINAS); el sitio de cada uno sale de sumar los largos. Así se ve de un vistazo lo que
+cambia de un año a otro, y los tests comparan cada posición con el diseño oficial. Lo mismo que escribe un fichero lo lee: cada uno se vuelve a
+leer nada más hacerlo y se comprueba que dice lo que tenía que decir.
+
+Los diseños son los de la AEAT: DR322e26 (versión 1.1) y DR353e26 (1.2) para 2026, y DR322e27 y DR353e27 (1.0) desde 2027. Aquí no se calcula
+nada: los importes vienen de iva.py. Tampoco se envía nada: el fichero lo importa la persona, que lo revisa y lo presenta.
+"""
+import re
+import unicodedata
+from decimal import Decimal
+
+PRIMER_ANIO = 2026  # antes, el 322 tenía otro diseño
+MAX_DEPENDIENTES = 20  # las que caben en la página del 353
+CODIGO = 'iso-8859-1'  # la codificación que lee la AEAT
+SOLO_CEROS = (153, 154, 155, 165, 166, 167, 168, 169, 170)  # filas de los tipos rebajados de 2022 a 2024: ahora la AEAT las pide a cero
+GRUPO = re.compile(r'IVA\d{4}/\d\d|\d{4}/\d\d[ABG]VA|31\d{5}')  # los números de grupo que admite el formulario de la AEAT
+
+# Los campos, separados por espacios. Un número es una casilla: 17 cifras; con ±, puede ser negativa; con %, un tipo o un porcentaje, 5 cifras.
+# «_34» son 34 blancos y «0x17», 17 ceros. «nif:9» es un dato con su largo. Lo demás se escribe tal cual.
+_INTRAGRUPO = '159 160% 161 171 172% 173 1 2% 3 162 163% 164 4 5% 6 7 8% 9 10± 11±'
+_GENERAL = '150 151% 152 165 166% 167 12 13% 14 153 154% 155 15 16% 17 18 19% 20 21 22 23 24 25± 26±'
+_RECARGO = '156 157% 158 168 169% 170 27 28% 29 30 31% 32 33 34% 35 36± 37±'
+_DEDUCIBLE = '39 40 41 42 43± 44± 45 46 47 48 49 50 51 52 53 54 55 56 57± 58± 59± 60± 61± 62±'
+_INFORMACION = '70± 71± 72± 120± 122± 123± 124± 74± 75± complementaria:1 anterior:13 sin_actividad:1'
+_VOLUMEN = '89% 90% 91% 92% 80± 81± 93± 94± 83± 84± _17 86± 95± 96± 97± 98± 79± 99± 88± 107% 125± 126± 127± 128±'
+_LIQUIDACION = '1± 2 8 9 3±'
+_FINAL_353 = '4± 10 5± complementaria:1 anterior:13 sin_actividad:1'
+PAGINAS = {
+    ('322', 1): {2026: '<T32201000> _2 nif:9 nombre:60 _20 ejercicio:4 periodo:2 grupo:10 papel:1 nif_dominante:9 _1 marcas:7 %s %s %s _34 38± %s _360 </T32201000>'
+                 % (_INTRAGRUPO, _GENERAL, _RECARGO, _DEDUCIBLE)},
+    ('322', 2): {2026: '<T32202000> _1 76± 63± _5 65± 77 66 67± 68± 69± 112 %s 64%% _1945 </T32202000>' % _INFORMACION,
+                 2027: '<T32202000> _1 76± 63± 64%% 65± 77 66 67± 68± 0x17 69± 112 %s 0x84 _1949 </T32202000>' % _INFORMACION},
+    ('322', 3): {2026: '<T32203000> _1 actividad:3 iae:4 _35 %s _1186 </T32203000>' % _VOLUMEN,
+                 2027: '<T32203000> _1 actividad:3 iae:4 _35 %s 0x17 _1169 </T32203000>' % _VOLUMEN},
+    ('353', 1): {2026: '<T35301000> _1 tipo:1 nif:9 nombre:60 _20 ejercicio:4 periodo:2 grupo:10 marcas:2 _1 entidades:984 _3 %s %s _429 </T35301000>'
+                 % (_LIQUIDACION, _FINAL_353),
+                 2027: '<T35301000> _1 tipo:1 nif:9 nombre:60 _20 ejercicio:4 periodo:2 grupo:10 marcas:2 _1 entidades:984 _3 %s 0x17 %s _412 </T35301000>'
+                 % (_LIQUIDACION, _FINAL_353)}}
+_ENTIDAD = 'nif:9 resultado± participacion% justificante:13'  # y tres blancos entre una y otra
+LARGOS = {('322', 1): {2026: 1800}, ('322', 2): {2026: 2300, 2027: 2400}, ('322', 3): {2026: 1600}, ('353', 1): {2026: 1700}}
+
+
+def _del_anio(por_anio, anio):
+    """Lo que vale para un año: lo último que haya hasta él."""
+    return por_anio[max(a for a in por_anio if a <= max(anio, PRIMER_ANIO))]
+
+
+def campos(pagina):
+    """[(posición, largo, qué, nombre)] de una página: 'casilla' (sin signo), 'signo', 'tanto', 'dato', 'blancos', 'ceros' o 'fijo'."""
+    out, pos = [], 1
+    for t in pagina.split():
+        m = re.fullmatch(r'(\w+?)(±|%)|(\d+)|_(\d+)|0x(\d+)|(\w+):(\d+)', t)
+        if m is None:
+            x = ('fijo', t, len(t))
+        elif m.group(2):
+            x = ('signo', m.group(1), 17) if m.group(2) == '±' else ('tanto', m.group(1), 5)
+        elif m.group(3):
+            x = ('casilla', m.group(3), 17)
+        elif m.group(4) or m.group(5):
+            x = ('blancos', '', int(m.group(4))) if m.group(4) else ('ceros', '', int(m.group(5)))
+        else:
+            x = ('dato', m.group(6), int(m.group(7)))
+        out.append((pos, x[2], x[0], x[1]))
+        pos += x[2]
+    return out
+
+
+# ------------------------------------------------------------------ cómo se escribe cada cosa
+def letras(texto, largo):
+    """Solo mayúsculas, números y blancos, como pide la AEAT: sin acentos ni signos. La Ñ sí vale."""
+    s = ''.join(c if c == 'Ñ' else unicodedata.normalize('NFKD', c)[:1] for c in str(texto or '').upper())
+    return ' '.join(re.sub(r'[^A-Z0-9Ñ]', ' ', s).split())[:largo].ljust(largo)
+
+
+def _cifras(valor, largo, que, nombre):
+    """Un importe en céntimos, con ceros delante. Los negativos llevan una N en la primera posición, si el campo los admite."""
+    n = int((Decimal(valor or 0) * 100).to_integral_value())
+    if n < 0 and que != 'signo':
+        raise ValueError('La casilla [%s] no admite importes negativos, y sale %s.' % (nombre, _euros(valor)))
+    s = str(abs(n)).rjust(largo - (n < 0), '0')
+    if len(s) > largo - (n < 0):
+        raise ValueError('El importe de la casilla [%s] no cabe: %s.' % (nombre, _euros(valor)))
+    return ('N' if n < 0 else '') + s
+
+
+def _euros(x):
+    return '{:,.2f}'.format(Decimal(x)).replace(',', ' ').replace('.', ',').replace(' ', '.').replace('-', '−') + ' €'
+
+
+def _pagina(pagina, datos, casillas):
+    out = []
+    for _, largo, que, nombre in campos(pagina):
+        if que == 'fijo':
+            out.append(nombre)
+        elif que in ('blancos', 'ceros'):
+            out.append((' ' if que == 'blancos' else '0') * largo)
+        elif que == 'dato':
+            s = str(datos.get(nombre) or '')
+            if len(s) > largo:
+                raise ValueError('No cabe en el fichero: «%s».' % s)
+            out.append(s.ljust(largo))
+        else:
+            out.append(_cifras(casillas.get(int(nombre) if nombre.isdigit() else nombre), largo, que, nombre))
+    return ''.join(out)
+
+
+def _leer_pagina(pagina, texto):
+    """Lo contrario de _pagina: ({dato: valor}, {casilla: importe}). ValueError si lo fijo no está en su sitio."""
+    datos, casillas = {}, {}
+    for pos, largo, que, nombre in campos(pagina):
+        s = texto[pos - 1:pos - 1 + largo]
+        if que == 'fijo' and s != nombre or que == 'ceros' and s.strip('0') or que == 'blancos' and s.strip():
+            raise ValueError('El fichero no tiene el diseño que tocaba en la posición %d.' % pos)
+        if que == 'dato':
+            datos[nombre] = s.rstrip()
+        elif que in ('casilla', 'signo', 'tanto'):
+            if not re.fullmatch(r'N?\d+', s) or s[0] == 'N' and que != 'signo':
+                raise ValueError('No hay un importe en la posición %d.' % pos)
+            casillas[int(nombre) if nombre.isdigit() else nombre] = Decimal(('-' if s[0] == 'N' else '') + s.lstrip('N')) / 100
+    return datos, casillas
+
+
+def _sobre(modelo, mes, contenido):
+    """La cabecera y el cierre del fichero, iguales en los dos modelos."""
+    que = 'T%s0%s%s0000' % (modelo, mes[:4], mes[5:7])
+    return '<%s><AUX>%s0001%s</AUX>%s</%s>' % (que, ' ' * 70, ' ' * 226, contenido, que)
+
+
+def leer(texto):
+    """Lo que dice un fichero: {'modelo', 'mes', 'datos', 'casillas', 'entidades'}."""
+    m = re.match(r'<(T(322|353)0(\d{4})(\d\d)0000)><AUX>.{300}</AUX>', texto, re.S)
+    cierre = '</%s>' % m.group(1) if m else ''
+    if m is None or not texto.endswith(cierre):
+        raise ValueError('No es un fichero del 322 ni del 353.')
+    modelo, anio, p, datos, casillas = m.group(2), int(m.group(3)), m.end(), {}, {}
+    fin, n = len(texto) - len(cierre), 1
+    while p < fin:
+        largo = _del_anio(LARGOS[modelo, n], anio)
+        d, c = _leer_pagina(_del_anio(PAGINAS[modelo, n], anio), texto[p:p + largo])
+        datos.update(d)
+        casillas.update(c)
+        p, n = p + largo, n + 1
+    if p != fin:
+        raise ValueError('Al fichero le sobra o le falta algo.')
+    entidades = []
+    for i in range(0, len(datos.get('entidades', '').rstrip()), 47):
+        d, c = _leer_pagina(_ENTIDAD, datos['entidades'][i:i + 44].ljust(44))
+        if d['nif']:
+            entidades.append(dict(d, **c))
+    return {'modelo': modelo, 'mes': '%s/%s' % m.group(3, 4), 'datos': datos, 'casillas': casillas, 'entidades': entidades}
+
+
+# ------------------------------------------------------------------ los dos modelos
+def fichero_322(d):
+    """El texto del fichero de una sociedad. d: 'mes', 'nif', 'nombre', 'grupo' (su número), 'dominante' (el NIF), 'redeme' y 'casillas'
+    ({número: importe}); si es complementaria, 'anterior' (el justificante); 'sin_actividad'; y en diciembre 'anual': None si presenta el 390 o
+    {'actividad', 'iae', 'casillas'} con el volumen de operaciones del año."""
+    anio, mes, c, anual = int(d['mes'][:4]), d['mes'][5:7], d['casillas'], d.get('anual')
+    if anio < PRIMER_ANIO:
+        raise ValueError('Los ficheros se generan desde %d.' % PRIMER_ANIO)
+    mal = [n for n in SOLO_CEROS if c.get(n)]
+    if mal:
+        raise ValueError('Hay ventas con más tipos de IVA o de recargo de los que admite el modelo: la AEAT pide a cero la casilla [%d].' % mal[0])
+    # Régimen avanzado, no. Devolución mensual. Criterio de caja, no. Y en diciembre: sin cambios en la prorrata especial, exonerada o no del 390 y
+    # si tuvo operaciones. El pago a cuenta de los carburantes solo se pregunta desde febrero
+    diciembre = '000' if mes != '12' else '31%d' % (1 if anual['casillas'].get(88) else 2) if anual else '320'
+    datos = {'nif': d['nif'], 'nombre': letras(d['nombre'], 60), 'ejercicio': d['mes'][:4], 'periodo': mes, 'grupo': d['grupo'], 'papel': 'D' if d['nif'] == d['dominante'] else 'P',
+             'nif_dominante': d['dominante'], 'marcas': '2%d2%s%s' % (1 if d.get('redeme') else 2, diciembre, '0' if mes == '01' else '1' if c.get(112) else '2'),
+             'complementaria': 'X' if d.get('anterior') else '', 'anterior': d.get('anterior'), 'sin_actividad': 'X' if d.get('sin_actividad') else ''}
+    paginas = [_pagina(_del_anio(PAGINAS['322', n], anio), datos, c) for n in (1, 2)]
+    if mes == '12' and anual:
+        paginas.append(_pagina(_del_anio(PAGINAS['322', 3], anio), {'actividad': anual['actividad'], 'iae': anual['iae']}, anual['casillas']))
+    return _comprobado(_sobre('322', d['mes'], ''.join(paginas)), {**(anual['casillas'] if mes == '12' and anual else {}), **c})
+
+
+def liquidar_353(resultados, pendientes=0, carburantes=0, anterior=0, devolver=False):
+    """Las casillas del 353. resultados: la [68] de cada 322; pendientes: las cuotas a compensar de meses anteriores; carburantes: la suma de las
+    [112]; anterior: el resultado de la autoliquidación que se complementa. Las cuotas pendientes se aplican hasta donde lleguen y, si se pide la
+    devolución, todas. Devuelve ({casilla: importe}, tipo de declaración)."""
+    c = {1: sum(resultados, Decimal(0)), 2: Decimal(pendientes), 4: Decimal(anterior), 10: Decimal(carburantes)}
+    c[8] = c[2] if devolver and c[1] < c[2] else min(c[2], max(c[1], Decimal(0)))
+    c[9], c[3] = c[2] - c[8], c[1] - c[8]
+    c[5] = c[3] - c[4] - c[10]
+    return c, 'I' if c[5] > 0 else 'N' if not c[5] else 'D' if devolver else 'C'
+
+
+def fichero_353(d):
+    """El texto del fichero del grupo. d: 'mes', 'nif' y 'nombre' de la dominante, 'grupo', 'redeme', 'tipo', 'casillas' (liquidar_353), 'entidades'
+    ([{'nif', 'resultado', 'participacion', 'justificante'}], la dominante la primera), 'anterior' y 'sin_actividad'."""
+    anio, entidades = int(d['mes'][:4]), d['entidades']
+    if anio < PRIMER_ANIO:
+        raise ValueError('Los ficheros se generan desde %d.' % PRIMER_ANIO)
+    if len(entidades) > MAX_DEPENDIENTES + 1:
+        raise ValueError('En la página del 353 caben %d sociedades y el grupo tiene %d: rellénalo en la web de la AEAT.' % (MAX_DEPENDIENTES + 1, len(entidades)))
+    vacia = {'nif': '', 'justificante': ''}
+    bloques = [_pagina(_ENTIDAD, x, dict(x, participacion=None) if i == 0 else x) for i, x in enumerate(entidades + [vacia] * (MAX_DEPENDIENTES + 1 - len(entidades)))]
+    datos = {'tipo': d['tipo'], 'nif': d['nif'], 'nombre': letras(d['nombre'], 60), 'ejercicio': d['mes'][:4], 'periodo': d['mes'][5:7], 'grupo': d['grupo'],
+             'marcas': '2%d' % (1 if d.get('redeme') else 2), 'entidades': d['entidades'] and (' ' * 3).join(bloques), 'complementaria': 'X' if d.get('anterior') else '',
+             'anterior': d.get('anterior'), 'sin_actividad': 'X' if d.get('sin_actividad') else ''}
+    return _comprobado(_sobre('353', d['mes'], _pagina(_del_anio(PAGINAS['353', 1], anio), datos, d['casillas'])), d['casillas'], entidades)
+
+
+def _comprobado(texto, casillas, entidades=()):
+    """Vuelve a leer el fichero recién hecho: cada casilla tiene que decir lo que se calculó."""
+    x = leer(texto)
+    mal = [n for n, v in casillas.items() if x['casillas'].get(n, Decimal(0)) != Decimal(v or 0)]
+    if mal or [(e['nif'], e['resultado'], e['justificante']) for e in x['entidades']] != [(e['nif'], Decimal(e['resultado']), e['justificante']) for e in entidades]:
+        raise ValueError('El fichero no ha salido como se había calculado%s. No lo uses y avísanos con «Enviar un problema».' % (' en la casilla [%s]' % mal[0] if mal else ''))
+    return texto
+
+
+def guardar(ruta, texto):
+    """El fichero, sin saltos de línea."""
+    with open(ruta, 'w', encoding=CODIGO, newline='') as f:
+        f.write(texto)

@@ -58,8 +58,8 @@ def guia(cfg):
                             'mes.'),
                       ('p', 'Si además le das el **libro de IVA** de tu programa contable, lo compara con el SII y te dice '
                             'qué facturas no se han enviado, cuáles llegaron fuera de plazo y cuáles tienen otro importe.'),
-                      ('p', 'Con ese mismo libro calcula el **IVA del mes**, casilla a casilla, y comprueba que cuadra con el '
-                            'SII. Está en beta.'),
+                      ('p', 'Con ese mismo libro calcula el **IVA del mes**, casilla a casilla, comprueba que cuadra con el '
+                            'SII y prepara los ficheros del 322 y del 353 para que los importes en la web de la AEAT. Está en beta.'),
                       ('p', 'Y cuando un cliente o un proveedor te pide confirmar los importes del **347**, los compara con '
                             'los del SII y te deja escrita la respuesta.'),
                       ('p', 'De lo que llegó tarde al SII dice cuánto te podrían **sancionar**, por qué facturas y qué puedes '
@@ -221,8 +221,7 @@ def guia(cfg):
                 ('p', 'Calcula el modelo 322 de cada sociedad del grupo de IVA con el mismo libro que usas para comparar. Dice de '
                       'qué facturas sale cada casilla, comprueba que el libro y el SII tienen lo mismo, también lo '
                       'deducible, y suma el 353 del grupo.'),
-                ('nota', '**Beta**: esta pantalla está en desarrollo. De momento calcula y comprueba, pero no prepara los ficheros '
-                         'de los modelos. Repasa las cifras antes de usarlas.'),
+                ('nota', '**Beta**: esta pantalla está en desarrollo. Repasa las cifras antes de usarlas.'),
                 ('pasos', ['**Deja el libro de IVA** del mes en «2. Libros contables». Si es de un formato nuevo, repasa antes sus '
                            'columnas en «Equivalencias».',
                            '**Di qué sociedades están en el grupo de IVA** y cuál es la dominante. Se pregunta una vez. Las demás '
@@ -232,7 +231,8 @@ def guia(cfg):
                            '**Repasa cada sociedad**: al pulsar el número de facturas de una fila se ven cuáles son. Si el libro y '
                            'el SII no cuadran, salen las facturas que lo explican.',
                            '**Añade a mano** lo que no está en el libro, como las cuotas a compensar o la prorrata, con su '
-                           'casilla y su motivo.']),
+                           'casilla y su motivo.',
+                           '**Prepara los ficheros** para la AEAT con el botón de arriba. Tienes los pasos en el tema siguiente.']),
                 ('h', 'De qué mes es cada factura'),
                 ('p', 'Una venta, del mes de su fecha. Una compra, del mes en que la registras en la contabilidad. Si el libro solo '
                       'trae una fecha, vale esa.'),
@@ -250,6 +250,41 @@ def guia(cfg):
                 ('nota', 'Si el libro y el SII tienen las mismas facturas, un céntimo de diferencia por cada una (y como mucho 1 €) '
                          'es redondeo. Las sociedades que presentan el 303 salen por conceptos, todavía sin el número de casilla.'),
                 ('p', '**En equipo**, el IVA solo lo calcula el ordenador que descarga y compara.')],
+                ir=['iva', 'vista']),
+            _tema('iva-ficheros', 'Ficheros del 322 y el 353', 'Del IVA calculado a la web de la AEAT, y si se presentó lo mismo', [
+                ('p', 'En «IVA del mes», el botón «Ficheros para la AEAT» prepara el 322 de cada sociedad del grupo y el 353. Los '
+                      'importas y los presentas tú en la web de la AEAT: desde aquí no se envía nada.'),
+                ('nota', '**Beta**: la primera vez, empieza por una sociedad y comprueba en la web que las casillas dicen lo mismo '
+                         'que aquí antes de presentar.'),
+                ('pasos', ['**Los datos del grupo**, una sola vez: su número, si está en el registro de devolución mensual (REDEME) '
+                           'y la participación de la dominante en cada sociedad. Si añades los PDF del último mes que '
+                           'presentaste, salen de ahí.',
+                           '**Prepara los ficheros del 322.** Se guardan en «3. Informes», en la carpeta del IVA del mes. En la web, '
+                           'con el certificado de cada sociedad: «Importar», «Validar declaración», repasar y presentar.',
+                           '**Añade los PDF que da la AEAT** al presentarlos. Traen el justificante, que va en el 353, y sirven para '
+                           'comprobar casilla a casilla que se presentó lo calculado. Solo se leen. Si uno no se puede leer, '
+                           'escribe su justificante a mano.',
+                           '**Prepara el fichero del 353**, con el resultado y el justificante de cada 322 y las cuotas a compensar '
+                           'que quedaran. La forma de pago y la cuenta se eligen en la web.',
+                           '**Añade también el PDF del 353**: se compara con los 322, sociedad a sociedad.']),
+                ('h', 'Qué dice la comprobación'),
+                _tabla(['Dice', 'Qué significa'],
+                       ['Igual que lo calculado', 'coinciden todas las casillas, vaya cada tipo de IVA en la fila que vaya'],
+                       ['Mismo resultado, con importes distintos', 'se paga lo mismo: cambia una casilla informativa o un importe va '
+                                                                  'en otra'],
+                       ['El resultado es otro', 'se declaró más o menos de lo que sale ahora. Puede que el libro haya cambiado '
+                                                'después de presentar']),
+                ('h', 'El 322 de diciembre'),
+                ('p', 'Lleva además el volumen de operaciones del año, porque las sociedades que están en el SII no presentan el '
+                      '390. Sale de sumar los doce meses de tu libro. También pide la actividad y el epígrafe del IAE de cada '
+                      'sociedad, que se toman del PDF de otro diciembre si lo añades. Lo que falte en tus libros se suma con un '
+                      'ajuste en las casillas del año.'),
+                ('h', 'Lo que se rellena en la web'),
+                ('lista', ['las complementarias y las rectificaciones;',
+                           'la prorrata, los sectores diferenciados, el régimen de grupos avanzado y la tributación a varias '
+                           'Administraciones;',
+                           'el 353 de un grupo de más de 21 sociedades, que no cabe en una página;',
+                           'el 303 de las sociedades que no están en el grupo.'])],
                 ir=['iva', 'vista']),
             _tema('equivalencias', 'Equivalencias', 'Cómo llama tu programa contable a cada cosa y qué es para Control SII', [
                 ('p', 'Cada programa saca el libro de IVA a su manera: con otros títulos, otros nombres de documento y otros '

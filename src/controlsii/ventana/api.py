@@ -490,6 +490,7 @@ class Api:
         self._descargando = False
         self._nueva = None  # versión nueva encontrada en GitHub (para actualizar)
         self._titulo = TITULO
+        self._carpeta_pdf = ''  # de dónde salieron los últimos PDF de la AEAT que se añadieron
 
     # ---- avisos a la ventana
     def _js(self, funcion, datos):
@@ -1157,6 +1158,42 @@ class Api:
             return {'ruta': ruta}
         return self._iva(hacer)
 
+    # ---- los ficheros del 322 y del 353, y lo presentado (presentar.py)
+    def _presentar(self, hacer, escribe=False):
+        from controlsii import presentar
+        return self._iva(lambda V, cfg, cons: hacer(presentar, cfg, cons), escribe)
+
+    def iva_presentar(self, mes=None):
+        """Qué falta para los ficheros de un mes, qué se ha presentado ya y si es lo que se había calculado."""
+        return self._presentar(lambda P, cfg, cons: dict(P.pantalla(cfg, cons, mes), puede=not _no_puede(cfg, en_curso=False)))
+
+    def iva_datos_grupo(self, datos):
+        """El número del grupo, el REDEME, la participación de cada dependiente y su actividad."""
+        return self._presentar(lambda P, cfg, cons: P.poner_datos(cfg, datos if isinstance(datos, dict) else {}), escribe=True)
+
+    def iva_datos_353(self, mes, pendientes, devolver=False):
+        return self._presentar(lambda P, cfg, cons: P.poner_mes(cfg, mes, pendientes, bool(devolver)), escribe=True)
+
+    def iva_justificante(self, nif, mes, numero):
+        """El justificante de un 322 escrito a mano; vacío, lo quita."""
+        return self._presentar(lambda P, cfg, cons: P.poner_justificante(cfg, nif, mes, numero), escribe=True)
+
+    def iva_ficheros(self, modelo, mes):
+        """Escribe los ficheros del 322 de cada sociedad o el del 353, y abre su carpeta."""
+        def hacer(P, cfg, cons):
+            from controlsii import extraer as X
+            r = (P.generar_353 if modelo == '353' else P.generar_322)(cfg, cons, mes)
+            X.abrir(r['carpeta'])
+            return r
+        return self._presentar(hacer)
+
+    def iva_pdf(self):
+        """Pide los PDF que da la AEAT al presentar, los lee y guarda lo que dicen."""
+        def hacer(P, cfg, cons):
+            rutas = self._elegir_pdf()
+            return P.anadir(cfg, rutas) if rutas else {'leidos': [], 'mal': []}
+        return self._presentar(hacer, escribe=True)
+
     # ---- las sanciones por llevar mal el SII (sanciones.py)
     def _sanciones(self, hacer):
         from controlsii import sanciones
@@ -1269,6 +1306,16 @@ class Api:
                 'programacion': {'frecuencia': f, 'dia': prog.get('dia', 0 if f != 'mensual' else 17),
                                  'hora': prog.get('hora', '09:00')},
                 'aviso': base.get('aviso', 'siempre'), 'dias': P.DIAS}
+
+    def _elegir_pdf(self):
+        """La ventana normal de Windows para elegir uno o varios PDF, en la carpeta de la última vez. [] si se cancela."""
+        import webview
+        if self._ventana is None:
+            return []
+        rutas = list(self._ventana.create_file_dialog(webview.FileDialog.OPEN, directory=self._carpeta_pdf, allow_multiple=True,
+                                                      file_types=('PDF de la AEAT (*.pdf)',)) or ())
+        self._carpeta_pdf = os.path.dirname(rutas[0]) if rutas else self._carpeta_pdf
+        return rutas
 
     def elegir_carpeta(self, inicial=''):
         """La ventana normal de Windows para elegir carpeta. Devuelve la ruta o '' si se cancela."""

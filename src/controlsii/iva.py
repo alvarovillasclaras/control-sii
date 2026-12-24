@@ -12,8 +12,8 @@ comprobado con el SII.
 - **Se guarda** en <carpeta de datos>/.control-sii/iva.json: el reparto, los programas contables, los ajustes y qué sociedades
   forman el grupo.
 
-Aquí no se presenta nada ni se generan ficheros: solo se calcula. Los importes son Decimal, para que el redondeo sea el de
-Excel y el de la AEAT (la mitad, hacia fuera).
+Aquí solo se calcula: los ficheros para la AEAT los prepara presentar.py. Los importes son Decimal, para que el redondeo sea el de Excel y el de
+la AEAT (la mitad, hacia fuera).
 """
 import json
 import os
@@ -63,10 +63,11 @@ CONCEPTOS = {
         ('sii', ('Cada factura, como esté en el SII', True))])}
 
 # (base, tipo, cuota) de cada fila. En el 322 el tipo se escribe al lado, así que la fila no va atada a él: estas son las
-# que se usan para cada uno, y las de «otros», para los que no tienen la suya
+# que se usan para cada uno, y las de «otros», para los que no tienen la suya. La segunda de «otros» solo valió en 2024: después, la
+# AEAT la pide a cero (modelos.SOLO_CEROS)
 CASILLAS = {'322': {
     'general': {Decimal(21): (150, 151, 152), Decimal(10): (15, 16, 17), Decimal(4): (12, 13, 14)},
-    'otros': [(165, 166, 167), (18, 19, 20)],
+    'otros': [(18, 19, 20), (165, 166, 167)],
     'recargo': {Decimal('5.2'): (33, 34, 35), Decimal('1.4'): (30, 31, 32), Decimal('0.5'): (27, 28, 29), Decimal('1.75'): (156, 157, 158)},
     'recargo_otros': (168, 169, 170),
     'modificacion': (25, 26), 'modif_recargo': (36, 37), 'ue_dev': (21, 22), 'isp_dev': (23, 24),
@@ -86,6 +87,10 @@ NOMBRES = OrderedDict([  # las que se pueden ajustar a mano, las más corrientes
     (47, 'Bienes de inversión en España, base'), (48, 'Bienes de inversión en España, cuota'), (49, 'Importaciones, base'),
     (50, 'Importaciones, cuota'), (53, 'Compras a la UE, base'), (54, 'Compras a la UE, cuota deducible'),
     (57, 'Rectificación de deducciones, base'), (58, 'Rectificación de deducciones, cuota'), (59, 'Compensaciones agrarias')])
+ANUALES = OrderedDict([  # y en diciembre, las del volumen de operaciones del año: el libro no dice cuáles son
+    (83, 'Exentas sin derecho a deducción, en el año'), (99, 'Ventas de bienes de inversión, en el año'),
+    (79, 'Inmuebles y operaciones financieras no habituales, en el año'), (80, 'Operaciones en régimen general, en el año'),
+    (93, 'Entregas intracomunitarias, en el año'), (94, 'Exportaciones y asimiladas, en el año')])
 DEVENGADAS = (26, 37)  # las que un ajuste puede mover dentro del total devengado…
 DEDUCIBLES = (46, 48, 50, 52, 54, 56, 58, 59, 60, 61)  # …y del deducible
 
@@ -461,6 +466,8 @@ def calcular(facturas, codigos, ajustes=(), modelo='322'):
     cas = defaultdict(Decimal)
     for x in F.filas.values():
         x['base'], x['cuota'] = _cent(x['base']), _cent(x['cuota'])
+        if x['casillas'] in (M['ue_dev'], M['isp_dev']) and min(x['base'], x['cuota']) < 0:  # solo hay abonos, y esas no admiten negativos
+            x['casillas'] = M['modificacion']
         b, c = x['casillas']
         if b:
             cas[b] += x['base']
@@ -478,7 +485,7 @@ def calcular(facturas, codigos, ajustes=(), modelo='322'):
     cas[68] = cas[65] + cas[77] - cas[66] + cas[67]
     cas[70] = cas[68] - cas[69] - cas[112]
     filas = sorted(F.filas.values(), key=lambda x: (_ORDEN.index(x['clave'].split(':')[1].split(' ')[0]), x['clave']))
-    return {'filas': filas, 'casillas': {k: v for k, v in sorted(cas.items()) if v or k in (38, 62, 63, 70)}, 'devengado': dev,
+    return {'filas': filas, 'casillas': {k: v for k, v in sorted(cas.items()) if v or k in (38, 62, 63, 68, 70)}, 'devengado': dev,
             'deducible': ded, 'resultado': cas[70], 'sin_confirmar': pendientes}
 
 
@@ -580,8 +587,9 @@ def _ruta(cfg):
 
 def guardado(cfg):
     """{'reparto': {clave: {concepto, tipo…}}, 'programas': {id: …} (equivalencias.agrupar), 'ajustes': {'nif|mes': […]}, 'grupo':
-    {'sociedades', 'dominante'} o None}. Si el fichero está pero no se puede leer, ValueError: así nunca se escribe encima."""
-    vacio = {'reparto': {}, 'programas': {}, 'ajustes': {}, 'grupo': None}
+    {'sociedades', 'dominante'} o None, y lo de presentar.py: 'presentacion' (los datos que piden los ficheros) y 'presentados' (lo que dicen los
+    PDF)}. Si el fichero está pero no se puede leer, ValueError: así nunca se escribe encima."""
+    vacio = {'reparto': {}, 'programas': {}, 'ajustes': {}, 'grupo': None, 'presentacion': {}, 'presentados': {}}
     try:
         with open(_ruta(cfg), encoding='utf-8-sig') as f:
             d = json.load(f)
@@ -589,11 +597,12 @@ def guardado(cfg):
         return vacio
     except ValueError:
         d = None
-    if not isinstance(d, dict) or not all(isinstance(d.get(k, {}), dict) for k in ('reparto', 'programas', 'ajustes')):
+    if not isinstance(d, dict) or not all(isinstance(d.get(k, {}), dict) for k in ('reparto', 'programas', 'ajustes', 'presentacion', 'presentados')):
         raise ValueError('No se puede leer el fichero del reparto del IVA, así que no se cambia. Está en «%s».' % _ruta(cfg))
     r = {k: v for k, v in d.get('reparto', {}).items() if isinstance(v, dict) and v.get('concepto') in CONCEPTOS.get(k[:1], ())}
     return {'reparto': r, 'programas': {k: v for k, v in d.get('programas', {}).items() if isinstance(v, dict)},
-            'ajustes': d.get('ajustes', {}), 'grupo': d.get('grupo')}
+            'ajustes': d.get('ajustes', {}), 'grupo': d.get('grupo'), 'presentacion': d.get('presentacion', {}),
+            'presentados': {k: v for k, v in d.get('presentados', {}).items() if isinstance(v, dict)}}
 
 
 def _escribir(cfg, d):
@@ -658,7 +667,7 @@ def ajustar(cfg, nif, mes, casilla, importe, motivo):
         casilla = 0
     x = L.importe(str(importe or '').replace('−', '-'))
     motivo = ' '.join(str(motivo or '').split())[:MAX_MOTIVO]
-    if casilla not in NOMBRES:
+    if casilla not in ajustables(mes):
         raise ValueError('Elige la casilla que quieres ajustar.')
     if not x:
         raise ValueError('Escribe el importe del ajuste, por ejemplo 1.815,00 o -250,00.')
@@ -682,8 +691,13 @@ def quitar_ajuste(cfg, nif, mes, i):
     return True
 
 
+def ajustables(mes):
+    """{casilla: nombre} de las que se pueden ajustar a mano en un mes."""
+    return {**NOMBRES, **ANUALES} if mes.endswith('/12') else NOMBRES
+
+
 def ajustes_de(guardado, nif, mes):
-    return [a for a in guardado['ajustes'].get(_clave_ajuste(nif, mes)) or [] if a.get('casilla') in NOMBRES]
+    return [a for a in guardado['ajustes'].get(_clave_ajuste(nif, mes)) or [] if a.get('casilla') in ajustables(mes)]
 
 
 # ------------------------------------------------------------------ lo que enseña cada pantalla
@@ -796,6 +810,11 @@ def _por_decir(d, progs, sociedades):
     return out + [{'clase': 'p-aviso', 'titulo': 'No puedo leer «%s»' % n['fichero'], 'detalle': n['motivo'], 'va': ''} for n in d['nuevos'] if not n['formato']]
 
 
+def _el_del_mes(r, en_grupo):
+    """El resultado de una sociedad en un mes. En un grupo es la [68], la que va al 353: antes de restar lo ya ingresado."""
+    return r['casillas'][68] if en_grupo else r['resultado']
+
+
 def resumen(cfg, dir_cons, mes=None, hoy=None):
     """La pantalla «IVA del mes»: cada sociedad con su devengado, su deducible y su resultado, si cuadra con el SII, y lo que hay
     por revisar. Sin libros que se puedan leer, «meses» viene vacío."""
@@ -813,9 +832,9 @@ def resumen(cfg, dir_cons, mes=None, hoy=None):
         x = _una(s['nif'], mes, por, cods, sumas, g)
         pendientes |= x['sin_confirmar']
         no_cuadra = _no_cuadra(x)
-        x = dict({k: x[k] for k in ('devengado', 'deducible', 'resultado', 'facturas', 'grupo', 'cuadra', 'estado', 'comprobacion')},
+        x = dict({k: x[k] for k in ('devengado', 'deducible', 'facturas', 'grupo', 'cuadra', 'estado', 'comprobacion')}, resultado=_el_del_mes(x, x['grupo']),
                  nif=s['nif'], nombre=s['nombre'], dominante=s['nif'] == (g['grupo'] or {}).get('dominante'),
-                 antes=calcular(por.get((s['nif'], antes)) or [], cods, ajustes_de(g, s['nif'], antes) if x['grupo'] else ())['resultado'])
+                 antes=_el_del_mes(calcular(por.get((s['nif'], antes)) or [], cods, ajustes_de(g, s['nif'], antes) if x['grupo'] else ()), x['grupo']))
         if not x['cuadra']:
             avisos.append({'clase': 'p-mal', 'titulo': '%s: el libro y el SII no cuadran' % s['nombre'], 'detalle': no_cuadra,
                            'va': 'sociedad', 'nif': s['nif']})
@@ -941,8 +960,8 @@ def ficha(cfg, dir_cons, nif, mes):
             'tablas': _tablas(x, aj), 'devengado': x['devengado'], 'deducible': x['deducible'],
             'resultado': [{'texto': t, 'casilla': c, 'importe': v, 'final': f} for t, c, v, f in _resultado(x, x['grupo'])],
             'controles': _controles(nif, mes, x, por, cods, sii, dir_cons),
-            'ajustes': [dict(a, i=i, nombre=NOMBRES[a['casilla']], importe=Decimal(a['importe']) / 100) for i, a in enumerate(aj)],
-            'ajustables': [[n, t] for n, t in NOMBRES.items()]}
+            'ajustes': [dict(a, i=i, nombre=ajustables(mes)[a['casilla']], importe=Decimal(a['importe']) / 100) for i, a in enumerate(aj)],
+            'ajustables': [[n, t] for n, t in ajustables(mes).items()]}
 
 
 def facturas_de(cfg, dir_cons, nif, mes, clave):
