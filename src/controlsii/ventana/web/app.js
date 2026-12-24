@@ -132,7 +132,7 @@ const estado = {
   compTocadas: new Set(),  // las que se han marcado o desmarcado en la lista que se ve: siguen a la vista hasta que cambie
   compNota: null, compConfirma: null,  // la factura cuya nota se escribe; al marcar toda la lista, la nota para todas
   // el IVA: el mes, qué pantalla (mes, sociedad o presentar), lo que lleva cada una y la fila con las facturas a la vista
-  iva: { mes: null, n: 0, r: null, que: 'mes', nif: null, ficha: null, abierta: null, facturas: null, ajuste: null, grupo: null, difs: false, pres: null, vuelve: false },
+  iva: { mes: null, n: 0, r: null, que: 'mes', nif: null, ficha: null, abierta: null, facturas: null, ajuste: null, grupo: null, difs: false, pres: null, vuelve: false, hoja: 'presentado', todas: false },
   // las equivalencias: qué programa y qué parte se ven, desde dónde se ha llegado y lo que se está cambiando (v: lo elegido y sin guardar)
   eq: { n: 0, r: null, id: null, firma: null, que: null, desde: '', pide: null, editar: null, v: {}, cambia: null, elegidos: {}, nombre: null, todos: false, guardando: false },
   // respuestas del 347: el año, sus peticiones, cuáles se ven, qué pantalla (lista, nueva o ficha) y lo que lleva cada una
@@ -1408,7 +1408,6 @@ function ponerFilaComp(tr, x) {
 // casillas de una sociedad, y los ficheros para la AEAT. A qué casillas va cada código de IVA, en «Equivalencias»
 const ESTADOS_IVA = { lista: ['Lista', 'p-ok'], revisar: ['Falta revisar', 'p-aviso'], vacia: ['Sin facturas', 'p-gris'] };
 const mayuscula = (t) => t.charAt(0).toUpperCase() + t.slice(1);
-const corchetes = (xs) => xs.map((c) => '[' + c + ']').join(' ');
 const derecha = (i, desde) => (i >= desde ? 'text-align: right' : null);
 
 async function cargarIva(mes, foco) {
@@ -1593,10 +1592,9 @@ function tablaPres(r) {
         el('td', {}, P.just && P.just.nif === s.nif ? justificantePres(s) : p ? [el('span', { class: 'm', text: p.justificante }), p.complementaria ? el('div', { class: 'nota', text: 'Complementaria' }) : null,
           p.a_mano && r.puede ? el('div', {}, el('button', { class: 'enlace', onclick: () => escribirJust(s, p.justificante) }, 'Cambiarlo')) : null]
           : r.puede ? el('button', { class: 'enlace', onclick: () => escribirJust(s, '') }, 'Escribirlo a mano') : ''),
-        el('td', {}, !p ? '' : !x ? el('span', { class: 'estado estado-largo' }, punto('p-gris'), 'Escrito a mano: sin comprobar') : !x.casillas.length ? el('span', { class: 'estado estado-largo' }, punto('p-ok'), 'Igual que lo calculado')
+        el('td', {}, !p ? '' : !x || !x.casillas.length ? el('span', { class: 'estado estado-largo' }, punto(comoSePresento(x)[0]), comoSePresento(x)[1])
           : el('button', { class: 'enlace estado estado-largo', 'data-nif': s.nif, 'aria-expanded': abierta ? 'true' : 'false', onclick: () => { P.abierta = abierta ? null : s.nif; pintar(); document.querySelector('[data-nif="' + s.nif + '"]').focus(); } },
-            punto(Math.abs(x.diferencia) < 1 ? 'p-gris' : 'p-mal'), x.centimos ? 'Cambia en céntimos' : Math.abs(x.diferencia) >= 1 ? 'El resultado es otro: ' + eur(Math.abs(x.diferencia)) + (x.diferencia > 0 ? ' más' : ' menos')
-              : (x.diferencia ? 'Céntimos de diferencia, con ' : 'Mismo resultado, con ') + varios(x.casillas.length, 'importe distinto', 'importes distintos')))),
+            punto(comoSePresento(x)[0]), comoSePresento(x)[1]))),
       abierta && x ? el('tr', { class: 'abierta' }, el('td', { colspan: '5' }, distintasPres(s))) : null];
     }))));
 }
@@ -1694,39 +1692,103 @@ async function sociedadIva(nif, sigue) {
   I.ficha = f; pintar();
 }
 
-async function facturasIva(clave) {
-  const I = estado.iva, f = I.ficha, foco = () => { const b = document.querySelector('[data-fila="' + clave + '"]'); if (b) b.focus(); };
+async function facturasIva(claves) {
+  const I = estado.iva, f = I.ficha, clave = claves.join(' + '), foco = () => { const b = document.querySelector('[data-fila="' + clave + '"]'); if (b) b.focus(); };
   I.facturas = null; I.abierta = I.abierta === clave ? null : clave; pintar(); foco();
   if (!I.abierta) return;
-  const r = await api().iva_facturas(f.nif, f.mes, clave);
+  const r = await api().iva_facturas(f.nif, f.mes, claves);
   if (I.abierta !== clave || I.ficha !== f) return;
   if (!r.ok) { cs.aviso(r.mensaje); I.abierta = null; } else I.facturas = r;
   pintar(); foco();
 }
-
-function vistaCasillas() {
-  const I = estado.iva, f = I.ficha, con = f.grupo, columnas = ['Concepto', ...(con ? ['Casillas'] : []), 'Facturas', 'Base', 'Cuota'];
-  const tabla = (parte, titulo, total, casilla) => {
-    const xs = f.tablas[parte];
-    if (!xs.length && parte === 'info') return null;
-    return el('section', { class: 'pila-8' }, el('h2', { text: titulo }), el('div', { class: 'desliza' }, el('table', { class: 'tabla tabla-datos tabla-iva tabla-casillas' + (con ? '' : ' sin-casillas') },
-      el('thead', {}, el('tr', {}, ...columnas.map((h, i) => el('th', { text: parte === 'info' && h === 'Cuota' ? '' : h, style: derecha(i, con ? 2 : 1) })))),
-      el('tbody', {}, ...xs.flatMap((x) => [el('tr', {}, el('td', { text: x.texto }), con ? el('td', { class: 'm nota', text: corchetes(x.casillas) }) : null,
-        el('td', { class: 'num' }, x.clave ? el('button', { class: 'enlace', 'data-fila': x.clave, 'aria-expanded': I.abierta === x.clave ? 'true' : 'false', 'aria-label': 'Ver las ' + ent(x.facturas) + ' facturas de ' + x.texto, onclick: () => facturasIva(x.clave) }, ent(x.facturas)) : ''),
-        el('td', { class: 'num', text: eur(x.base) }), el('td', { class: 'num', text: eur(x.cuota) })), I.abierta === x.clave && x.clave ? el('tr', { class: 'abierta' }, el('td', { colspan: String(columnas.length) }, detalleIva())) : null]),
-      !xs.length ? el('tr', {}, el('td', { colspan: String(columnas.length), class: 'nota', text: 'Nada este mes' })) : null,
-      total === null ? null : el('tr', { class: 'fila-total' }, el('td', { text: parte === 'dev' ? 'Total devengado' : 'Total deducible' }), con ? el('td', { class: 'm nota', text: '[' + casilla + ']' }) : null, el('td'), el('td'), el('td', { class: 'num', text: eur(total) }))))));
-  };
-  const resultado = el('section', { class: 'tarjeta pila-8' }, el('h2', { text: 'Resultado' }), el('div', {}, ...f.resultado.map((x) => el('div', { class: 'linea-iva' + (x.final ? ' final' : '') }, el('span', { text: x.texto }),
-    con ? el('span', { class: 'm nota', text: '[' + x.casilla + ']' }) : null, el('span', { class: 'm', text: eur(x.importe) })))));
-  const excel = async (ev) => {
+// el número de facturas de una fila, que las enseña debajo
+function cuantasIva(claves, n, texto) {
+  const clave = claves.join(' + ');
+  return el('button', { class: 'enlace', 'data-fila': clave, 'aria-expanded': estado.iva.abierta === clave ? 'true' : 'false', 'aria-label': 'Ver ' + varios(n, 'factura', 'facturas') + ' de ' + texto, onclick: () => facturasIva(claves) }, ent(n));
+}
+function excelIva() {
+  const f = estado.iva.ficha;
+  return el('button', { class: 'btn2', onclick: async (ev) => {
     const b = ev.currentTarget; b.disabled = true;
     const r = await api().iva_excel(f.nif, f.mes);
     b.disabled = false; cs.aviso(r.ok ? 'Guardado en «3. Informes» y abierto' : r.mensaje);
+  } }, 'Ver en Excel');
+}
+const vistaCasillas = () => (estado.iva.ficha.grupo ? vistaHoja() : vistaConceptos());
+
+// quien presenta el 303: sus importes por concepto, todavía sin la forma de su modelo
+function vistaConceptos() {
+  const I = estado.iva, f = I.ficha, columnas = ['Concepto', 'Facturas', 'Base', 'Cuota'];
+  const tabla = (parte, titulo, total) => {
+    const xs = f.tablas[parte];
+    if (!xs.length && parte === 'info') return null;
+    return el('section', { class: 'pila-8' }, el('h2', { text: titulo }), el('div', { class: 'desliza' }, el('table', { class: 'tabla tabla-datos tabla-iva tabla-casillas' },
+      el('thead', {}, el('tr', {}, ...columnas.map((h, i) => el('th', { text: parte === 'info' && h === 'Cuota' ? '' : h, style: derecha(i, 1) })))),
+      el('tbody', {}, ...xs.flatMap((x) => [el('tr', {}, el('td', { text: x.texto }), el('td', { class: 'num' }, cuantasIva([x.clave], x.facturas, x.texto)), el('td', { class: 'num', text: eur(x.base) }), el('td', { class: 'num', text: eur(x.cuota) })),
+        I.abierta === x.clave ? el('tr', { class: 'abierta' }, el('td', { colspan: '4' }, detalleIva())) : null]),
+      !xs.length ? el('tr', {}, el('td', { colspan: '4', class: 'nota', text: 'Nada este mes' })) : null,
+      total === null ? null : el('tr', { class: 'fila-total' }, el('td', { text: parte === 'dev' ? 'Total devengado' : 'Total deducible' }), el('td'), el('td'), el('td', { class: 'num', text: eur(total) }))))));
   };
-  return [cabeceraIva(f.nombre, (con ? 'Modelo 322 de ' : 'IVA de ') + f.texto_mes + '. Pulsa el número de facturas para ver de cuáles sale cada importe', el('button', { class: 'btn2', onclick: excel }, 'Ver en Excel')),
-    el('div', { class: 'dos-347 dos-iva' }, el('div', { class: 'pila', style: 'gap: 24px' }, tabla('dev', 'IVA devengado', f.devengado, 38), tabla('ded', 'IVA deducible', f.deducible, 62), resultado, tabla('info', 'Información adicional', null)),
-      el('div', { class: 'pila' }, controlesIva(), con ? ajustesIva() : el('div', { class: 'nota', text: 'Presenta el 303: de momento salen sus importes por concepto, sin el número de casilla ni ajustes a mano.' })))];
+  const resultado = el('section', { class: 'tarjeta pila-8' }, el('h2', { text: 'Resultado' }), el('div', {}, ...f.resultado.map((x) => el('div', { class: 'linea-iva' + (x.final ? ' final' : '') }, el('span', { text: x.texto }), el('span', { class: 'm', text: eur(x.importe) })))));
+  return [cabeceraIva(f.nombre, 'IVA de ' + f.texto_mes + '. Pulsa el número de facturas para ver de cuáles sale cada importe', excelIva()),
+    el('div', { class: 'dos-347 dos-iva' }, el('div', { class: 'pila', style: 'gap: 24px' }, tabla('dev', 'IVA devengado', f.devengado), tabla('ded', 'IVA deducible', f.deducible), resultado, tabla('info', 'Información adicional', null)),
+      el('div', { class: 'pila' }, controlesIva(), el('div', { class: 'nota', text: 'Presenta el 303: de momento salen sus importes por concepto, sin el número de casilla ni ajustes a mano.' })))];
+}
+
+// ---- el 322 con la forma del modelo (hoja.py): su cabecera, sus páginas y cada importe detrás del número de su casilla. Con su PDF añadido se
+// ve lo que se presentó o lo que sale con el libro; donde no es lo mismo, los dos importes
+const comoSePresento = (x) => (!x ? ['p-gris', 'Escrito a mano: sin comprobar'] : !x.casillas.length ? ['p-ok', 'Igual que lo calculado'] : x.centimos ? ['p-gris', 'Cambia en céntimos']
+  : Math.abs(x.diferencia) >= 1 ? ['p-mal', 'El resultado es otro: ' + eur(Math.abs(x.diferencia)) + (x.diferencia > 0 ? ' más' : ' menos')]
+    : ['p-gris', (x.diferencia ? 'Céntimos de diferencia, con ' : 'Mismo resultado, con ') + varios(x.casillas.length, 'importe distinto', 'importes distintos')]);
+
+function vistaHoja() {
+  const I = estado.iva, f = I.ficha, m = f.modelo, p = f.visto, hay = !!f.comparacion, que = hay ? I.hoja : 'calculado';
+  const ver = (k) => { I.hoja = k; pintar(); document.querySelector('[data-hoja="' + k + '"]').focus(); };
+  const elegir = hay ? el('div', { class: 'segmentado', role: 'group', 'aria-label': 'Qué importes se ven' }, ...[['presentado', 'Presentado'], ['calculado', 'Calculado']].map(([k, t]) =>
+    el('button', { class: 'seg', 'data-hoja': k, 'aria-pressed': que === k ? 'true' : 'false', onclick: () => ver(k) }, t))) : null;
+  const apartado = (n) => { const a = f.hoja.find((x) => x.titulo === n); return a ? apartadoHoja(a, que) : null; };
+  const todas = el('button', { class: 'enlace', 'aria-pressed': I.todas ? 'true' : 'false', onclick: () => { I.todas = !I.todas; pintar(); } }, I.todas ? 'Ver solo las casillas habituales' : 'Ver todas las casillas');
+  return [cabeceraIva(f.nombre, 'El 322 de ' + f.texto_mes + ', con la forma del modelo. Pulsa el número de facturas para ver de cuáles sale cada importe', el('div', { class: 'botones' }, elegir, excelIva())),
+    el('div', { class: 'pila', style: 'gap: 20px' }, cabeceraHoja(f, que),
+      el('div', { class: 'hoja' }, el('div', { class: 'pila', style: 'gap: 20px' }, apartado('IVA devengado'), apartado('IVA deducible'), apartado('Operaciones del año'), el('div', { class: 'cab-tarjeta' }, todas,
+        el('span', { class: 'nota', text: 'Es una vista para leerlo, no el documento oficial' }))),
+        el('div', { class: 'pila', style: 'gap: 20px' }, apartado('Resultado'), apartado('Información adicional'), controlesIva(), ajustesIva())))];
+}
+
+function cabeceraHoja(f, que) {
+  const m = f.modelo, p = f.visto, r = que === 'presentado' ? m.presentado : m.resultado, [punt, dice] = p ? comoSePresento(f.comparacion) : ['p-gris', 'Añade su PDF para ver lo presentado'];
+  const dato = (t, v, letra) => (v ? el('div', {}, el('div', { class: 'etiqueta', text: t }), el('div', { class: letra ? null : 'm', text: v })) : null);
+  return el('section', { class: 'hoja-cab', 'aria-label': 'Modelo 322' }, el('div', { class: 'hoja-num' }, el('span', { text: 'Modelo' }), el('strong', { text: '322' })),
+    el('div', { class: 'hoja-datos' }, dato('Ejercicio', m.ejercicio), dato('Período', m.periodo), dato('NIF', f.nif), dato('Nº de grupo', m.numero), dato('Entidad', m.dominante ? 'Dominante' : 'Dependiente', true),
+      p ? dato('Justificante', p.justificante) : null, p ? dato('Presentado', p.cuando) : null),
+    el('div', { class: 'hoja-resultado' }, el('div', { class: 'etiqueta', text: r >= 0 ? 'Suma en el 353' : 'Resta en el 353' }), el('div', { class: 'kpi-valor', text: eur(r) }),
+      el('button', { class: 'enlace estado', title: 'Ver sus ficheros y lo presentado', onclick: verPresentar }, punto(punt), dice)));
+}
+
+const vacia = (x) => !x.calculado && !x.presentado;
+function apartadoHoja(a, que) {
+  const I = estado.iva, tres = a.titulo === 'IVA devengado', dos = a.titulo === 'IVA deducible', cols = tres ? 5 : dos ? 4 : 3, filas = [];
+  let grupo = '', dicho = true;  // el nombre de un grupo de renglones, solo en el primero que se ve
+  for (const r of a.renglones) {
+    if (r.texto) { grupo = r.texto; dicho = false; }
+    if (r.rara && !I.todas && Object.values(r.celdas).every(vacia)) continue;
+    const c = r.celdas, clave = r.claves.join(' + '), dentro = tres || dos ? null : [c.tipo, c.base].filter(Boolean).map((x) => casillaHoja(x, que, x === c.tipo, false, x === c.base));
+    filas.push(el('tr', { class: r.total ? 'total' : null }, el('td', {}, el('div', { class: 'renglon-hoja' }, el('span', { text: dicho ? '' : grupo }), dentro), ...r.ajustes.map((t) => el('div', { class: 'nota', text: 'Con un ajuste: ' + t }))),
+      tres || dos ? el('td', {}, c.base ? casillaHoja(c.base, que) : null) : null, tres ? el('td', {}, c.tipo ? casillaHoja(c.tipo, que, true) : null) : null, el('td', {}, casillaHoja(c.cuota, que, false, r.total)),
+      el('td', { class: 'num' }, r.facturas ? cuantasIva(r.claves, r.facturas, grupo) : '')));
+    if (I.abierta && I.abierta === clave) filas.push(el('tr', { class: 'abierta' }, el('td', { colspan: String(cols) }, detalleIva())));
+    dicho = true;
+  }
+  const cab = tres ? ['', 'Base imponible', 'Tipo %', 'Cuota', 'Fact.'] : dos ? ['', 'Base', 'Cuota', 'Fact.'] : ['', 'Importe', ''];
+  return el('section', { class: 'apartado' }, el('h2', { text: a.titulo }), el('div', { class: 'desliza' }, el('table', { class: 'tabla-hoja ' + (tres ? 'tres' : dos ? 'dos' : 'una') },
+    el('thead', {}, el('tr', {}, ...cab.map((t) => el('th', { text: t })))), el('tbody', {}, ...filas))));
+}
+
+// una casilla: su número y su importe, en blanco si no lleva nada, como en el modelo; si en lo otro no es lo mismo, también
+function casillaHoja(x, que, tipo, total, ancha) {
+  const v = que === 'presentado' ? x.presentado : x.calculado, otro = que === 'presentado' ? x.otro_p : x.otro_c, num = (n) => (tipo ? fmt.format(n).replace(/,00$/, '') : fmt.format(n));
+  return el('div', { class: 'cas' + (otro === null ? '' : ' distinta') + (ancha ? ' ancha' : '') }, el('span', { class: 'cas-n', text: String(x.n).padStart(2, '0') }), el('span', { class: 'cas-v' }, v || total ? num(v || 0) : '',
+    otro === null ? null : el('span', { class: 'cas-otro', text: (que === 'presentado' ? 'Calculado ' : 'Presentado ') + num(otro) })));
 }
 
 function detalleIva() {

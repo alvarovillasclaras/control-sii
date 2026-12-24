@@ -639,10 +639,11 @@ def grabar(cfg):
         os.environ['SII_CONFIG'] = propia
     clave = peticiones_347(cfg)
     lista = a.respuestas347(ANIO)
-    mes, logistica = iva_del_mes(cfg), GRUPO[1][1]
+    mes = iva_del_mes(cfg)
     presentar_iva(cfg, mes)
     a.iva_ficheros('322', mes)
-    grabado['iva'] = {'mes': a.iva_mes(mes), 'nif': logistica, 'ficha': a.iva_sociedad(logistica, mes), 'presentar': a.iva_presentar(mes)}
+    distribucion = GRUPO[2][1]  # la que se presentó con otro importe
+    grabado['iva'] = {'mes': a.iva_mes(mes), 'nif': distribucion, 'ficha': a.iva_sociedad(distribucion, mes), 'presentar': a.iva_presentar(mes)}
     grabado['equivalencias'] = a.equivalencias()
     grabado['r347'] = {'clave': clave, 'lista': lista, 'fichas': {f['clave']: a.ficha347(f['clave']) for f in lista['filas']}}
     celda = tarde_al_sii(cfg)
@@ -845,7 +846,7 @@ def edge():
     sys.exit('No encuentro Microsoft Edge')
 
 
-ALTO = {'inicio': 1200, 'sanciones': 1288, 'sanciones-ficha': 1076, 'iva': 1230, 'iva-casillas': 1130, 'iva-ficheros': 1504, 'cartas-ficha': 1290}  # más altas: que se vea todo
+ALTO = {'inicio': 1200, 'sanciones': 1288, 'sanciones-ficha': 1076, 'iva': 1230, 'iva-casillas': 1368, 'iva-ficheros': 1504, 'cartas-ficha': 1290}  # más altas: que se vea todo
 
 
 def _entera(png):
