@@ -93,5 +93,6 @@ def modelo_353(ruta, mes, nif, nombre, casillas, entidades, grupo='IVA0123/26', 
         una += [(149, y, n), (441, y, just)] + ([(311, y, _eur(resultado))] if resultado else []) + ([(399, y, _eur(participacion))] if participacion else [])
     for n, alto in _LIQUIDACION.items():
         una += _con_importe(n, 417, alto, casillas, 79)
-    una += _con_importe(6, 110, 125, casillas, 45)
+    for n, alto in ((6, 125), (7, 73)):  # a compensar y a devolver
+        una += _con_importe(n, 110, alto, casillas, 45)
     return escribir(ruta, [_portada('353', justificante, cuando, nif, nombre), una])

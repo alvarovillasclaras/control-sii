@@ -1187,6 +1187,15 @@ class Api:
             return r
         return self._presentar(hacer)
 
+    def iva_complementaria(self, modelo, nif, mes):
+        """Escribe la complementaria del 322 de una sociedad o la del 353 del grupo, y abre su carpeta."""
+        def hacer(P, cfg, cons):
+            from controlsii import extraer as X
+            r = P.generar_complementaria(cfg, cons, modelo, nif, mes)
+            X.abrir(r['carpeta'])
+            return r
+        return self._presentar(hacer)
+
     def iva_pdf(self):
         """Pide los PDF que da la AEAT al presentar, los lee y guarda lo que dicen."""
         def hacer(P, cfg, cons):
