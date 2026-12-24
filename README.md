@@ -136,7 +136,7 @@ Al terminar, Windows te muestra un aviso con el resumen: cuántas facturas se ha
 
 ### Comparar con tu contabilidad
 
-<p align="center"><img src="docs/capturas/comparar.png" alt="Resultado de una comparación: 24 facturas para revisar de 3268 comparadas y 3 ya revisadas, con una barra por tipo y la lista con el detalle de cada una; en la segunda, la casilla de revisada y su nota" width="100%"></p>
+<p align="center"><img src="docs/capturas/comparar.png" alt="Resultado de una comparación: 24 facturas para revisar de 3270 comparadas, 2 excluidas del SII y 3 ya revisadas, con una barra por tipo y la lista con el detalle de cada una: en las de otro importe, lo del SII, lo del libro y la diferencia; en la segunda, la casilla de revisada y su nota" width="100%"></p>
 
 1. Exporta de tu programa contable el **libro registro de facturas emitidas** y el de **recibidas**, en Excel (`.xlsx` o `.xls`) o CSV, tal cual salen: da igual que haya títulos encima, que los importes lleven `€` o que vaya un fichero por mes. Puede ser un fichero para cada libro o uno con los dos, siempre que tenga una columna que diga si cada factura es venta o compra (si usa sus propios nombres, como «Nota de crédito», mira en el SII en qué libro están esas facturas y te lo enseña para que lo confirmes).
 2. Déjalos en `2. Libros contables`, dentro de la carpeta de la sociedad. Si el fichero es de todo el grupo y tiene una columna con la sociedad (NIF o nombre), déjalo directamente en `2. Libros contables`: cada sociedad se queda con sus filas. Reconoce cada una aunque el nombre no sea idéntico («C.E. del Norte, S.L.U.» = «Compañía Energética del Norte, S.L.») o sea otro, porque busca sus facturas en el SII. La primera vez te enseña la relación para que la confirmes.
