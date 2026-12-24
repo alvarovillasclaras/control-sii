@@ -253,11 +253,12 @@ def fichero_303(d):
         raise ValueError('La AEAT no admite un resultado a compensar si se han aplicado cuotas de meses anteriores, y con el pago a cuenta de carburantes '
                          'sale así. Rellénalo en su web.')
     # solo foral, no. Devolución mensual. Régimen simplificado, nada (3). Conjunta, no. Criterio de caja, no, y si ha comprado a quien lo tiene. Sin cambios en
-    # la prorrata especial ni concurso. Y después: si está en el SII porque quiere, exonerada del 390 y con operaciones en el año (en diciembre), y carburantes
+    # la prorrata especial ni concurso. Y después: si está en el SII porque quiere, exonerada del 390 y con operaciones en el año (en diciembre), y el pago a
+    # cuenta de los carburantes, que se pregunta desde febrero de 2026
     datos = {'tipo': d['tipo'], 'nif': d['nif'], 'nombre': letras(d['nombre'], 80), 'ejercicio': d['mes'][:4], 'periodo': mes,
              'marcas': '2%d322%d222' % (1 if d.get('redeme') else 2, 1 if c.get(74) or c.get(75) else 2),
              'otras': '%d%s%s' % (1 if d.get('voluntario') else 2, '1%d' % (1 if anual['casillas'].get(88) else 2) if anual else '00',
-                                  ' ' if d['mes'] == '2026/01' else '1' if c.get(112) else '2'),
+                                  '0' if d['mes'] == '2026/01' else '1' if c.get(112) else '2'),
              'rectificativa': 'X' if d.get('anterior') else '', 'anterior': d.get('anterior'), 'motivo': 'X' if d.get('anterior') else '',
              'sin_actividad': 'X' if d.get('sin_actividad') else ''}
     c = {**c, **TIPOS_303}

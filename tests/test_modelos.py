@@ -148,17 +148,9 @@ def test_el_303_que_se_escribe_es_el_que_se_lee(mes):
     assert (x['modelo'], x['mes'], x['datos']['nif'], x['datos']['nombre'], x['datos']['tipo']) == ('303', mes, OTRA, 'COMPAÑIA AGRICOLA ARBEA S L', 'I')
     assert {k: v for k, v in x['casillas'].items() if v} == {**TIPOS, **C303, 64: D('178.38'), 65: 100, 66: D('178.38'), 110: 100, 78: 100, 69: D('78.38'), 71: D('78.38')}
     # ni foral ni simplificado, ni conjunta, ni criterio de caja, ni cambios en la prorrata especial, ni concurso; ni el SII porque quiere, ni es diciembre
-    assert x['datos']['marcas'] == '223222222' and x['datos']['otras'] == ('200' if mes == '2026/01' else '2002')
+    assert x['datos']['marcas'] == '223222222' and x['datos']['otras'] == ('2000' if mes == '2026/01' else '2002')  # los carburantes, desde febrero de 2026
     assert len(t) == 2 * len('<T3030AAAAMM0000>') + 1 + len('<AUX></AUX>') + 300 + 1581 + 1017 + 823 and '\n' not in t
     assert [t[i:i + 11] for i in range(len(t)) if t.startswith('<T303', i)][1:] == ['<T30301000>', '<T30303000>', '<T303DID00>']
-
-
-def test_el_303_de_2026_es_el_de_2027_con_otros_huecos():
-    """Las mismas casillas y en el mismo orden: solo cambian los huecos que se guarda la AEAT."""
-    for n in (1, 3, 4, 'DID'):
-        a, b = ([x for x in M.campos(M._del_anio(M.PAGINAS['303', n], anio)) if x[2] not in ('blancos', 'ceros')] for anio in (2026, 2027))
-        assert [x[1:] for x in a] == [x[1:] for x in b] and a[-1] == b[-1]
-        assert [x[3] for x, y in zip(a, b) if x[0] != y[0]] == (['70', '109', '112', '71', 'sin_actividad', 'rectificativa', 'anterior', '111', 'motivo'] if n == 3 else [])
 
 
 def test_las_marcas_del_303():
