@@ -126,9 +126,10 @@ def test_los_abonos_van_solos_a_su_sitio():
     fs = [_factura('E', [('V', -100.0, -21.0)], abono=True, i=0), _factura('R', [('C', -50.0, -10.5)], abono=True, i=1),
           _factura('R', [('UE', -10.0, 0.0)], abono=True, i=2), _factura('R', [('ISP', -20.0, 0.0)], abono=True, i=3)]
     c = _calcula(fs, {'V': 'general', 'C': 'interior', 'UE': 'ue', 'ISP': 'isp'})['casillas']
-    assert (c[25], c[26]) == (-100, -21) and 150 not in c
-    assert (c[21], c[22], c[23], c[24]) == (-10, D('-2.10'), -20, D('-4.20'))  # el devengado baja donde subió
-    assert (c[57], c[58]) == (-80, D('-16.80')) and 45 not in c and 53 not in c  # y lo deducido, todo junto
+    assert (c[25], c[26]) == (-130, D('-27.30')) and 150 not in c  # con las de quien compra: sus casillas no admiten negativos
+    assert not {21, 22, 23, 24} & set(c) and (c[57], c[58]) == (-80, D('-16.80')) and 45 not in c and 53 not in c  # y lo deducido, todo junto
+    c = _calcula([_factura('R', [('UE', 100.0, 0.0)], i=0), _factura('R', [('UE', -10.0, 0.0)], abono=True, i=1)], {'UE': 'ue'})['casillas']
+    assert (c[21], c[22]) == (90, D('18.90')) and 25 not in c  # si sigue en positivo, el devengado baja donde subió
 
 
 def test_cada_clase_de_compra_en_su_casilla():
@@ -143,7 +144,7 @@ def test_los_tipos_sin_fila_propia_y_las_ventas_informativas():
     fs = [_factura('E', [('5', 200.0, 10.0)], i=0), _factura('E', [('0', 60.0, 0.0)], i=1), _factura('E', [('X', 500.0, 0.0)], i=2),
           _factura('E', [('ISP', 70.0, 0.0)], i=3), _factura('E', [('N', 80.0, 0.0)], i=4), _factura('E', [('nada', 90.0, 0.0)], i=5)]
     c = _calcula(fs, {'5': 'general', '0': 'general', 'X': 'export', 'ISP': 'isp', 'N': 'localizacion', 'nada': 'nada'})['casillas']
-    assert (c[165], c[166], c[167]) == (200, 5, 10) and c[18] == 60 and 20 not in c
+    assert (c[18], c[19], c[20]) == (200, 5, 10) and c[165] == 60 and 167 not in c
     assert (c[72], c[122], c[120], c[38]) == (500, 70, 80, 10) and sum(c.values()) == 200 + 5 + 10 + 60 + 500 + 70 + 80 + 10 + 10 + 100 + 30
 
 

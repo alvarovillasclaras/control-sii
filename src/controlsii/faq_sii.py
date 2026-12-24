@@ -33,6 +33,8 @@ SITIOS = {
     'calculadora': _AYUDA + 'LanzadorCalculadoraPlazos',
     'asistente': _AYUDA + 'AsistenteSII',
     'pagina': _SEDE + 'iva/suministro-inmediato-informacion.html',
+    'modelo322': _SEDE + 'procedimientoini/G407.shtml',
+    'modelo353': _SEDE + 'procedimientoini/G408.shtml',
 }
 SUFIJO = 'VgnVCM100000dc381e0aRCRD'  # el final de todos los identificadores
 

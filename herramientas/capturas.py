@@ -40,6 +40,7 @@ from sii_consolidado import CAB_EMI, CAB_REC  # noqa: E402
 
 sys.path.insert(0, os.path.join(RAIZ, 'tests'))
 import libros_erp as LE  # noqa: E402  (las facturas de los libros de IVA y su volcado con el formato de cada programa)
+import pdf_aeat as Q  # noqa: E402  (los PDF de la AEAT, inventados)
 from formatos_erp import FORMATOS, NETSUITE_EXCLUYE  # noqa: E402
 
 C.DIR_APP = os.path.join(DEMO, 'app')  # perfiles y estado, tampoco los del ordenador
@@ -50,8 +51,8 @@ E.quien = lambda: {'pc': 'PC-FISCAL', 'usuario': 'Ana'}  # quien descarga, inven
 E.documentos = lambda: os.path.join(DEMO, 'luis', 'Documentos')
 CARPETA_LUIS = r'C:\Users\luis\Arbea\Fiscal - Documentos\Control SII'  # la que se ve en pantalla
 SALIDA = os.path.join(RAIZ, 'docs', 'capturas')
-PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'sanciones', 'sanciones-ficha', 'intragrupo', 'iva', 'iva-casillas', 'equivalencias', 'cartas-ficha',
-             'sociedades', 'ayuda-sii', 'equipo', 'unirse']
+PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'sanciones', 'sanciones-ficha', 'intragrupo', 'iva', 'iva-casillas', 'iva-ficheros', 'equivalencias',
+             'cartas-ficha', 'sociedades', 'ayuda-sii', 'equipo', 'unirse']
 # solo si se piden (para revisar avisos, no van al README): el de consulta mientras descarga el otro ordenador, el
 # que descargaba antes cuando otro ha tomado el relevo, qué sociedades descargar, la descarga esperando los
 # certificados, creando el Excel consolidado del final, terminada o vista desde el Inicio, el resto del Inicio, el
@@ -306,6 +307,33 @@ def iva_del_mes(cfg):
     V.confirmar(cfg, [{k: x[k] for k in ('clave', 'codigo', 'concepto', 'tipo')} for x in V.lista_reparto(cfg, cons)['filas'] if x['concepto'] != 'isp'])
     V.ajustar(cfg, GRUPO[1][1], mes, 66, '1.815,40', 'Saldo del 303 de antes de entrar en el grupo')
     return mes
+
+
+def presentar_iva(cfg, mes):
+    """Los modelos del grupo: los del mes anterior, presentados, y los de este, a medias: cuatro 322 con su PDF, uno con una compra que no se
+    declaró, y los otros dos por presentar. Devuelve los PDF que faltan por añadir."""
+    from controlsii import extraer as X
+    from controlsii import iva as V
+    from controlsii import presentar as PR
+    cons, dominante, carpeta, faltan = X.carpeta_consolidado(cfg), GRUPO[0][1], os.path.join(DEMO, 'pdf'), []
+    os.makedirs(carpeta)
+    for m in (V._mes_antes(mes), mes):
+        M, entidades, hechos = PR.Mes(cfg, cons, m), [], []
+        for i, n in enumerate(M.nifs):
+            c, just = dict(M.casillas(n)), '322%d%09d' % (ANIO % 10, 100200300 + 7919 * int(m[5:7]) + 104729 * i)
+            if m == mes and i == 2:  # una compra de 600 € que se quedó fuera
+                c.update({45: c[45] - 600, 46: c[46] - 126})
+                for k, x in ((62, -126), (63, 126), (65, 126), (68, 126), (70, 126)):
+                    c[k] += x
+            hechos.append(Q.modelo_322(os.path.join(carpeta, '322 %s %d.pdf' % (m.replace('/', '-'), i)), m, n, M.nombres[n], c, dominante=dominante, justificante=just,
+                                       cuando='%02d-%02d-%d a las 10:%02d:00' % (18 + i // 3, int(m[5:7]) + 1, ANIO, 10 + 7 * i)))
+            entidades.append((n, c.get(68, 0), None if not i else 100, just))
+        total = sum(e[1] for e in entidades)
+        hechos.append(Q.modelo_353(os.path.join(carpeta, '353 %s.pdf' % m.replace('/', '-')), m, dominante, M.nombres[dominante], {1: total, 3: total, 5: total}, entidades,
+                                   justificante='353%d000204060' % (ANIO % 10), cuando='20-%02d-%d a las 09:30:00' % (int(m[5:7]) + 1, ANIO)))
+        PR.anadir(cfg, hechos if m != mes else hechos[:4])
+        faltan = hechos[4:]
+    return faltan
 
 
 def descuadrar(libros, hoy):
@@ -613,7 +641,9 @@ def grabar(cfg):
     clave = peticiones_347(cfg)
     lista = a.respuestas347(ANIO)
     mes, logistica = iva_del_mes(cfg), GRUPO[1][1]
-    grabado['iva'] = {'mes': a.iva_mes(mes), 'nif': logistica, 'ficha': a.iva_sociedad(logistica, mes)}
+    presentar_iva(cfg, mes)
+    a.iva_ficheros('322', mes)
+    grabado['iva'] = {'mes': a.iva_mes(mes), 'nif': logistica, 'ficha': a.iva_sociedad(logistica, mes), 'presentar': a.iva_presentar(mes)}
     grabado['equivalencias'] = a.equivalencias()
     grabado['r347'] = {'clave': clave, 'lista': lista, 'fichas': {f['clave']: a.ficha347(f['clave']) for f in lista['filas']}}
     celda = tarde_al_sii(cfg)
@@ -661,7 +691,7 @@ window.pywebview = { api: {
   opciones_datos: () => copia(DEMO.opciones), facturas: () => copia(DEMO.facturas),
   intragrupo: () => copia(DEMO.intragrupo), comparacion: () => copia(DEMO.comparacion),
   estadisticas: () => copia(DEMO.estadisticas),
-  iva_mes: () => copia(DEMO.iva.mes), iva_sociedad: () => copia(DEMO.iva.ficha), equivalencias: () => copia(DEMO.equivalencias),
+  iva_mes: () => copia(DEMO.iva.mes), iva_sociedad: () => copia(DEMO.iva.ficha), iva_presentar: () => copia(DEMO.iva.presentar), equivalencias: () => copia(DEMO.equivalencias),
   respuestas347: () => copia(DEMO.r347.lista), ficha347: (k) => copia(DEMO.r347.fichas[k]),
   sanciones: () => copia(DEMO.sanciones.todo), sancion_facturas: (nif, t) => copia(DEMO.sanciones.fichas[nif + ' ' + t]), sancion_plazos: () => copia(DEMO.sanciones.plazos),
   marcar_revisadas: (claves, si, nota) => {  // como revisadas.py, sobre los datos de la captura
@@ -751,10 +781,16 @@ setTimeout(async () => {
     }
     return;
   }
-  if (PANTALLA.startsWith('iva')) {  // el mes o las casillas de una sociedad
+  if (PANTALLA.startsWith('iva')) {  // el mes, las casillas de una sociedad o los ficheros para la AEAT, con lo que se presentó distinto a la vista
     await ir('iva', 'vista');
     await new Promise((r) => setTimeout(r, 50));
     if (PANTALLA === 'iva-casillas') await sociedadIva(DEMO.iva.nif);
+    if (PANTALLA === 'iva-ficheros') {
+      verPresentar();
+      await new Promise((r) => setTimeout(r, 50));
+      estado.iva.pres.abierta = DEMO.iva.presentar.sociedades.find((s) => s.comparacion && s.comparacion.diferencia).nif;
+      pintar();
+    }
     return;
   }
   if (PANTALLA.startsWith('equivalencias')) {  // la ficha del programa que tiene un código por confirmar, o la lista
@@ -810,7 +846,7 @@ def edge():
     sys.exit('No encuentro Microsoft Edge')
 
 
-ALTO = {'inicio': 1200, 'sanciones': 1288, 'sanciones-ficha': 1076, 'iva': 1230, 'iva-casillas': 1130, 'cartas-ficha': 1290}  # más altas: que se vea todo
+ALTO = {'inicio': 1200, 'sanciones': 1288, 'sanciones-ficha': 1076, 'iva': 1230, 'iva-casillas': 1130, 'iva-ficheros': 1452, 'cartas-ficha': 1290}  # más altas: que se vea todo
 
 
 def _entera(png):
