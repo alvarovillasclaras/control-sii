@@ -161,7 +161,8 @@ def guia(cfg):
                       'dentro de la carpeta de cada sociedad, o en la raíz si el fichero trae todas.' % r['libros']),
                 ('p', 'Reconoce el formato de los programas más usados: a3, Sage, ContaSol, Holded, Odoo, Business '
                       'Central, NetSuite, SAP o el modelo de la AEAT, entre otros. La primera vez que ve un formato te '
-                      'enseña qué columna ha encontrado para cada dato y te deja corregirla; después lo recuerda.'),
+                      'enseña qué columna ha encontrado para cada dato y te deja corregirla; después lo recuerda. Lo que '
+                      'ha entendido de cada programa se ve y se cambia cuando quieras en **Equivalencias**.'),
                 ('p', 'Si el fichero mezcla ventas y compras, o trae varias sociedades, busca sus facturas en el SII para '
                       'saber qué es cada una: vale aunque tu programa llame «Factura» a la del proveedor, o aunque una '
                       'sociedad tenga allí otro nombre. También te lo enseña para que lo confirmes.'),
@@ -212,12 +213,12 @@ def guia(cfg):
                       'deducible, y suma el 353 del grupo.'),
                 ('nota', '**Beta**: esta pantalla está en desarrollo. De momento calcula y comprueba, pero no prepara los ficheros '
                          'de los modelos. Repasa las cifras antes de usarlas.'),
-                ('pasos', ['**Deja el libro de IVA** del mes en «2. Libros contables». Si es de un formato nuevo, compáralo antes '
-                           'una vez con el SII, que ahí se le pregunta por sus columnas.',
+                ('pasos', ['**Deja el libro de IVA** del mes en «2. Libros contables». Si es de un formato nuevo, repasa antes sus '
+                           'columnas en «Equivalencias».',
                            '**Di qué sociedades están en el grupo de IVA** y cuál es la dominante. Se pregunta una vez. Las demás '
                            'presentan el 303.',
-                           '**Confirma el reparto**: a qué casillas va cada código de IVA de tu programa. Se propone con lo que '
-                           'dice el SII de esas facturas y, una vez confirmado, vale para todos los meses.',
+                           '**Confirma los códigos** en «Equivalencias»: a qué casillas va cada código de IVA de tu programa. Se '
+                           'propone con lo que dice el SII de esas facturas y, una vez confirmado, vale para todos los meses.',
                            '**Repasa cada sociedad**: al pulsar el número de facturas de una fila se ven cuáles son. Si el libro y '
                            'el SII no cuadran, salen las facturas que lo explican.',
                            '**Añade a mano** lo que no está en el libro, como las cuotas a compensar o la prorrata, con su '
@@ -240,6 +241,29 @@ def guia(cfg):
                          'es redondeo. Las sociedades que presentan el 303 salen por conceptos, todavía sin el número de casilla.'),
                 ('p', '**En equipo**, el IVA solo lo calcula el ordenador que descarga y compara.')],
                 ir=['iva', 'vista']),
+            _tema('equivalencias', 'Equivalencias', 'Cómo llama tu programa contable a cada cosa y qué es para Control SII', [
+                ('p', 'Cada programa saca el libro de IVA a su manera: con otros títulos, otros nombres de documento y otros '
+                      'códigos. Aquí ves qué ha entendido Control SII del tuyo y corriges lo que no sea. Vale para el IVA del mes '
+                      'y para comparar con el SII.'),
+                ('nota', '**Beta**: esta pantalla está en desarrollo y puede cambiar.'),
+                _tabla(['Parte', 'Qué se dice'],
+                       ['Códigos de IVA', 'a qué casillas del modelo va cada código de tu programa'],
+                       ['Columnas', 'qué columna es cada dato y en cuál está el código de IVA'],
+                       ['Documentos', 'qué documentos son ventas, compras o abonos, y cuáles no se leen'],
+                       ['Sociedades', 'de qué sociedad es cada nombre, si un solo libro trae las de todas']),
+                ('h', 'Un libro de un formato nuevo'),
+                ('p', 'Déjalo en «2. Libros contables» y abre esta pantalla: sale con lo que ha entendido de sus columnas. '
+                      'Corrige lo que haga falta y guárdalo. Desde entonces se lee solo, aunque el fichero cambie de nombre.'),
+                ('h', 'Con varios programas'),
+                ('lista', ['**Cada uno tiene sus códigos.** Si dos programas usan el mismo código para cosas distintas, no se '
+                           'mezclan.',
+                           '**Los ficheros de un mismo programa van juntos**: el libro de ventas y el de compras, o el de antes y '
+                           'el de ahora con una columna más. Lo que ya le habías dicho sigue valiendo.',
+                           '**El nombre** del programa se reconoce por sus títulos y lo puedes cambiar.']),
+                ('p', 'Un código no va a un número de casilla, sino a lo que es: una compra a la UE, una venta con IVA… Así, si '
+                      'cambia el modelo, no hay que volver a decirlo.'),
+                ('p', '**En equipo**, las equivalencias están en el ordenador que descarga y compara.')],
+                ir=['equivalencias', 'vista']),
             _tema('cartas', 'Respuestas del 347', 'Contestar a los clientes y proveedores que te piden confirmar importes', [
                 ('p', 'Las sociedades que están en el SII no presentan el 347, pero sus clientes y proveedores puede que sí. Antes '
                       'de presentarlo, en febrero, preguntan si los importes coinciden. Aquí ves si coinciden, qué lo explica si '

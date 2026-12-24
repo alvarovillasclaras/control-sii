@@ -1124,9 +1124,6 @@ class Api:
             return {'n': len(fs), 'facturas': fs[:MAX_IVA]}
         return self._iva(hacer)
 
-    def iva_reparto(self):
-        return self._iva(lambda V, cfg, cons: dict(V.lista_reparto(cfg, cons), puede=not _no_puede(cfg, en_curso=False)))
-
     def iva_confirmar(self, decisiones):
         """Guarda a qué casillas va cada código: [{'clave', 'codigo', 'concepto', 'tipo'}]."""
         return self._iva(lambda V, cfg, cons: {'cambiados': V.confirmar(cfg, [x for x in decisiones or [] if isinstance(x, dict)])}, escribe=True)
@@ -1148,6 +1145,30 @@ class Api:
             X.abrir(ruta)
             return {'ruta': ruta}
         return self._iva(hacer)
+
+    # ---- las equivalencias de cada programa contable (equivalencias.py)
+    def equivalencias(self):
+        """Una ficha por programa contable: sus códigos de IVA, sus columnas, sus documentos y los nombres de las sociedades."""
+        from controlsii import equivalencias as Q
+        return self._iva(lambda V, cfg, cons: dict(Q.pantalla(cfg, cons), puede=not _no_puede(cfg, en_curso=False)))
+
+    def _equivalencia(self, hacer):
+        from controlsii import equivalencias as Q
+        return self._iva(lambda V, cfg, cons: hacer(Q, cfg), escribe=True)
+
+    def equivalencia_columnas(self, firma, columnas):
+        """Qué columna es cada dato en los ficheros de un formato: {campo: [índices]}."""
+        return self._equivalencia(lambda Q, cfg: Q.guardar_columnas(cfg, firma, columnas or {}))
+
+    def equivalencia_documentos(self, programa, valores, libros=None):
+        """Qué es cada tipo de documento ({valor: 'E', 'E-', 'R', 'R-' o '-'}) y de qué libro es cada fichero que no lo dice."""
+        return self._equivalencia(lambda Q, cfg: Q.guardar_documentos(cfg, programa, valores or {}, libros or {}))
+
+    def equivalencia_sociedades(self, programa, valores):
+        return self._equivalencia(lambda Q, cfg: Q.guardar_sociedades(cfg, programa, valores or {}))
+
+    def equivalencia_nombre(self, programa, nombre):
+        return self._equivalencia(lambda Q, cfg: Q.renombrar(cfg, programa, nombre))
 
     # ---- sociedades y certificados
     def sociedades(self):

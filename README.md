@@ -108,6 +108,7 @@ Haz doble clic en **Control SII**, en el escritorio. Se abre una ventana normal 
 | **Respuestas del 347** (beta) | los clientes y proveedores que te piden confirmar importes: si coinciden con el SII, qué facturas explican la diferencia y la respuesta ya escrita, para enviarla desde tu correo o en PDF |
 | **Datos descargados** | las facturas del SII con filtros y buscador, con su estado en la AEAT y su cuadre (si el cliente o el proveedor la ha declarado igual); «Exportar a Excel» saca lo filtrado con su hoja de procedencia (auditorías, inspecciones) |
 | **Sociedades y certificados** | el certificado de cada sociedad, cómo fue su última descarga y hasta qué mes está cerrada |
+| **Equivalencias** (beta) | cómo llama tu programa contable a cada cosa y qué es para Control SII: columnas, documentos, sociedades y a qué casillas va cada código de IVA |
 | **Volver a configurar** | el asistente por pasos: carpeta, desde cuándo, sociedades, descarga automática; nada se guarda hasta el último paso. También sirve para unirse a la carpeta de tu equipo |
 | **Ayuda** | cómo funciona cada pantalla, con las carpetas de tu ordenador, y qué dice la AEAT del SII: plazos, correcciones, tipos de factura… Con buscador y el enlace a cada respuesta oficial |
 
@@ -141,7 +142,7 @@ Al terminar, Windows te muestra un aviso con el resumen: cuántas facturas se ha
 2. Déjalos en `2. Libros contables`, dentro de la carpeta de la sociedad. Si el fichero es de todo el grupo y tiene una columna con la sociedad (NIF o nombre), déjalo directamente en `2. Libros contables`: cada sociedad se queda con sus filas. Reconoce cada una aunque el nombre no sea idéntico («C.E. del Norte, S.L.U.» = «Compañía Energética del Norte, S.L.») o sea otro, porque busca sus facturas en el SII. La primera vez te enseña la relación para que la confirmes.
 3. En el menú, elige **Comparar con mi contabilidad**.
 
-La primera vez que ve un formato, te enseña qué columna ha encontrado para cada dato (nº de factura, fecha, NIF, base, cuota…) y te deja corregirla. Lo recuerda: la próxima vez ya no pregunta, y la descarga automática hace también la comparación. Si más adelante el SII desmiente algo de lo guardado, o casi nada cuadra, te propone corregirlo.
+La primera vez que ve un formato, te enseña qué columna ha encontrado para cada dato (nº de factura, fecha, NIF, base, cuota…) y te deja corregirla. Lo recuerda: la próxima vez ya no pregunta, y la descarga automática hace también la comparación. Si más adelante el SII desmiente algo de lo guardado, o casi nada cuadra, te propone corregirlo. Lo que ha entendido de cada programa se ve y se cambia cuando quieras en [Equivalencias](#equivalencias).
 
 El informe (`3. Informes\Cruce SII-contabilidad <fecha>.xlsx`) separa:
 
@@ -187,11 +188,28 @@ El Excel (`3. Informes\Cruce intragrupo <desde> a <hasta>.xlsx`) trae la diferen
 
 <p align="center"><img src="docs/capturas/iva-casillas.png" alt="Las casillas del 322 de una sociedad, con las facturas de cada una, el resultado, la factura que falta en el libro y un ajuste a mano" width="100%"></p>
 
-1. **Reparto por casillas**: a qué casillas va cada código de IVA de tu programa. Se propone con lo que dice el SII de esas facturas, lo confirmas una vez y vale para todos los meses. Si tu libro no trae códigos, se reparte por el tipo de IVA y por lo que es cada factura en el SII.
+1. **Códigos de IVA**: a qué casillas va cada código de tu programa, en [Equivalencias](#equivalencias). Se propone con lo que dice el SII de esas facturas, lo confirmas una vez y vale para todos los meses. Si tu libro no trae códigos, se reparte por el tipo de IVA y por lo que es cada factura en el SII.
 2. **Casillas de cada sociedad**: al pulsar el número de facturas de una fila se ven cuáles son. Los abonos, el recargo de equivalencia y el IVA que te autoliquidas (compras a la UE o con inversión del sujeto pasivo) van solos a su sitio.
 3. **Ajustes a mano**: lo que no está en el libro, como las cuotas a compensar o la prorrata, con su casilla y su motivo.
 
 «Ver en Excel» saca las casillas con fórmulas que suman las facturas de la segunda hoja. Las sociedades que presentan el 303 salen por conceptos, todavía sin el número de casilla.
+
+### Equivalencias
+
+<p align="center"><img src="docs/capturas/equivalencias.png" alt="Equivalencias de NetSuite: a qué casillas del 322 va cada código de IVA del programa, con uno por confirmar" width="100%"></p>
+
+Cada programa contable saca el libro de IVA a su manera: con otros títulos, otros nombres de documento y otros códigos. **Equivalencias** enseña lo que Control SII ha entendido del tuyo, para que corrijas lo que no sea. Vale para el IVA del mes y para la comparación.
+
+> **Beta**: esta pantalla está en desarrollo y puede cambiar.
+
+| Parte | Qué se dice |
+|:---|:---|
+| **Códigos de IVA** | a qué casillas del modelo va cada código |
+| **Columnas** | qué columna es cada dato y en cuál está el código de IVA |
+| **Documentos** | cuáles son ventas, compras o abonos, y cuáles no se leen |
+| **Sociedades** | de qué sociedad es cada nombre, si un solo libro trae las de todas |
+
+Si tienes varios programas, cada uno tiene su ficha y sus códigos: el mismo código puede ser una cosa en uno y otra en otro. Un libro de un formato nuevo sale con sus columnas propuestas: las repasas, las guardas y desde entonces se lee solo, se llame como se llame el fichero.
 
 ### Respuestas del 347
 
@@ -381,7 +399,7 @@ Espera a que Control SII se cierre, y a veces queda uno abierto sin ventana: por
 <details>
 <summary><b>No reconoce mi libro de IVA</b></summary>
 
-Tiene que tener una fila de títulos con, al menos, nº de factura, fecha, NIF, base y cuota. Vale también el `.xls` antiguo (ContaSol lo saca así) y el `.xlsx` con un libro en cada hoja. La primera vez te deja corregir las columnas; si después casi nada cuadra, al terminar la comparación te ofrece revisarlas.
+Tiene que tener una fila de títulos con, al menos, nº de factura, fecha, NIF, base y cuota. Vale también el `.xls` antiguo (ContaSol lo saca así) y el `.xlsx` con un libro en cada hoja. La primera vez te deja corregir las columnas; después las tienes en **Equivalencias**. Si casi nada cuadra, al terminar la comparación te ofrece revisarlas.
 
 </details>
 
@@ -446,7 +464,8 @@ En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-s
 - **Comparación**: `src/controlsii/libros.py` lee el libro (detecta la fila de títulos, los formatos de número y fecha españoles y las columnas por sinónimos; suma varias columnas de base o cuota y agrupa las líneas de una misma factura). Los formatos aprendidos se guardan en `%APPDATA%\ControlSII\perfiles_libros.json`. Lo que el fichero no dice (si un tipo de transacción es una venta o una compra, de qué sociedad es un nombre) lo deduce buscando sus facturas en el SII ya descargado (`Formato.segun_el_sii`). `src/controlsii/cruce.py` empareja por sociedad, nº de factura normalizado y, en recibidas, NIF del proveedor. `src/controlsii/revisadas.py` guarda las facturas marcadas en `<carpeta de datos>\.control-sii\revisadas.json`: la marca lleva qué le pasaba a la factura y sus importes, así que, si algo de eso cambia, vuelve a salir.
 - **Inicio**: `src/controlsii/panel.py` reúne lo que ya está en el ordenador: el índice de las facturas, las estadísticas y los resúmenes de la última descarga y de la última comparación. La ventana lo pide por partes para no hacer esperar: primero los meses descargados, después las cifras y, al final, los certificados, que los lee Windows. Un mes cuenta como pendiente cuando ya se puede cerrar, el día 16 del siguiente, y no antes. Las cifras van por periodo de liquidación y solo con los meses cerrados; las enviadas fuera de plazo después se cuentan aparte, por el día en que llegaron al SII, para avisar en cuanto se descargan.
 - **Estadísticas**: `src/controlsii/estadisticas.py` las calcula del consolidado, con los festivos nacionales (más los que añadas) y la regla de plazos de `motor/sii_comun.py` (`plazo_sii` y `limite_sii`), la misma del Excel de cada sociedad y de la comparación. Si una emitida la expide un tercero o el destinatario lo dice la columna `Emitida_Por_Tercero` del consolidado; en lo descargado con una versión anterior, que no la tiene, se lee del libro de emitidas de la sociedad.
-- **IVA del mes**: `src/controlsii/iva.py`. Lee los libros con los formatos que ya ha aprendido la comparación (`libros.extraer`, aquí con cada línea y su código de impuesto) y suma en `Decimal`, redondeando solo al final. Cada código va a un concepto y el concepto dice las casillas, también las de sus abonos; así solo hay una tabla de casillas que cambiar cuando cambie el modelo. Lo que se propone sale de qué es cada factura para el SII (columna `clase` del índice). Si una venta de varios tipos viene en una sola línea, la separa con el desglose por tipos del SII. El reparto, los ajustes y el grupo se guardan en `<carpeta de datos>\.control-sii\iva.json`. Los tests comprueban que las mismas facturas dan las mismas casillas con el libro de cada programa.
+- **Equivalencias**: `src/controlsii/equivalencias.py`. Lo que es de un formato (columnas, documentos, sociedades) va en su perfil, el mismo que usa la comparación; lo que es de un programa (sus códigos de IVA), en `iva.json`. Un programa son los formatos que usa una misma sociedad o que van en el mismo fichero, salvo que sus títulos digan que son de programas distintos. Así, una columna más en el listado no obliga a empezar de cero.
+- **IVA del mes**: `src/controlsii/iva.py`. Lee los libros con los formatos ya conocidos (`libros.extraer`, aquí con cada línea y su código de impuesto) y suma en `Decimal`, redondeando solo al final. Cada código va a un concepto y el concepto dice las casillas, también las de sus abonos; así solo hay una tabla de casillas que cambiar cuando cambie el modelo. Lo que se propone sale de qué es cada factura para el SII (columna `clase` del índice). Si una venta de varios tipos viene en una sola línea, la separa con el desglose por tipos del SII. Con el SII se comprueban la base y la cuota de cada libro y, además, el total devengado y el deducible, que cazan un código bien sumado pero mal repartido. El reparto, los ajustes y el grupo se guardan en `<carpeta de datos>\.control-sii\iva.json`. Los tests comprueban que las mismas facturas dan las mismas casillas con el libro de cada programa.
 - **Respuestas del 347**: `src/controlsii/m347.py`. Lo que suma cada tercero sale del índice, por el periodo en que se declaró cada factura, que es el de su anotación en los libros. Para explicar una diferencia prueba, por este orden, si los importes van sin IVA, qué facturas pueden estar en otro trimestre (en las compras, por su fecha de expedición; en las ventas, las de los últimos 45 días del trimestre) y si lo que queda es justo una factura o dos. La carta en PDF la escribe `src/controlsii/pdf.py`, sin librerías.
 - **Muchas facturas**: los CSV del consolidado son los datos de verdad, lo que se comparte y lo que abre Excel.
   - Las pantallas consultan un índice SQLite local (`src/controlsii/indice.py`, en `%LOCALAPPDATA%\ControlSII\indice`) que se rehace cuando cambian los CSV: al abrir la ventana y al terminar una descarga, en segundo plano.

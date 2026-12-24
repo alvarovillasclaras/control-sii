@@ -4,11 +4,13 @@ comprobado con el SII.
 - **El cálculo** sale del mismo libro que se usa para comparar («2. Libros contables»), leído con los formatos que la
   comparación ya ha aprendido. El SII lo comprueba y solo pone lo que el libro no dice: qué es cada factura, el desglose por
   tipos de las que vienen sumadas y el recargo de equivalencia.
-- **El reparto**: cada código de IVA del programa contable va a un concepto (CONCEPTOS) y el concepto dice a qué casillas va
+- **El reparto**: cada código de IVA de un programa contable va a un concepto (CONCEPTOS) y el concepto dice a qué casillas va
   (CASILLAS), también sus abonos. Control SII propone el concepto con lo que dice el SII de esas facturas; vale cuando la
-  persona lo confirma. Si el libro no trae códigos, se reparte por el tipo de IVA y por la clase de cada factura en el SII.
+  persona lo confirma en «Equivalencias» (equivalencias.py). Si el libro no trae códigos, se reparte por el tipo de IVA y por la
+  clase de cada factura en el SII.
 - **Los ajustes** a mano son lo que no está en el libro: cuotas a compensar, prorrata, regularizaciones…
-- **Se guarda** en <carpeta de datos>/.control-sii/iva.json: el reparto, los ajustes y qué sociedades forman el grupo.
+- **Se guarda** en <carpeta de datos>/.control-sii/iva.json: el reparto, los programas contables, los ajustes y qué sociedades
+  forman el grupo.
 
 Aquí no se presenta nada ni se generan ficheros: solo se calcula. Los importes son Decimal, para que el redondeo sea el de
 Excel y el de la AEAT (la mitad, hacia fuera).
@@ -105,12 +107,7 @@ def tipo_de(base, cuota, habitual=None, tipos=TIPOS):
 
 
 # ------------------------------------------------------------------ los libros
-_ABONO = re.compile(r'credit|abono|rectificativ|refund|devoluci')
 _cerrojo, _leido, _visto = threading.RLock(), {}, {}
-
-
-def _es_abono(texto):
-    return bool(_ABONO.search(L.norm_txt(texto)))
 
 
 def _ficheros(cfg):
@@ -130,8 +127,9 @@ def _firma(cfg, ficheros):
 
 def leer(cfg):
     """Las facturas de los libros de IVA, con el código de impuesto de cada línea, su mes («mes») y si es un abono. Solo de los
-    formatos que ya conoce la comparación: aquí no se pregunta nada. Devuelve {'facturas', 'avisos', 'nuevos'}, donde nuevos
-    son los ficheros que no se han podido leer. Se guarda en memoria hasta que cambie algún fichero."""
+    formatos ya conocidos: aquí no se pregunta nada. Devuelve {'facturas', 'avisos', 'nuevos' (los ficheros que no se han podido
+    leer, con la firma de su «formato» si se entiende), 'formatos' (qué se sabe de cada fichero, para «Equivalencias»)}. Se guarda
+    en memoria hasta que cambie algún fichero."""
     ficheros = _ficheros(cfg)
     firma = _firma(cfg, ficheros)
     with _cerrojo:
@@ -141,27 +139,51 @@ def leer(cfg):
         return _leido['datos']
 
 
+def _propuesto(ruta, hoja, sii):
+    """Un formato que todavía no se sabe leer, con lo que se propone para él; None si no se entiende ni la fila de títulos."""
+    try:
+        fmt = L.Formato(ruta, hoja)
+    except Exception:  # noqa: BLE001 - el motivo ya lo ha dicho preparar_fichero
+        return None
+    fmt.mapa_libro.update({L.norm_txt(v): x[0] for v, x in fmt.segun_el_sii('libro', sii.indice()).items() if v})
+    return fmt
+
+
 def _leer(cfg, ficheros):
     from controlsii import comparar as CMP
-    sociedades, facturas, avisos, nuevos = cfg['sociedades'], [], [], []
+    from controlsii import equivalencias as Q
+    sociedades, facturas, avisos, nuevos, formatos = cfg['sociedades'], [], [], [], []
     sii = CMP._Sii(cfg['rutas']['descargas_aeat'])
-    vistas, repetidas = {}, 0
+    vistas, repetidas, dicen = {}, 0, set()
     for s, ruta in ficheros:
         for hoja in L.hojas_con_libros(ruta):
             nombre = os.path.basename(ruta) + (' · ' + hoja if hoja else '')
             fmt, libro = CMP.preparar_fichero(ruta, False, sii, hoja)
-            if fmt is None:
-                nuevos.append({'fichero': nombre, 'motivo': libro})
+            motivo = (libro or 'no se entiende') if fmt is None else ''
+            if motivo:
+                fmt = _propuesto(ruta, hoja, sii)
+                if fmt is None:
+                    nuevos.append({'fichero': nombre, 'motivo': motivo, 'formato': ''})
+                    continue
+                libro = fmt.libro_detectado(sii.indice)
+            de_grupo = 'sociedad' in fmt.columnas
+            if de_grupo:
+                fmt.asignar_sociedades(sociedades, sii.indice)
+            destino = [s] if s else sociedades if de_grupo or len(sociedades) == 1 else []
+            x = Q.describir(fmt, libro, nombre, destino[0]['nif'] if destino and (s or not de_grupo) else '')
+            formatos.append(x)
+            if motivo:
+                nuevos.append({'fichero': nombre, 'motivo': motivo, 'formato': fmt.firma})
                 continue
-            if 'sociedad' in fmt.columnas:
-                avisos += ['%s: %s' % (nombre, a) for a in CMP._confirmar_sociedades(fmt, sociedades, False, sii)]
-            destino = [s] if s else sociedades if 'sociedad' in fmt.columnas or len(sociedades) == 1 else []
-            dice = 'libro' in fmt.columnas and any(_es_abono(v) for v in fmt.valores_libro())  # el libro distingue los abonos
+            if not destino:
+                avisos.append('%s no está en la carpeta de ninguna sociedad ni dice de cuál es: muévelo a la suya' % nombre)
+            if any(abono for _, _, abono in x['documentos'].values()) or any(fmt.abonos.values()):
+                dicen.add(fmt.firma)  # sus documentos distinguen los abonos
             for soc in destino:
                 for f in L.extraer(fmt, libro, soc, con_partes=True)[0]:
                     if not f['mes'] or not f['partes']:
                         continue
-                    f['abono'] = _es_abono(f['documento']) if dice else None  # si no lo dice, en codigos(), con el SII
+                    f['formato'], f['abono'] = fmt.firma, L.es_abono(fmt, f['documento'])
                     k = (f['nif_tit'], f['libro'], f['norm'], f['nif'], f['mes'], f['base'], f['cuota'])
                     if vistas.setdefault(k, (ruta, hoja)) != (ruta, hoja):
                         repetidas += 1  # el mismo libro dejado dos veces: el del año y el del mes
@@ -172,7 +194,15 @@ def _leer(cfg, ficheros):
     facturas, _ = L.quitar_autorrepercutidas(facturas)
     for i, f in enumerate(facturas):
         f['id'] = i
-    return {'facturas': facturas, 'avisos': avisos, 'nuevos': nuevos}
+        if f['formato'] not in dicen:
+            f['abono'] = None  # si el libro no lo dice, en codigos(), con el SII
+    return {'facturas': facturas, 'avisos': avisos, 'nuevos': nuevos, 'formatos': formatos}
+
+
+def programas(d, g):
+    """Los programas contables de unos libros ya leídos (leer), con lo que haya guardado de ellos (guardado)."""
+    from controlsii import equivalencias as Q
+    return Q.agrupar(d['formatos'], g['programas'])
 
 
 def _mezclada(p):
@@ -299,25 +329,29 @@ def codigo_de(f, parte, visto):
     return que if concepto in ('general', 'interior', 'nada') else '%s · %s, según el SII' % (que, _minuscula(CONCEPTOS[f['libro']][concepto][0]))
 
 
-def clave_codigo(libro, codigo):
-    return '%s|%s' % (libro, L.norm_txt(codigo))
+TODOS = '*'  # lo que se reparte sin código vale igual para todos los programas
 
 
-def codigos(facturas, sii):
-    """Los códigos del libro, con lo que hace falta para repartirlos: {clave: {'libro', 'codigo', 'ids', 'base', 'cuota', 'meses',
-    'sociedades', 'clases' (cuántas facturas de cada concepto, según el SII), 'auto' (base y cuota de las que liquida quien compra)}}.
-    Apunta en cada línea su «clave» y su «clase» en el SII."""
+def clave_codigo(libro, codigo, programa=''):
+    """«R|21 es|3f2a…»: cada programa tiene sus códigos. Los que se confirmaron con la 0.2.48 no llevan programa: valían para todos."""
+    return '|'.join([libro, L.norm_txt(codigo)] + ([programa] if programa else []))
+
+
+def codigos(facturas, sii, programa_de=None):
+    """Los códigos del libro, con lo que hace falta para repartirlos: {clave: {'libro', 'codigo', 'ids', 'en' (cuántas facturas de cada
+    programa), 'base', 'cuota', 'meses', 'sociedades', 'clases' (cuántas facturas de cada concepto, según el SII), 'auto' (base y cuota
+    de las que liquida quien compra)}}. Apunta en cada línea su «clave» y su «clase» en el SII. programa_de: {formato: programa}."""
     out = {}
     for f in facturas:
-        visto = sii.busca(f)
+        visto, programa = sii.busca(f), (programa_de or {}).get(f.get('formato'), '')
         if f['abono'] is None or f.get('abono_sii'):
             f['abono_sii'], f['abono'] = True, (f['base'] or f['cuota']) < 0 or bool(visto) and (visto[5] or '').startswith('R')
         for p in f['partes']:
             cod = codigo_de(f, p, visto)
-            x = out.setdefault(clave_codigo(f['libro'], cod), {
-                'libro': f['libro'], 'codigo': cod, 'ids': set(), 'base': Decimal(0), 'cuota': Decimal(0), 'meses': set(),
+            p['clave'], p['clase'] = clave_codigo(f['libro'], cod, programa if p['codigo'] else TODOS), visto[0] if visto else ''
+            x = out.setdefault(p['clave'], {
+                'libro': f['libro'], 'codigo': cod, 'ids': set(), 'en': Counter(), 'base': Decimal(0), 'cuota': Decimal(0), 'meses': set(),
                 'sociedades': set(), 'clases': Counter(), 'auto': [0.0, 0.0], 'con_cuota': False, 'tipos': Counter()})
-            p['clave'], p['clase'] = clave_codigo(f['libro'], cod), visto[0] if visto else ''
             x['con_cuota'] = x['con_cuota'] or abs(p['cuota']) > 0.05
             if p['cuota']:
                 x['tipos'][tipo_de(_d(p['base']), _d(p['cuota']))] += abs(p['base'])
@@ -326,6 +360,7 @@ def codigos(facturas, sii):
             if f['id'] in x['ids']:
                 continue
             x['ids'].add(f['id'])
+            x['en'][programa] += 1
             x['meses'].add(f['mes'])
             x['sociedades'].add(f['nif_tit'])
             if visto:
@@ -343,9 +378,9 @@ def proponer(x):
     tipo = tipo_de(_d(x['auto'][0]), _d(x['auto'][1])) if x['auto'][1] else Decimal(21)
     if len(clases) == 1:
         clase, n = clases[0]
-        return clase, tipo, 'En el SII, %s: %s' % ('su única factura es' if n == 1 else 'sus %d facturas son' % n, _minuscula(CONCEPTOS[libro][clase][0]))
+        return clase, tipo, 'En el SII, %s: %s' % ('su única factura es' if n == 1 else 'sus %s facturas son' % _miles(n), _minuscula(CONCEPTOS[libro][clase][0]))
     if clases:  # el mismo código para cosas distintas: que decida cada factura
-        return 'sii', tipo, 'En el SII las hay de varias clases: ' + '; '.join('%d, %s' % (n, _minuscula(CONCEPTOS[libro][c][0])) for c, n in clases)
+        return 'sii', tipo, 'En el SII las hay de varias clases: ' + '; '.join('%s, %s' % (_miles(n), _minuscula(CONCEPTOS[libro][c][0])) for c, n in clases)
     if x['con_cuota']:
         return ('general' if libro == 'E' else 'interior'), tipo, 'Lleva IVA y aún no está en el SII'
     for patron, concepto in ((r'\b(isp|inversion|reverse|rc)\b', 'isp'), (r'\b(ue|ce|intra\w*|eu|ec)\b', 'ue'), (r'\b(export\w*)\b', 'export')):
@@ -359,7 +394,7 @@ def reparto(codigos, guardado):
     'confirmado', 'motivo', 'propuesto'}}."""
     out = {}
     for k, x in codigos.items():
-        g = guardado['reparto'].get(k)
+        g = guardado['reparto'].get(k) or guardado['reparto'].get(k.rsplit('|', 1)[0])  # el de su programa o el de la 0.2.48
         propuesto, tipo, motivo = proponer(x)
         out[k] = dict(x, concepto=g['concepto'] if g else propuesto, confirmado=bool(g), motivo=motivo, propuesto=propuesto,
                       habitual=x['tipos'].most_common(1)[0][0] if x['tipos'] else None,
@@ -544,9 +579,9 @@ def _ruta(cfg):
 
 
 def guardado(cfg):
-    """{'reparto': {clave: {concepto, tipo…}}, 'ajustes': {'nif|mes': […]}, 'grupo': {'sociedades', 'dominante'} o None}. Si el
-    fichero está pero no se puede leer, ValueError: así nunca se escribe encima."""
-    vacio = {'reparto': {}, 'ajustes': {}, 'grupo': None}
+    """{'reparto': {clave: {concepto, tipo…}}, 'programas': {id: …} (equivalencias.agrupar), 'ajustes': {'nif|mes': […]}, 'grupo':
+    {'sociedades', 'dominante'} o None}. Si el fichero está pero no se puede leer, ValueError: así nunca se escribe encima."""
+    vacio = {'reparto': {}, 'programas': {}, 'ajustes': {}, 'grupo': None}
     try:
         with open(_ruta(cfg), encoding='utf-8-sig') as f:
             d = json.load(f)
@@ -554,21 +589,28 @@ def guardado(cfg):
         return vacio
     except ValueError:
         d = None
-    if not isinstance(d, dict) or not isinstance(d.get('reparto', {}), dict) or not isinstance(d.get('ajustes', {}), dict):
+    if not isinstance(d, dict) or not all(isinstance(d.get(k, {}), dict) for k in ('reparto', 'programas', 'ajustes')):
         raise ValueError('No se puede leer el fichero del reparto del IVA, así que no se cambia. Está en «%s».' % _ruta(cfg))
     r = {k: v for k, v in d.get('reparto', {}).items() if isinstance(v, dict) and v.get('concepto') in CONCEPTOS.get(k[:1], ())}
-    return {'reparto': r, 'ajustes': d.get('ajustes', {}), 'grupo': d.get('grupo')}
+    return {'reparto': r, 'programas': {k: v for k, v in d.get('programas', {}).items() if isinstance(v, dict)},
+            'ajustes': d.get('ajustes', {}), 'grupo': d.get('grupo')}
 
 
 def _escribir(cfg, d):
     os.makedirs(E.carpeta(cfg), exist_ok=True)
-    E._escribir(_ruta(cfg), dict({'version': 1}, **d))
+    E._escribir(_ruta(cfg), dict({'version': 2}, **d))
 
 
 def confirmar(cfg, decisiones):
     """Guarda a qué concepto va cada código: [{'clave', 'codigo', 'concepto', 'tipo'}]. Con concepto None, deja de estar
     confirmado. Devuelve cuántos ha cambiado."""
+    from controlsii import equivalencias as Q
     d, n = guardado(cfg), 0
+    progs = programas(leer(cfg), d)
+    for k in [k for k in d['reparto'] if k.count('|') == 1]:  # los de la 0.2.48 pasan a cada uno de los programas que hay
+        x = d['reparto'].pop(k)
+        for p in (*progs, TODOS):
+            d['reparto'].setdefault('%s|%s' % (k, p), x)
     for x in decisiones:
         k = str(x.get('clave') or '')
         if k[:2] not in ('E|', 'R|'):
@@ -577,17 +619,17 @@ def confirmar(cfg, decisiones):
             n += d['reparto'].pop(k, None) is not None
             continue
         if x['concepto'] not in CONCEPTOS[k[0]]:
-            raise ValueError('Elige a qué casillas va «%s».' % x.get('codigo', k[2:]))
+            raise ValueError('Elige a qué casillas va «%s».' % (x.get('codigo') or k.split('|')[1]))
         tipo = None
         if CONCEPTOS[k[0]][x['concepto']][1]:
             tipo = L.importe(x.get('tipo')) if x.get('tipo') not in (None, '') else 21.0
             if tipo is None or not 0 < tipo <= 100:
                 raise ValueError('El tipo con el que te autoliquidas tiene que ser un porcentaje: 21, 10 o 4.')
-        d['reparto'][k] = {'codigo': str(x.get('codigo') or k[2:])[:80], 'concepto': x['concepto'], 'tipo': tipo,
+        d['reparto'][k] = {'codigo': str(x.get('codigo') or k.split('|')[1])[:80], 'concepto': x['concepto'], 'tipo': tipo,
                            'cuando': date.today().isoformat(), 'usuario': E.quien()['usuario']}
         n += 1
-    if n:
-        _escribir(cfg, d)
+    if n:  # con sus programas: si mañana cambian los ficheros, sus códigos siguen siendo los mismos
+        _escribir(cfg, dict(d, programas=Q.para_guardar(progs)))
     return n
 
 
@@ -673,9 +715,11 @@ def _cuantas(n, una='factura', varias='facturas'):
 
 def _datos(cfg, dir_cons):
     """Lo común a todas las pantallas: (libros, facturas por sociedad y mes, meses, SII, códigos ya repartidos, lo guardado). Se
-    guarda en memoria mientras no cambien los libros ni lo descargado."""
+    guarda en memoria mientras no cambien los libros, sus programas ni lo descargado."""
+    from controlsii import equivalencias as Q
     d, g = leer(cfg), guardado(cfg)
-    clave = d['firma'], dir_cons
+    programa_de = Q.de_cada_formato(programas(d, g))
+    clave = d['firma'], dir_cons, tuple(sorted(programa_de.items()))
     with _cerrojo:
         if _visto.get('clave') != clave:
             _visto['clave'], ms, por = None, meses(d['facturas']), defaultdict(list)
@@ -683,7 +727,7 @@ def _datos(cfg, dir_cons):
                 por[f['nif_tit'], f['mes']].append(f)
             sii = Sii(dir_cons, ms)
             _por_tipos(d['facturas'], sii, dir_cons)
-            _visto.update(clave=clave, datos=(por, ms, sii, codigos(d['facturas'], sii)))
+            _visto.update(clave=clave, datos=(por, ms, sii, codigos(d['facturas'], sii, programa_de)))
         por, ms, sii, cods = _visto['datos']
     return d, por, ms, sii, reparto(cods, g), g
 
@@ -697,19 +741,23 @@ def _una(nif, mes, por, cods, del_sii, g):
     fs, en_grupo = por.get((nif, mes)) or [], _en_grupo(g, nif)
     aj = ajustes_de(g, nif, mes) if en_grupo else ()
     r, c = calcular(fs, cods, aj), comprobar(fs, cods, del_sii.get(nif) or {})
-    compras = c['recibidas']  # lo deducido, como lo tiene el SII: caza el IVA que no se puede deducir y la prorrata sin aplicar
-    compras['deducible'] = r['deducible'] - _ajustado(aj, (60, 61))
-    compras['dif_deducible'] = compras['deducible'] - _d(compras['sii'].get('deducible'))
-    compras['ok_deducible'] = _redondeo(abs(compras['dif_deducible']), compras['facturas'], compras['sii']['facturas'])
-    cuadra = all(x['ok'] for x in c.values()) and compras['ok_deducible']
+    # y lo que se paga y lo que se deduce: las facturas pueden cuadrar y estar mal repartidas (una compra a la UE como si fuera de aquí,
+    # una venta a ninguna casilla, el IVA que no se puede deducir, la prorrata sin aplicar…)
+    ventas, compras = c['emitidas'], c['recibidas']
+    totales = {'devengado': (r['devengado'], _d(ventas['sii'].get('devengado')) + _d(compras['sii'].get('devengado')), (ventas, compras)),
+               'deducible': (r['deducible'] - _ajustado(aj, (60, 61)), _d(compras['sii'].get('deducible')), (compras,))}
+    totales = {k: {'libro': a, 'sii': b, 'ok': _redondeo(abs(a - b), sum(x['facturas'] for x in xs), sum(x['sii']['facturas'] for x in xs))}
+               for k, (a, b, xs) in totales.items()}
+    cuadra = all(x['ok'] for x in (*c.values(), *totales.values()))
     hay = bool(fs) or any(x['sii']['facturas'] for x in c.values())
-    return dict(r, facturas=len(fs), grupo=en_grupo, comprobacion=c, cuadra=cuadra,
+    return dict(r, facturas=len(fs), grupo=en_grupo, comprobacion=c, totales=totales, cuadra=cuadra,
                 estado='vacia' if not hay else 'lista' if cuadra and not r['sin_confirmar'] else 'revisar')
 
 
-def _no_cuadra(c):
-    """En qué no coinciden el libro y el SII, en una frase por libro."""
-    out = []
+def _no_cuadra(x):
+    """En qué no coinciden el libro y el SII de una sociedad (_una), en una frase por libro. Lo que se paga y lo que se deduce, solo si
+    sus facturas cuadran: si no, ya se sabe por qué."""
+    out, c, t = [], x['comprobacion'], x['totales']
     for lib, x in c.items():
         if x['ok']:
             continue
@@ -720,10 +768,32 @@ def _no_cuadra(c):
             continue
         difs = ['%s %s de %s' % (_eur(abs(v)), 'más' if v > 0 else 'menos', q) for v, q in ((x['dif_base'], 'base'), (x['dif_cuota'], 'IVA')) if abs(v) > TOL]
         out.append('%s: el libro tiene %s%s' % (LIBROS[lib], ' y '.join(difs), '' if n == s else ' (%s, y %s en el SII)' % (_cuantas(n), _miles(s))))
-    x = c['recibidas']
-    if x['ok'] and not x['ok_deducible']:
-        out.append('El IVA deducible es %s en el libro y %s en el SII' % (_eur(x['deducible']), _eur(_d(x['sii'].get('deducible')))))
+    for k, libros in _TOTALES.items():
+        if all(c[lib]['ok'] for lib in libros) and not t[k]['ok']:
+            out.append('El IVA %s es %s en el libro y %s en el SII' % (k, _eur(t[k]['libro']), _eur(t[k]['sii'])))
     return '. '.join(out)
+
+
+_TOTALES = {'devengado': ('emitidas', 'recibidas'), 'deducible': ('recibidas',)}  # de qué libros sale cada uno
+
+
+def _por_decir(d, progs, sociedades):
+    """Los avisos de lo que no se lee de los libros hasta que la persona lo diga en «Equivalencias»."""
+    from controlsii import equivalencias as Q
+    nombre, out = Q.nombres(progs, sociedades), []
+    for k, p in progs.items():
+        falta = Q.por_decir([x for x in d['formatos'] if x['firma'] in p['formatos']])
+        falta = {k: list(OrderedDict.fromkeys(xs)) for k, xs in falta.items()}  # «Emitidas.xlsx», en la carpeta de cada sociedad
+        cita = lambda xs: ', '.join('«%s»' % x for x in xs[:3]) + (' y %d más' % (len(xs) - 3) if len(xs) > 3 else '')  # noqa: E731
+        for que, xs, titulo, detalle in [
+                ('columnas', falta['columnas'], 'Un libro de un formato nuevo: %s' if len(falta['columnas']) == 1 else 'Libros de un formato nuevo: %s',
+                 'Repasa qué es cada columna y desde entonces se lee solo'),
+                ('documentos', falta['libros'], 'No sé si es el libro de ventas o el de compras: %s', 'No cuenta hasta que lo digas'),
+                ('documentos', falta['documentos'], 'No sé si son ventas o compras: %s', 'Son documentos de %s y no cuentan hasta que lo digas' % nombre[k]),
+                ('sociedades', falta['sociedades'], 'No sé de qué sociedad son: %s', 'Son nombres de %s y sus facturas no cuentan hasta que lo digas' % nombre[k])]:
+            if xs:
+                out.append({'clase': 'p-aviso', 'titulo': titulo % cita(xs), 'detalle': detalle, 'va': 'equivalencias', 'programa': k, 'que': que})
+    return out + [{'clase': 'p-aviso', 'titulo': 'No puedo leer «%s»' % n['fichero'], 'detalle': n['motivo'], 'va': ''} for n in d['nuevos'] if not n['formato']]
 
 
 def resumen(cfg, dir_cons, mes=None, hoy=None):
@@ -733,28 +803,29 @@ def resumen(cfg, dir_cons, mes=None, hoy=None):
     from controlsii.cruce import festivos_nacionales
     hoy = hoy or date.today()
     d, por, ms, _, cods, g = _datos(cfg, dir_cons)
+    por_decir = _por_decir(d, programas(d, g), cfg['sociedades'])
     if not ms:
-        return {'meses': [], 'nuevos': d['nuevos']}
+        return {'meses': [], 'avisos': por_decir}
     mes = mes if mes in ms else mes_propuesto(ms, hoy)
     antes, sumas = _mes_antes(mes), indice.sumas_del_mes(dir_cons, mes)
     socs, avisos, pendientes = [], [], set()
     for s in cfg['sociedades']:
         x = _una(s['nif'], mes, por, cods, sumas, g)
         pendientes |= x['sin_confirmar']
+        no_cuadra = _no_cuadra(x)
         x = dict({k: x[k] for k in ('devengado', 'deducible', 'resultado', 'facturas', 'grupo', 'cuadra', 'estado', 'comprobacion')},
                  nif=s['nif'], nombre=s['nombre'], dominante=s['nif'] == (g['grupo'] or {}).get('dominante'),
                  antes=calcular(por.get((s['nif'], antes)) or [], cods, ajustes_de(g, s['nif'], antes) if x['grupo'] else ())['resultado'])
         if not x['cuadra']:
-            avisos.append({'clase': 'p-mal', 'titulo': '%s: el libro y el SII no cuadran' % s['nombre'], 'detalle': _no_cuadra(x['comprobacion']),
+            avisos.append({'clase': 'p-mal', 'titulo': '%s: el libro y el SII no cuadran' % s['nombre'], 'detalle': no_cuadra,
                            'va': 'sociedad', 'nif': s['nif']})
         socs.append(x)
     if pendientes:
+        suyos = {p for k in pendientes for p in cods[k]['en']}
         avisos.append({'clase': 'p-aviso', 'titulo': 'Un código de IVA por confirmar' if len(pendientes) == 1 else '%d códigos de IVA por confirmar' % len(pendientes),
-                       'detalle': 'Cuentan con lo que dice el SII de sus facturas. Se confirman una vez y valen para todos los meses', 'va': 'reparto'})
-    for n in d['nuevos']:
-        avisos.append({'clase': 'p-aviso', 'titulo': 'Un libro que todavía no sé leer: %s' % n['fichero'],
-                       'detalle': 'Compáralo una vez con el SII: ahí te pregunto por sus columnas', 'va': 'comparar'})
-    avisos += [{'clase': 'p-gris', 'titulo': a, 'detalle': '', 'va': ''} for a in d['avisos']]
+                       'detalle': 'Cuentan con lo que dice el SII de sus facturas. Se confirman una vez y valen para todos los meses', 'va': 'equivalencias',
+                       'programa': suyos.pop() if len(suyos) == 1 else '', 'que': 'codigos'})
+    avisos += por_decir + [{'clase': 'p-gris', 'titulo': a, 'detalle': '', 'va': ''} for a in d['avisos']]
     del_mes = Counter(f['separada'] for s in cfg['sociedades'] for f in por.get((s['nif'], mes)) or [] if f['libro'] == 'E')
     notas = ['%s de varios tipos de IVA %s en una sola línea de tu libro: %s con el desglose del SII.' % (
         _cuantas(del_mes['tipos'], 'venta', 'ventas'), *(('viene', 'se separa') if del_mes['tipos'] == 1 else ('vienen', 'se separan')))] if del_mes['tipos'] else []
@@ -765,7 +836,7 @@ def resumen(cfg, dir_cons, mes=None, hoy=None):
         notas.append('El resultado incluye los ajustes a mano de %s.' % _cuantas(con_ajustes, 'sociedad', 'sociedades'))
     limite = plazo(mes, festivos_nacionales({int(mes[:4]), int(mes[:4]) + 1}))
     suyas = [x for x in socs if x['grupo']] or socs
-    return {'meses': ms, 'nuevos': d['nuevos'], 'mes': mes, 'texto_mes': texto_mes(mes), 'mes_antes': texto_mes(antes) if antes in ms else '',
+    return {'meses': ms, 'mes': mes, 'texto_mes': texto_mes(mes), 'mes_antes': texto_mes(antes) if antes in ms else '',
             'sociedades': socs, 'avisos': avisos, 'grupo': g['grupo'], 'plazo': limite, 'quedan': (limite - hoy).days, 'pendientes': len(pendientes), 'notas': notas,
             'total': {k: sum((x[k] for x in suyas), Decimal(0)) for k in ('devengado', 'deducible', 'resultado', 'antes')}}
 
@@ -834,18 +905,23 @@ def _controles(nif, mes, x, por, cods, sii, dir_cons):
             suyas.append({'num': y['num'], 'nombre': y['nombre'], 'fecha': y['fecha'], 'base': y['base'] if y['base'] is not None else y['base_sii'],
                           'detalle': _otro_mes(y, nif, mes, por, sii) if y['que'] != 'distinta' else
                           'En el libro, %s y %s de IVA; en el SII, %s y %s' % tuple(_eur(y[k]) for k in ('base', 'cuota', 'base_sii', 'cuota_sii'))})
-        texto = next(t for t in _no_cuadra(x['comprobacion']).split('. ') if t.startswith(que))
+        texto = next(t for t in _no_cuadra(x).split('. ') if t.startswith(que))
         out.append({'clase': 'p-mal', 'titulo': '%s: el libro no cuadra con el SII' % que, 'detalle': _mayuscula(texto.split(': ', 1)[1]),
                     'facturas': suyas, 'va': ''})
-    compras = x['comprobacion']['recibidas']
-    if compras['ok'] and compras['facturas']:
-        bien, sii_ded = compras['ok_deducible'], _d(compras['sii'].get('deducible'))
-        out.append({'clase': 'p-ok' if bien else 'p-mal', 'facturas': [], 'va': '', 'titulo': 'El IVA deducible %s con el del SII' % (
-            'coincide' if bien else 'no coincide'), 'detalle': _eur(compras['deducible']) if bien else 'Son %s en el libro y %s en el SII. '
-            'El IVA que no se puede deducir va a «ninguna casilla» en el reparto, y la prorrata, en un ajuste' % (_eur(compras['deducible']), _eur(sii_ded))})
+    porque = {'devengado': 'Alguna compra a la UE o con inversión del sujeto pasivo va como si llevara IVA, o alguna venta, a ninguna casilla: '
+                           'míralo en «Equivalencias»',
+              'deducible': 'El IVA que no se puede deducir va a «ninguna casilla» en «Equivalencias», y la prorrata, en un ajuste'}
+    for k, libros in _TOTALES.items():
+        t, xs = x['totales'][k], [x['comprobacion'][lib] for lib in libros]
+        if all(c['ok'] for c in xs) and any(c['facturas'] for c in xs):
+            out.append({'clase': 'p-ok' if t['ok'] else 'p-mal', 'facturas': [], 'va': '', 'titulo': 'El IVA %s %s con el del SII' % (
+                k, 'coincide' if t['ok'] else 'no coincide'), 'detalle': _eur(t['libro']) if t['ok'] else 'Son %s en el libro y %s en el SII. %s' % (
+                _eur(t['libro']), _eur(t['sii']), porque[k])})
     n = len({p['clave'] for f in por.get((nif, mes)) or [] for p in f['partes']})
     k = len(x['sin_confirmar'])
-    out.append({'clase': 'p-aviso' if k else 'p-ok', 'facturas': [], 'va': 'reparto', 'detalle': 'Ver el reparto por casillas',
+    suyos = {p for c in x['sin_confirmar'] or {p['clave'] for f in por.get((nif, mes)) or [] for p in f['partes']} for p in cods[c]['en']}
+    out.append({'clase': 'p-aviso' if k else 'p-ok', 'facturas': [], 'va': 'equivalencias', 'detalle': 'Ver a qué casillas va cada código',
+                'programa': suyos.pop() if len(suyos) == 1 else '', 'que': 'codigos',
                 'titulo': ('Un código de IVA por confirmar' if k == 1 else '%d códigos de IVA por confirmar' % k) if k else
                 'Todos los códigos de IVA están confirmados' if n else 'No hay ningún código de IVA'})
     return out
@@ -896,17 +972,27 @@ def casillas_de(libro, concepto, tipos=()):
     return (_corchetes(*M[dev]) + ' y ' if CONCEPTOS['R'][concepto][1] else '') + _corchetes(*M[ded])
 
 
-def lista_reparto(cfg, dir_cons):
-    """La pantalla «Reparto por casillas»: cada código, lo que se propone y lo que está confirmado."""
+def con_grupo(g):
+    """¿Hay un grupo de IVA? Las casillas del 322 solo dicen algo a quien lo presenta."""
+    return bool((g['grupo'] or {}).get('sociedades'))
+
+
+def opciones(g):
+    """A qué puede ir un código de cada libro: [{'clave' (el concepto), 'texto', 'casillas', 'autoliquida'}]."""
+    return {lb: [{'clave': c, 'texto': t, 'casillas': casillas_de(lb, c) if con_grupo(g) else '', 'autoliquida': a} for c, (t, a) in cs.items()]
+            for lb, cs in CONCEPTOS.items()}
+
+
+def lista_reparto(cfg, dir_cons, programa=None):
+    """Los códigos de un programa contable (o de todos): a dónde va cada uno, lo que se propone y lo que está confirmado."""
     d, _, _, _, cods, g = _datos(cfg, dir_cons)
-    con = bool((g['grupo'] or {}).get('sociedades'))  # las casillas del 322 solo dicen algo a quien lo presenta
-    filas = [{'clave': k, 'libro': x['libro'], 'codigo': x['codigo'], 'facturas': len(x['ids']), 'base': x['base'], 'cuota': x['cuota'],
+    con = con_grupo(g)
+    filas = [{'clave': k, 'libro': x['libro'], 'codigo': x['codigo'], 'facturas': x['en'][programa] if programa else len(x['ids']), 'base': x['base'], 'cuota': x['cuota'],
               'concepto': x['concepto'], 'propuesto': x['propuesto'], 'tipo': x['tipo'], 'confirmado': x['confirmado'], 'motivo': x['motivo'],
               'texto': CONCEPTOS[x['libro']][x['concepto']][0], 'casillas': casillas_de(x['libro'], x['concepto'], x['tipos']) if con else '',
-              'autoliquida': CONCEPTOS[x['libro']][x['concepto']][1]} for k, x in cods.items()]
+              'autoliquida': CONCEPTOS[x['libro']][x['concepto']][1]} for k, x in cods.items() if not programa or x['en'][programa]]
     filas.sort(key=lambda x: (x['libro'], -x['facturas'], x['codigo']))
-    return {'filas': filas, 'casillas': con, 'sin_codigos': not any(p['codigo'] for f in d['facturas'] for p in f['partes']), 'opciones': {lb: [{'clave': c, 'texto': t, 'casillas': casillas_de(lb, c) if con else '', 'autoliquida': a}
-                                                              for c, (t, a) in cs.items()] for lb, cs in CONCEPTOS.items()}}
+    return {'filas': filas, 'sin_codigos': bool(filas) and all(x['clave'].endswith('|' + TODOS) for x in filas)}
 
 
 # ------------------------------------------------------------------ el Excel de una sociedad

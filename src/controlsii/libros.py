@@ -14,6 +14,7 @@ import re
 import unicodedata
 from collections import Counter, OrderedDict, defaultdict
 from datetime import date, datetime, timedelta
+from functools import lru_cache
 
 from controlsii import config as C
 from controlsii.nif import normalizar as nif_norm
@@ -87,7 +88,8 @@ CAMPOS = OrderedDict([
         'nombre sociedad', 'nombre empresa', 'subsidiary', 'legal entity'])),
 ])
 # la columna con el código de impuesto del programa (NetSuite, SAP, Business Central, Odoo…), para repartir el IVA por casillas
-# (iva.py). No va en CAMPOS: la comparación no la necesita y no hay que preguntar por ella
+# (iva.py). No va en CAMPOS: la comparación no la necesita y no pregunta por ella. Si el programa la llama de otra forma, se dice en
+# «Equivalencias»
 CODIGO_IVA = ['codigo iva', 'cod iva', 'codigo impuesto', 'cod impuesto', 'codigo impuestos', 'indicador iva', 'indicador impuestos',
               'indicador impuesto', 'ind impuestos', 'ii', 'tax code', 'vat code', 'tax item', 'impuestos', 'taxes', 'clave iva',
               'vat prod posting group', 'grupo registro iva prod', 'grupo contable iva prod', 'grupo iva producto', 'vat posting group']
@@ -112,7 +114,12 @@ TIPOS_RECARGO = (0.052, 0.014, 0.005, 0.0175, 0.0062, 0.026)  # recargo de equiv
 
 # ------------------------------------------------------------------ utilidades
 def norm_txt(s):
-    s = unicodedata.normalize('NFKD', str(s or '')).encode('ascii', 'ignore').decode().lower()
+    return _norm_txt(str(s or ''))
+
+
+@lru_cache(maxsize=32768)  # los mismos textos se miran muchas veces: nombres, tipos de documento, «0,00»…
+def _norm_txt(s):
+    s = unicodedata.normalize('NFKD', s).encode('ascii', 'ignore').decode().lower()
     s = s.replace('º', ' ').replace('°', ' ')
     s = re.sub(r'[^a-z0-9%]+', ' ', s)
     return re.sub(r'\s+', ' ', s).strip()
@@ -556,16 +563,16 @@ class Formato:
         self.mapa_sociedad = (perfil or {}).get('valores_sociedad', {})  # valor normalizado -> NIF o '-'
         self.soc_por_valor = None
         self.signos = dict((perfil or {}).get('signos', {}))  # {'E': 1 | -1, 'R': 1 | -1, 'cuota_E': …}
+        # lo que ha dicho la persona en «Equivalencias»: qué documentos son abonos (valor normalizado -> bool) y el título de la
+        # columna con el código de IVA ('' si no hay ninguna; None, si no lo ha dicho)
+        self.abonos = dict((perfil or {}).get('abonos', {}))
+        self.codigo_iva = (perfil or {}).get('codigo_iva')
         if perfil:
-            idx = {norm_txt(c): i for i, c in enumerate(self.cabecera)}
             self.columnas = {}
             for k, v in perfil['columnas'].items():
-                if isinstance(v, list):
-                    ids = [idx[norm_txt(x)] for x in v if norm_txt(x) in idx]
-                    if ids:
-                        self.columnas[k] = ids
-                elif norm_txt(v) in idx:
-                    self.columnas[k] = idx[norm_txt(v)]
+                ids = [i for i in map(self.columna_de, v if isinstance(v, list) else [v]) if i is not None]
+                if ids:
+                    self.columnas[k] = ids if isinstance(v, list) else ids[0]
             self.libro_defecto = perfil.get('libro')
         else:
             self.columnas = proponer_columnas(self.cabecera)
@@ -580,6 +587,24 @@ class Formato:
         self._tipos_de_netsuite()
         self._leer_titulo()
         self.fecha_us = self._fechas_us()
+
+    # --- las columnas se guardan por su título: el orden puede cambiar si se cuela una vacía
+    def _iguales(self, titulo):
+        return [i for i, c in enumerate(self.cabecera) if norm_txt(c) == norm_txt(titulo)]
+
+    def titulo_de(self, i):
+        """El título con el que se guarda una columna. Si hay varias iguales, todas menos la última llevan su número: «Importe#1». Las que no
+        tienen título, siempre."""
+        titulo, iguales = self.cabecera[i], self._iguales(self.cabecera[i])
+        return titulo if titulo and i == iguales[-1] else '%s#%d' % (titulo, iguales.index(i) + 1)
+
+    def columna_de(self, titulo):
+        """Dónde está la columna que se guardó con ese título (titulo_de), o None si ya no está."""
+        m = re.fullmatch(r'(.*)#(\d+)', str(titulo), re.S)
+        iguales = self._iguales(m.group(1)) if m else []
+        if (len(iguales) > 1 or m and not m.group(1)) and 1 <= int(m.group(2)) <= len(iguales):
+            return iguales[int(m.group(2)) - 1]
+        return (self._iguales(titulo) or [None])[-1]
 
     # --- comprobaciones con los datos (solo para un formato nuevo: el guardado ya lo confirmó el usuario)
     def _ids(self, campo):
@@ -865,7 +890,9 @@ class Formato:
         columnas; si no, sus facturas en el SII (indice: función que devuelve el de segun_el_sii)."""
         if 'libro' in self.columnas:
             return 'columna'
-        dicho = libro_recordado(self.ruta, self.hoja) or self.libro_del_titulo()
+        dicho = libro_recordado(self.ruta, self.hoja)
+        if dicho not in ('E', 'R'):  # «columna», si antes lo decía una que ya no se usa
+            dicho = self.libro_del_titulo()
         if dicho:
             return dicho
         segun = self.segun_el_sii('libro', indice() if indice else None).get('')
@@ -887,7 +914,7 @@ class Formato:
         return None
 
     def guardar(self, libro=None):
-        perfil = {'columnas': {k: ([self.cabecera[x] for x in i] if isinstance(i, list) else self.cabecera[i])
+        perfil = {'columnas': {k: ([self.titulo_de(x) for x in i] if isinstance(i, list) else self.titulo_de(i))
                                for k, i in self.columnas.items()},
                   'ejemplo_fichero': os.path.basename(self.ruta), 'guardado': date.today().isoformat()}
         if libro in ('E', 'R'):
@@ -900,6 +927,10 @@ class Formato:
             perfil['valores_sociedad'] = self.mapa_sociedad
         if self.signos:
             perfil['signos'] = self.signos
+        if self.abonos:
+            perfil['abonos'] = self.abonos
+        if self.codigo_iva is not None:
+            perfil['codigo_iva'] = self.codigo_iva
         guardar_perfil(self.firma, perfil)
 
 
@@ -963,6 +994,15 @@ def libro_de_valor(fmt, v):
     return fmt.mapa_libro.get(norm_txt(v)) or libro_de_texto(v)
 
 
+_ABONO = re.compile(r'credit|abono|rectificativ|refund|devoluci|corrective')
+
+
+def es_abono(fmt, v):
+    """¿Es un abono ese tipo de documento? Lo que haya dicho la persona o, si no, lo que diga su nombre."""
+    n = norm_txt(v)
+    return fmt.abonos.get(n, bool(_ABONO.search(n)))
+
+
 def _es_etiqueta(numero):
     """«IVA 21,00% VENTAS (NACIONAL) - CRITERIO DEVENGO» (Sage 50): el título de un subtotal, no un nº de factura."""
     return len(numero) > 30 or len(re.findall(r'[^\W\d_]{2,}', numero)) >= 3
@@ -985,7 +1025,10 @@ def _separar_recargo(ls):
 
 
 def columna_codigo(fmt):
-    """La columna con el código de impuesto del programa, o None si el libro no lo trae."""
+    """La columna con el código de impuesto del programa, o None si el libro no lo trae: la que haya dicho la persona o, si no, la que lo
+    parezca por su título."""
+    if fmt.codigo_iva is not None:
+        return fmt.columna_de(fmt.codigo_iva) if fmt.codigo_iva else None
     usadas = {i for k, v in fmt.columnas.items() if k != 'tipo' for i in (v if isinstance(v, list) else [v])}
     cab = {i: norm_cab(c) for i, c in enumerate(fmt.cabecera) if c and i not in usadas}
     for s in CODIGO_IVA:
@@ -1031,21 +1074,13 @@ def _partes(ls):
     return out
 
 
-def _filas_vacias(fmt):
-    """Qué filas del fichero no dicen nada o son un total. Se mira una vez: el libro de un grupo se lee una vez por sociedad."""
-    k = repr(sorted(fmt.columnas.items()))
-    if getattr(fmt, '_vacias', (None,))[0] != k:
-        fmt._vacias = k, [not any(v not in (None, '') for v in f) or es_fila_total(f, fmt.columnas) for f in fmt.filas]
-    return fmt._vacias[1]
-
-
-def extraer(fmt, libro, sociedad, con_partes=False):
-    """Facturas del fichero, ya agrupadas (una por nº de factura y NIF). libro: 'E', 'R' o 'columna'.
-    sociedad: {'nif', 'nombre'}; si el fichero trae una columna de sociedad, solo se leen sus filas.
-    con_partes (para el IVA): cada factura lleva además sus líneas («partes»: código de impuesto, base, cuota y recargo), su mes
-    y lo que dice la columna de emitida o recibida («documento»: «Nota de crédito»…). Devuelve (facturas, avisos)."""
-    col = fmt.columnas
-    nif_titular = sociedad['nif']
+def lineas_de(fmt):
+    """Las filas del fichero que llevan importes, ya entendidas, sean de la sociedad que sean: ([(nº de fila, fila, base, cuota, recargo,
+    total, número, número del proveedor, los demás datos)], cuántas se quedan fuera por no llevar número). Se mira una vez: el libro de
+    un grupo se lee una vez por sociedad."""
+    k, col = repr(sorted(fmt.columnas.items())), fmt.columnas
+    if getattr(fmt, '_lineas', (None,))[0] == k:
+        return fmt._lineas[1]
 
     def celda(f, k):
         i = col.get(k)
@@ -1062,15 +1097,10 @@ def extraer(fmt, libro, sociedad, con_partes=False):
         return sum(vals) if vals else None
 
     claves_cab = {norm_txt(c) for c in fmt.cabecera if norm_txt(c)}
-    signo_cuota = {lb: fmt.signo_cuota(lb, libro) for lb in 'ER'}  # una vez: recorren el fichero entero
-    signo_base = {lb: fmt.signo_base(lb, libro) for lb in 'ER'}
-    lineas, avisos = [], []
-    i_codigo = columna_codigo(fmt) if con_partes else None
-    sin_num = otras = ignoradas = autofacturas = 0
-    desconocidos = defaultdict(int)
-    anterior = None  # la última línea leída: las siguientes de la misma factura pueden dejar en blanco sus datos
-    for (n, f), vacia in zip(enumerate(fmt.filas, start=fmt.ifila + 2), _filas_vacias(fmt)):
-        if vacia:
+    out, sin_num = [], 0
+    anterior = None  # la línea de encima: las siguientes de la misma factura pueden dejar en blanco sus datos
+    for n, f in enumerate(fmt.filas, start=fmt.ifila + 2):
+        if not any(v not in (None, '') for v in f) or es_fila_total(f, col):
             anterior = None
             continue
         base, cuota, recargo = suma(f, 'base'), suma(f, 'cuota'), suma(f, 'recargo')
@@ -1091,12 +1121,33 @@ def extraer(fmt, libro, sociedad, con_partes=False):
                 sin_num += 1
                 continue
             # otra línea (otro tipo de IVA) de la factura de arriba, con el número y los demás datos en blanco
-            numero, num_prov = anterior['_numero'], anterior['_num_prov']
-            datos = {k: v if v not in (None, '') else anterior['_datos'][k] for k, v in datos.items()}
+            numero, num_prov, suyos = anterior
+            datos = {k: v if v not in (None, '') else suyos[k] for k, v in datos.items()}
         elif not datos['nif'] and fmt.fecha(datos['fx']) is None and fmt.fecha(datos['fc']) is None and \
                 _es_etiqueta(numero or num_prov):
             anterior = None
             continue
+        anterior = numero, num_prov, datos
+        out.append((n, f, base, cuota, recargo, total, numero, num_prov, datos))
+    fmt._lineas = k, (out, sin_num)
+    return out, sin_num
+
+
+def extraer(fmt, libro, sociedad, con_partes=False):
+    """Facturas del fichero, ya agrupadas (una por nº de factura y NIF). libro: 'E', 'R' o 'columna'.
+    sociedad: {'nif', 'nombre'}; si el fichero trae una columna de sociedad, solo se leen sus filas.
+    con_partes (para el IVA): cada factura lleva además sus líneas («partes»: código de impuesto, base, cuota y recargo), su mes
+    y lo que dice la columna de emitida o recibida («documento»: «Nota de crédito»…). Devuelve (facturas, avisos)."""
+    col = fmt.columnas
+    nif_titular = sociedad['nif']
+    signo_cuota = {lb: fmt.signo_cuota(lb, libro) for lb in 'ER'}  # una vez: recorren el fichero entero
+    signo_base = {lb: fmt.signo_base(lb, libro) for lb in 'ER'}
+    lineas, avisos = [], []
+    i_codigo = columna_codigo(fmt) if con_partes else None
+    otras = ignoradas = autofacturas = 0
+    desconocidos = defaultdict(int)
+    del_fichero, sin_num = lineas_de(fmt)
+    for n, f, base, cuota, recargo, total, numero, num_prov, datos in del_fichero:
         if 'sociedad' in col:
             v = datos['sociedad']
             if fmt.soc_por_valor is not None:
@@ -1119,7 +1170,6 @@ def extraer(fmt, libro, sociedad, con_partes=False):
             nif = pais + nif  # Odoo: «Identificación» sin el prefijo y el país aparte
         if nif and nif == nif_titular:
             autofacturas += 1  # autofactura, con los datos de la propia empresa (Business Central)
-            anterior = None
             continue
         if lb == 'R' and num_prov:
             num, alt = num_prov, numero  # en recibidas vale el número del proveedor (no el interno)
@@ -1137,12 +1187,10 @@ def extraer(fmt, libro, sociedad, con_partes=False):
         fx, fc = fmt.fecha(datos['fx']), fmt.fecha(datos['fc'])
         linea = {'fila': n, 'libro': lb, 'numero': num, 'numero_alt': alt, 'fecha': fx or fc, 'f_contab': fc,
                  'fecha_real': fx is not None, 'nif': nif, 'nombre': datos['nombre'], 'base': base or 0.0,
-                 'cuota': cuota or 0.0, 'recargo': recargo or 0.0, 'total': total,
-                 '_numero': numero, '_num_prov': num_prov, '_datos': datos}
+                 'cuota': cuota or 0.0, 'recargo': recargo or 0.0, 'total': total, 'documento': _texto(datos['libro'])}
         if con_partes:
             linea['pares'], linea['codigo'] = pares, _texto(f[i_codigo]) if i_codigo is not None and i_codigo < len(f) else ''
         lineas.append(linea)
-        anterior = linea
     if sin_num:
         avisos.append('%d fila(s) con importes pero sin nº de factura (totales o subtotales): no se han tenido en cuenta.' % sin_num)
     for v, k in desconocidos.items():
@@ -1161,7 +1209,7 @@ def extraer(fmt, libro, sociedad, con_partes=False):
     for l in lineas:
         k = (l['libro'], num_factura_norm(l['numero']), l['nif'])
         if con_partes:  # el abono puede llevar el número de su factura: cada mes y cada documento, por su lado
-            k += (mes_iva(l), _texto(l['_datos']['libro']))
+            k += (mes_iva(l), l['documento'])
         grupos.setdefault(k, []).append(l)
     facturas = []
     for (lb, norm, nif, *aparte), ls in grupos.items():

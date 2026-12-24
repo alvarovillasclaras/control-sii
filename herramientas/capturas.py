@@ -50,16 +50,16 @@ E.quien = lambda: {'pc': 'PC-FISCAL', 'usuario': 'Ana'}  # quien descarga, inven
 E.documentos = lambda: os.path.join(DEMO, 'luis', 'Documentos')
 CARPETA_LUIS = r'C:\Users\luis\Arbea\Fiscal - Documentos\Control SII'  # la que se ve en pantalla
 SALIDA = os.path.join(RAIZ, 'docs', 'capturas')
-PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'intragrupo', 'iva', 'iva-casillas', 'cartas-ficha', 'sociedades', 'ayuda-sii',
-             'equipo', 'unirse']
+PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'intragrupo', 'iva', 'iva-casillas', 'equivalencias', 'cartas-ficha', 'sociedades',
+             'ayuda-sii', 'equipo', 'unirse']
 # solo si se piden (para revisar avisos, no van al README): el de consulta mientras descarga el otro ordenador, el
 # que descargaba antes cuando otro ha tomado el relevo, qué sociedades descargar, la descarga esperando los
 # certificados, creando el Excel consolidado del final, terminada o vista desde el Inicio, el resto del Inicio, el
 # resultado de la última descarga, la primera pregunta de «Enviar un problema», la ayuda del programa, una búsqueda en
-# toda la ayuda, las facturas ya revisadas, la lista de quienes preguntan por el 347 y el reparto del IVA por casillas
+# toda la ayuda, las facturas ya revisadas, la lista de quienes preguntan por el 347 y la lista de programas contables
 EXTRAS = ['descargando', 'relevo', 'inicio-abajo', 'descarga-ultima', 'descarga-elegir', 'descarga-espera', 'descarga-excel',
           'descarga-fin', 'descarga-resultado', 'descarga-inicio', 'problema', 'problema-salir', 'ayuda', 'ayuda-carpetas',
-          'ayuda-buscar', 'comparar-revisadas', 'cartas', 'iva-reparto']
+          'ayuda-buscar', 'comparar-revisadas', 'cartas', 'equivalencias-lista']
 HOY = date.today()
 CERRADO = (HOY.replace(day=1) - timedelta(days=1 if HOY.day >= 16 else 32)).replace(day=1)  # último mes cerrado
 MESES = list(range(1, CERRADO.month + 1)) if CERRADO.year == HOY.year else list(range(1, 13))
@@ -103,7 +103,7 @@ PROVEEDORES = ['Transportes Valdemar, S.A.', 'Suministros Industriales Ebro, S.L
                'Seguridad Atalaya, S.L.']
 NIF_EXT = {n: cif('A' if n.endswith('S.A.') else 'B', '002%04d' % i) for i, n in enumerate(CLIENTES + PROVEEDORES, 1)}
 # el programa contable de cada sociedad (formatos de tests/formatos_erp.py), para que la comparación lea de todo
-FORMATO_LIBRO = {0: 'aeat', 1: 'sage50', 2: 'holded', 3: 'odoo', 4: 'bc', 5: 'contasol', 6: 'netsuite'}
+FORMATO_LIBRO = {0: 'aeat', 1: 'sage50', 2: 'holded', 3: 'odoo', 4: 'netsuite', 5: 'contasol', 6: 'bc'}
 
 
 def numero(fmt, n):
@@ -572,7 +572,8 @@ def grabar(cfg):
     clave = peticiones_347(cfg)
     lista = a.respuestas347(ANIO)
     mes, logistica = iva_del_mes(cfg), GRUPO[1][1]
-    grabado['iva'] = {'mes': a.iva_mes(mes), 'nif': logistica, 'ficha': a.iva_sociedad(logistica, mes), 'reparto': a.iva_reparto()}
+    grabado['iva'] = {'mes': a.iva_mes(mes), 'nif': logistica, 'ficha': a.iva_sociedad(logistica, mes)}
+    grabado['equivalencias'] = a.equivalencias()
     grabado['r347'] = {'clave': clave, 'lista': lista, 'fichas': {f['clave']: a.ficha347(f['clave']) for f in lista['filas']}}
     return grabado
 
@@ -615,7 +616,7 @@ window.pywebview = { api: {
   opciones_datos: () => copia(DEMO.opciones), facturas: () => copia(DEMO.facturas),
   intragrupo: () => copia(DEMO.intragrupo), comparacion: () => copia(DEMO.comparacion),
   estadisticas: () => copia(DEMO.estadisticas),
-  iva_mes: () => copia(DEMO.iva.mes), iva_sociedad: () => copia(DEMO.iva.ficha), iva_reparto: () => copia(DEMO.iva.reparto),
+  iva_mes: () => copia(DEMO.iva.mes), iva_sociedad: () => copia(DEMO.iva.ficha), equivalencias: () => copia(DEMO.equivalencias),
   respuestas347: () => copia(DEMO.r347.lista), ficha347: (k) => copia(DEMO.r347.fichas[k]),
   marcar_revisadas: (claves, si, nota) => {  // como revisadas.py, sobre los datos de la captura
     const c = DEMO.comparacion;
@@ -704,11 +705,15 @@ setTimeout(async () => {
     }
     return;
   }
-  if (PANTALLA.startsWith('iva')) {  // el mes, las casillas de una sociedad o el reparto de los códigos
+  if (PANTALLA.startsWith('iva')) {  // el mes o las casillas de una sociedad
     await ir('iva', 'vista');
     await new Promise((r) => setTimeout(r, 50));
     if (PANTALLA === 'iva-casillas') await sociedadIva(DEMO.iva.nif);
-    if (PANTALLA === 'iva-reparto') repartoIva();
+    return;
+  }
+  if (PANTALLA.startsWith('equivalencias')) {  // la ficha del programa que tiene un código por confirmar, o la lista
+    if (PANTALLA === 'equivalencias') estado.eq.pide = { id: DEMO.equivalencias.programas.find((p) => p.nombre === 'NetSuite').id, que: 'codigos' };
+    await ir('equivalencias', 'vista');
     return;
   }
   if (PANTALLA === 'cartas-ficha') {  // un proveedor que pregunta: con una factura en otro trimestre y otra que falta

@@ -127,6 +127,23 @@ def test_libro_de_grupo_reparte_por_sociedad_y_corrige_signo(tmp_path):
     assert any('negativo' in a for a in avisos)
 
 
+def test_la_segunda_linea_en_blanco_es_de_la_factura_de_encima_aunque_sea_de_otra_sociedad(tmp_path):
+    """El libro de un grupo que deja en blanco los datos de la segunda línea de cada factura (otro tipo de IVA)."""
+    vacios = [None] * 6
+    fmt = L.Formato(_xlsx(tmp_path / 'Facturas emitidas.xlsx', [
+        ['Empresa', 'Nº Factura', 'Fecha', 'NIF', 'Nombre', 'Tipo', 'Base', 'Cuota'],
+        [SOC_A['nif'], 'A-1', '02/10/2026', CLI, 'CLIENTE', 'Venta', 100, 21], vacios + [10, 1],
+        [SOC_B['nif'], 'B-1', '02/10/2026', CLI, 'CLIENTE', 'Venta', 200, 42], vacios + [20, 2],
+        [SOC_A['nif'], 'X', '02/10/2026', CLI, 'CLIENTE', 'Asiento', 5, 1], vacios + [3, 0.3],
+        [SOC_A['nif'], 'A-2', '03/10/2026', CLI, 'CLIENTE', 'Venta', 50, 10.5]]))
+    fmt.columnas.update(sociedad=0, libro=5)
+    fmt.mapa_libro['asiento'] = '-'
+    leido = {s['nif']: L.extraer(fmt, 'columna', s) for s in (SOC_A, SOC_B)}
+    assert [(f['numero'], f['base'], f['cuota']) for f in leido[SOC_A['nif']][0]] == [('A-1', 110, 22), ('A-2', 50, 10.5)]
+    assert [(f['numero'], f['base'], f['cuota']) for f in leido[SOC_B['nif']][0]] == [('B-1', 220, 44)]
+    assert leido[SOC_A['nif']][1] == ['2 fila(s) que no son facturas (según tu indicación) no se han leído.'] and leido[SOC_B['nif']][1] == []
+
+
 def test_la_base_puede_venir_con_el_signo_contrario_al_total(tmp_path):
     """Un listado sacado de los apuntes contables: el ingreso o el gasto y su IVA van a un lado, y el cliente o el
     proveedor al otro. Manda el signo del total, que es el que dice si es una factura o un abono."""

@@ -226,12 +226,13 @@ def test_el_codigo_confirmado_manda_y_se_puede_soltar(tmp_path, monkeypatch):
 def test_solo_se_leen_los_formatos_que_ya_conoce_la_comparacion(tmp_path, monkeypatch):
     cfg, cons = montar(tmp_path, monkeypatch, 'sage50', compara=False)
     r = V.resumen(cfg, cons)
-    assert r['meses'] == [] and len(r['nuevos']) == 2 and 'formato nuevo' in r['nuevos'][0]['motivo']
+    aviso, = r['avisos']
+    assert r['meses'] == [] and aviso['titulo'] == 'Libros de un formato nuevo: «IVA repercutido.xlsx», «IVA soportado.xlsx»' and aviso['que'] == 'columnas'
     CMP.ejecutar(cfg, hoy=B.HOY)
     assert V.resumen(cfg, cons)['meses'] == ['2026/11', '2026/12']
     for f in os.listdir(os.path.join(cfg['rutas']['libros_contables'], B.SOC['carpeta'])):
         os.remove(os.path.join(cfg['rutas']['libros_contables'], B.SOC['carpeta'], f))
-    assert V.resumen(cfg, cons) == {'meses': [], 'nuevos': []}
+    assert V.resumen(cfg, cons) == {'meses': [], 'avisos': []}
 
 
 def test_el_mismo_libro_dos_veces_cuenta_una(tmp_path, monkeypatch):
@@ -258,11 +259,11 @@ def test_cuadra_con_el_sii_o_dice_que_facturas_lo_explican(tmp_path, monkeypatch
     V.poner_grupo(cfg, [SOC], SOC)
     r = V.resumen(cfg, cons, MES, hoy=B.HOY)
     s = r['sociedades'][0]
-    assert not s['cuadra'] and s['estado'] == 'revisar' and [a['va'] for a in r['avisos']] == ['sociedad', 'reparto']
+    assert not s['cuadra'] and s['estado'] == 'revisar' and [a['va'] for a in r['avisos']] == ['sociedad', 'equivalencias']
     assert r['avisos'][0]['detalle'] == ('Ventas: el libro tiene 100,00 € más de base y 120,75 € más de IVA. '
                                          'Compras: el libro tiene 220,00 € menos de base y 46,20 € menos de IVA')
     f = V.ficha(cfg, cons, SOC, MES)
-    ventas, compras, codigos = f['controles']  # lo deducible, ni se mira: las compras ya no cuadran
+    ventas, compras, codigos = f['controles']  # lo devengado y lo deducible, ni se mira: las facturas ya no cuadran
     assert {(x['num'], x['detalle']) for x in ventas['facturas']} == {
         ('FV26-0106', 'En el libro, 950,00 € y 199,50 € de IVA; en el SII, 950,00 € y 99,75 €'), ('FV26-0107', 'No está en el SII'),
         ('FV26-0109', 'No está en tu libro')}
@@ -324,7 +325,7 @@ def test_el_iva_que_no_se_puede_deducir_se_ve(tmp_path, monkeypatch):
         f.write('\r\n'.join([lineas[0], ';'.join(celdas)]) + '\r\n')
     r = V.resumen(cfg, cons, MES)
     assert r['sociedades'][0]['estado'] == 'revisar' and r['avisos'][0]['detalle'] == 'El IVA deducible es 210,00 € en el libro y 105,00 € en el SII'
-    assert [c['clase'] for c in V.ficha(cfg, cons, SOC, MES)['controles']] == ['p-ok', 'p-ok', 'p-mal', 'p-ok']
+    assert [c['clase'] for c in V.ficha(cfg, cons, SOC, MES)['controles']] == ['p-ok', 'p-ok', 'p-ok', 'p-mal', 'p-ok']
     V.ajustar(cfg, SOC, MES, 46, '-105', 'Solo se deduce la mitad')
     assert V.resumen(cfg, cons, MES)['sociedades'][0]['estado'] == 'lista'
 
@@ -429,8 +430,8 @@ def test_la_ventana_de_principio_a_fin(tmp_path, monkeypatch):
     r = v.iva_mes()
     assert r['ok'] and r['puede'] and r['mes'] == MES and r['texto_mes'] == 'noviembre de 2026' and isinstance(r['total']['resultado'], float)
     assert v.iva_grupo([SOC], SOC) == {'ok': True}
-    q = v.iva_reparto()
-    assert v.iva_confirmar(q['filas'])['cambiados'] == len(q['filas']) and v.iva_mes(MES)['pendientes'] == 0
+    codigos = v.equivalencias()['programas'][0]['codigos']
+    assert v.iva_confirmar(codigos)['cambiados'] == len(codigos) and v.iva_mes(MES)['pendientes'] == 0
     f = v.iva_sociedad(SOC, MES)
     clave = next(x['clave'] for x in f['tablas']['ded'] if x['casillas'] == [45, 46])
     fs = v.iva_facturas(SOC, MES, clave)
@@ -438,21 +439,21 @@ def test_la_ventana_de_principio_a_fin(tmp_path, monkeypatch):
     assert v.iva_ajuste(SOC, MES, 66, 'hola', 'x') == {'ok': False, 'mensaje': 'Escribe el importe del ajuste, por ejemplo 1.815,00 o -250,00.'}
     assert v.iva_ajuste(SOC, MES, 66, '10', 'x') == {'ok': True} and v.iva_sociedad(SOC, MES)['resultado'][-1]['importe'] == -93.4
     assert v.iva_quitar_ajuste(SOC, MES, 0)['quitado'] and v.iva_excel(SOC, MES)['ok'] and len(abiertos) == 1
-    json.dumps([v.iva_mes(MES), v.iva_sociedad(SOC, MES), v.iva_reparto()])  # todo puede ir a la ventana
+    json.dumps([v.iva_mes(MES), v.iva_sociedad(SOC, MES)])  # todo puede ir a la ventana
     assert not v.iva_sociedad('X', MES)['ok'] and not v.iva_sociedad(SOC, '2020/01')['ok']
 
 
 def test_el_ordenador_que_solo_consulta_no_calcula_el_iva(tmp_path, monkeypatch):
     cfg, _ = montar(tmp_path, monkeypatch)
     monkeypatch.setattr(E, 'es_consulta', lambda cfg: True)
-    r = A.Api().iva_mes()
-    assert not r['ok'] and 'se calcula en el ordenador que descarga' in r['mensaje']
+    for r in (A.Api().iva_mes(), A.Api().equivalencias()):
+        assert not r['ok'] and 'se calcula en el ordenador que descarga' in r['mensaje']
 
 
 def test_la_columna_del_codigo_de_iva():
     class F:
         def __init__(self, cab, columnas, *filas):
-            self.cabecera, self.columnas, self.filas = cab, columnas, filas
+            self.cabecera, self.columnas, self.filas, self.codigo_iva = cab, columnas, filas, None
     assert L.columna_codigo(F(['Nº', 'Código IVA', 'Base'], {'numero': 0, 'base': [2]}, ['1', '21 ES', 3])) == 1
     assert L.columna_codigo(F(['Nº', 'Tax Code'], {'numero': 0}, ['1', 'A1'])) == 1
     assert L.columna_codigo(F(['Nº', 'Código IVA'], {'numero': 0}, ['1', 21])) is None  # un número es el tipo, no un código

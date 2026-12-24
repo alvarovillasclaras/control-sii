@@ -459,15 +459,20 @@ def clases(dir_cons, desde, hasta):
 
 
 def sumas_del_mes(dir_cons, mes):
-    """{NIF de la sociedad: {'emitidas': {'facturas', 'base', 'cuota'}, 'recibidas': …}} de un periodo, sin las anuladas. La cuota
-    de las emitidas lleva el recargo de equivalencia; la de las recibidas, la que liquida quien compra y las compensaciones agrarias."""
+    """{NIF de la sociedad: {'emitidas': {'facturas', 'base', 'cuota', 'deducible', 'devengado'}, 'recibidas': …}} de un periodo, sin
+    las anuladas. La cuota de las emitidas lleva el recargo de equivalencia; la de las recibidas, la que liquida quien compra y las
+    compensaciones agrarias. El devengado de las recibidas es solo la que liquida quien compra (de la UE o con inversión del sujeto
+    pasivo); el de las emitidas, toda su cuota."""
     db, out = _consulta(dir_cons), {}
     try:
-        for lib, nif, n, base, cuota, isp, ded in db.execute(
+        for lib, nif, n, base, cuota, isp, ded, auto in db.execute(
                 "SELECT libro, nif_soc, COUNT(*), TOTAL(base), TOTAL(cuota) + TOTAL(CASE libro WHEN 'emitidas' THEN recargo ELSE compensacion END), "
-                "TOTAL(isp), TOTAL(deducible) FROM facturas WHERE libro IN "
+                "TOTAL(isp), TOTAL(deducible), TOTAL(CASE WHEN clase IN ('ue', 'ue_inv', 'isp', 'isp_inv') THEN cuota + COALESCE(isp, 0) END) "
+                "FROM facturas WHERE libro IN "
                 "('emitidas', 'recibidas') AND periodo = ? AND anulada = 0 GROUP BY libro, nif_soc", [_periodo(mes)]):
-            out.setdefault(nif, {})[lib] = {'facturas': n, 'base': round(base, 2), 'cuota': round(cuota + isp, 2), 'deducible': round(ded, 2)}
+            cuota = round(cuota + isp, 2)
+            out.setdefault(nif, {})[lib] = {'facturas': n, 'base': round(base, 2), 'cuota': cuota, 'deducible': round(ded, 2),
+                                            'devengado': cuota if lib == 'emitidas' else round(auto, 2)}
     finally:
         db.close()
     return out

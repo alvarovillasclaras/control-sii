@@ -66,6 +66,7 @@ const ICONOS = {
   programar: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 7v5l3 2',
   configurar: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4',
   iva: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
+  equivalencias: 'M4 9.5c2.7-2.7 5.3-2.7 8 0s5.3 2.7 8 0M4 15.5c2.7-2.7 5.3-2.7 8 0s5.3 2.7 8 0',
   cartas: 'M4 5h16v14H4zM4 6l8 7 8-7',
   ayuda: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h.01',
   problema: 'M4 5h16v11H8l-4 4zM12 8v3M12 13.5h.01',
@@ -81,7 +82,7 @@ const MENU = [
   ['Consultar', [['datos', 'Datos descargados', 'vista'], ['estadisticas', 'Estadísticas', 'vista'],
                  ['sociedades', 'Sociedades y certificados', 'vista'],
                  ['carpeta', 'Abrir la carpeta', 'accion']]],
-  ['Ajustes', [['programar', 'Descarga automática', 'flujo'], ['configurar', 'Volver a configurar', 'vista'],
+  ['Ajustes', [['programar', 'Descarga automática', 'flujo'], ['equivalencias', 'Equivalencias', 'vista'], ['configurar', 'Volver a configurar', 'vista'],
                ['ayuda', 'Ayuda', 'vista'], ['problema', 'Enviar un problema', 'flujo']]],
 ];
 const TITULOS = {
@@ -92,6 +93,7 @@ const TITULOS = {
   datos: ['Datos descargados', 'Las facturas que Hacienda tiene en el SII. Fíltralas y sácalas a Excel para una auditoría o una inspección'],
   estadisticas: ['Estadísticas', 'Según el SII: el IVA de cada mes, los plazos de envío, clientes y proveedores, y el estado en la AEAT'],
   iva: ['IVA del mes', 'El IVA de cada sociedad según tu libro, casilla a casilla y comprobado con el SII'],
+  equivalencias: ['Equivalencias', 'Cómo llama tu programa contable a cada cosa y qué es para Control SII. Se dice una vez y vale para todos los meses'],
   cartas: ['Respuestas del 347', 'Los clientes y proveedores que presentan el 347 te piden confirmar importes. Aquí se comparan con lo que tienes en el SII y sale escrita la respuesta'],
   sociedades: ['Sociedades y certificados', 'Qué certificado usa cada sociedad, hasta cuándo vale y cómo fue su última descarga'],
   programar: ['Descarga automática', 'Que la descarga se haga sola, sin abrir el programa'],
@@ -127,8 +129,10 @@ const estado = {
   comp: null, compFiltro: 'todas', compBusca: '',  // la última comparación, qué facturas se ven y lo buscado
   compTocadas: new Set(),  // las que se han marcado o desmarcado en la lista que se ve: siguen a la vista hasta que cambie
   compNota: null, compConfirma: null,  // la factura cuya nota se escribe; al marcar toda la lista, la nota para todas
-  // el IVA: el mes, qué pantalla (mes, sociedad o reparto), lo que lleva cada una y la fila con las facturas a la vista
-  iva: { mes: null, n: 0, r: null, que: 'mes', nif: null, ficha: null, reparto: null, abierta: null, facturas: null, ajuste: null, grupo: null, difs: false, cambia: null, elegidos: {} },
+  // el IVA: el mes, qué pantalla (mes o sociedad), lo que lleva cada una y la fila con las facturas a la vista
+  iva: { mes: null, n: 0, r: null, que: 'mes', nif: null, ficha: null, abierta: null, facturas: null, ajuste: null, grupo: null, difs: false },
+  // las equivalencias: qué programa y qué parte se ven, desde dónde se ha llegado y lo que se está cambiando (v: lo elegido y sin guardar)
+  eq: { n: 0, r: null, id: null, firma: null, que: null, desde: '', pide: null, editar: null, v: {}, cambia: null, elegidos: {}, nombre: null, todos: false, guardando: false },
   // respuestas del 347: el año, sus peticiones, cuáles se ven, qué pantalla (lista, nueva o ficha) y lo que lleva cada una
   r347: { anio: 0, r: null, filtro: 'todas', que: 'lista', nueva: null, ficha: null, todas: false, adjuntar: false, firma: null, borrar: false, lote: null, contestando: false },
   ultimo: null,
@@ -148,9 +152,9 @@ cs.aviso = (texto) => {
 };
 
 // ------------------------------------------------------------------ menú
-const EN_BETA = new Set(['iva', 'cartas']);  // pantallas en desarrollo: lo dicen en el menú y en su título
+const EN_BETA = new Set(['iva', 'cartas', 'equivalencias']);  // pantallas en desarrollo: lo dicen en el menú y en su título
 const beta = (texto = 'Beta') => el('span', { class: 'beta', title: 'En desarrollo: revisa lo que salga antes de usarlo', text: texto });
-const SOLO_DESCARGA = new Set(['descargar', 'programar', 'iva']);  // lo que no hace un ordenador de consulta
+const SOLO_DESCARGA = new Set(['descargar', 'programar', 'iva', 'equivalencias']);  // lo que no hace un ordenador de consulta
 const consulta = () => !!(estado.datos && estado.datos.modo === 'consulta');
 
 function pintarMenu() {
@@ -233,7 +237,8 @@ async function ir(clave, tipo) {
     if (clave === 'ayuda') prepararAyuda();
     if (clave === 'intragrupo') prepararIntra();
     if (clave === 'comparar') cargarComparacion();
-    if (clave === 'iva') { Object.assign(estado.iva, { que: 'mes', ficha: null, reparto: null, grupo: null }); cargarIva(); }
+    if (clave === 'iva') { Object.assign(estado.iva, { que: 'mes', ficha: null, grupo: null }); cargarIva(); }
+    if (clave === 'equivalencias') { limpiaEq(); Object.assign(estado.eq, { r: null, id: null, que: null, desde: '' }, estado.eq.pide, { pide: null }); cargarEq(); }
     if (clave === 'cartas') { Object.assign(estado.r347, { que: 'lista', nueva: null, ficha: null }); cargar347(); }
     if (clave === 'sociedades' && !estado.socs) cargarSociedades();
     if (clave === 'configurar') { const p = estado.confPaso; estado.confPaso = null; prepararConfig(p); }
@@ -258,6 +263,7 @@ function pintar() {
   if (estado.nueva && !estado.nuevaOculta) c.append(avisoVersion());
   if (v === 'flujo') c.append(cabecera(estado.flujo.clave), vistaFlujo());
   else if (v === 'iva') c.append(...vistaIva());  // cada una de sus pantallas lleva su propio título
+  else if (v === 'equivalencias') c.append(...vistaEquivalencias().filter(Boolean));
   else if (v === 'cartas') c.append(...vista347());
   else if (vistas[v]) c.append(cabecera(v, v === 'inicio' ? accionInicio() : null), vistas[v]());
 }
@@ -1288,7 +1294,8 @@ function resumenComp(c) {
     c.marcas_ilegibles ? el('div', { class: 'nota texto-mal', text: 'No se puede leer qué facturas estaban revisadas: por ahora cuentan todas.' }) : null,
     el('div', { class: 'botones' },
       c.excel ? el('button', { class: 'btn2', onclick: async () => { if (!(await api().abrir(c.excel))) cs.aviso('No encuentro el informe: puede que lo hayas movido'); } }, 'Abrir el informe') : null,
-      consulta() ? null : el('button', { class: 'btn', onclick: () => ir('comparar', 'flujo') }, 'Comparar de nuevo'))];
+      consulta() ? null : el('button', { class: 'btn', onclick: () => ir('comparar', 'flujo') }, 'Comparar de nuevo'),
+      consulta() ? null : el('button', { class: 'enlace', onclick: () => verEquivalencias({ que: 'columnas' }, 'comparar') }, 'Cómo se lee tu libro'))];
 }
 
 // las facturas del filtro elegido que tienen lo que se busca. Las revisadas solo salen en su filtro, salvo las que se
@@ -1388,8 +1395,8 @@ function ponerFilaComp(tr, x) {
 }
 
 // ------------------------------------------------------------------ el IVA del mes
-// el IVA de cada sociedad con su libro, casilla a casilla y comprobado con el SII (iva.py). Tres pantallas en una: el mes,
-// las casillas de una sociedad y a qué casillas va cada código de IVA
+// el IVA de cada sociedad con su libro, casilla a casilla y comprobado con el SII (iva.py). Dos pantallas en una: el mes y las
+// casillas de una sociedad. A qué casillas va cada código de IVA, en «Equivalencias»
 const ESTADOS_IVA = { lista: ['Lista', 'p-ok'], revisar: ['Falta revisar', 'p-aviso'], vacia: ['Sin facturas', 'p-gris'] };
 const mayuscula = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 const corchetes = (xs) => xs.map((c) => '[' + c + ']').join(' ');
@@ -1406,13 +1413,12 @@ async function cargarIva(mes, foco) {
   const b = foco && $('#' + foco);
   if (b && !b.disabled) b.focus();
 }
-const volverIva = () => { Object.assign(estado.iva, { que: 'mes', ficha: null, reparto: null, grupo: null }); cargarIva(); pintar(); };
+const volverIva = () => { Object.assign(estado.iva, { que: 'mes', ficha: null, grupo: null }); cargarIva(); pintar(); };
 const cabeceraIva = (titulo, sub, accion) => cabeceraBeta('iva', volverIva, titulo, sub, accion);
 
 function vistaIva() {
   const I = estado.iva;
   if (I.que === 'sociedad') return I.ficha ? vistaCasillas() : [cabeceraIva(' '), cargando('Repartiendo las facturas…')];
-  if (I.que === 'reparto') return I.reparto ? vistaReparto() : [cabeceraIva('Reparto por casillas'), cargando('Mirando los códigos de tu libro…')];
   return vistaMesIva();
 }
 
@@ -1425,7 +1431,7 @@ function vistaMesIva() {
   const i = r.meses.indexOf(r.mes), t = r.total, grupo = !!(r.grupo && r.grupo.sociedades.length);
   const mover = (d, id, nombre) => el('button', { id, class: 'mes-boton', 'aria-label': nombre, title: nombre, disabled: !r.meses[i + d], onclick: () => cargarIva(r.meses[i + d], id) }, svg(d < 0 ? ICONOS.volver : FLECHA));
   const accion = el('div', { class: 'botones' }, el('div', { class: 'elegir-mes', role: 'group', 'aria-label': 'Mes' }, mover(-1, 'iva-antes', 'Mes anterior'),
-    el('span', { text: mayuscula(r.texto_mes) }), mover(1, 'iva-despues', 'Mes siguiente')), el('button', { class: 'btn2', onclick: repartoIva }, 'Reparto por casillas'));
+    el('span', { text: mayuscula(r.texto_mes) }), mover(1, 'iva-despues', 'Mes siguiente')), el('button', { class: 'btn2', onclick: () => verEquivalencias() }, 'Equivalencias'));
   const suyas = r.sociedades.filter((s) => s.grupo), solas = r.sociedades.filter((s) => !s.grupo), activas = r.sociedades.filter((s) => s.estado !== 'vacia');
   const faltan = activas.filter((s) => s.estado === 'revisar'), mal = activas.filter((s) => !s.cuadra), n = activas.reduce((a, s) => a + s.facturas, 0);
   const signo = t.resultado > 0 ? 'A ingresar' : t.resultado < 0 ? 'A tu favor' : 'Ni a ingresar ni a devolver';
@@ -1434,13 +1440,8 @@ function vistaMesIva() {
     kpi('Sociedades listas', activas.length - faltan.length + ' de ' + activas.length, !faltan.length ? 'Nada por revisar' : faltan.length === 1 ? 'Falta revisar ' + faltan[0].nombre : 'Faltan ' + faltan.length + ' por revisar'),
     kpi('Libro y SII', mal.length ? 'Cuadran ' + (activas.length - mal.length) + ' de ' + activas.length : 'Cuadran', varios(n, 'factura comparada', 'facturas comparadas')),
     kpi('Plazo', r.plazo, r.quedan > 1 ? 'Quedan ' + ent(r.quedan) + ' días' : r.quedan === 1 ? 'Termina mañana' : r.quedan === 0 ? 'Termina hoy' : 'Ya ha terminado', grupo ? (solas.length ? 'Para el 322, el 353 y el 303' : 'Para el 322 y el 353') : 'Para el 303'));
-  const va = { sociedad: (a) => sociedadIva(a.nif), reparto: repartoIva, comparar: () => ir('comparar', 'vista') };
   const revisar = el('section', { class: 'tarjeta pila', 'aria-label': 'Por revisar' }, el('h2', { text: 'Por revisar' }), !r.avisos.length
-    ? el('div', { class: 'todo-bien' }, punto('p-ok'), el('div', { text: 'Nada pendiente: todas cuadran con el SII y sus códigos están confirmados' }))
-    : el('ul', { class: 'lista-revisar' }, ...r.avisos.map((a) => {
-      const dentro = [punto(a.clase), el('span', { class: 'revisar-texto' }, el('span', { text: a.titulo }), a.detalle ? el('span', { class: 'nota', text: a.detalle }) : null), va[a.va] ? svg(FLECHA) : null];
-      return el('li', {}, va[a.va] ? el('button', { class: 'revisar', onclick: () => va[a.va](a) }, ...dentro) : el('div', { class: 'revisar' }, ...dentro));
-    })));
+    ? el('div', { class: 'todo-bien' }, punto('p-ok'), el('div', { text: 'Nada pendiente: todas cuadran con el SII y sus códigos están confirmados' })) : avisosIva(r.avisos));
   const parte = (titulo, sub, xs, total, extra) => el('section', { class: 'pila-8' }, el('div', { class: 'cab-tarjeta' }, el('h2', { text: titulo }), el('div', { class: 'botones' }, el('span', { class: 'nota', text: sub }), extra)), tablaIva(xs, total));
   const cambiar = r.puede && r.sociedades.length > 1 && r.grupo ? el('button', { class: 'enlace', onclick: () => elegirGrupo(r) }, grupo ? 'Cambiar el grupo' : 'Tengo un grupo de IVA') : null;
   return [cabeceraIva(null, null, accion), el('div', { class: 'pila', style: 'gap: 24px' }, kpis, I.grupo || (!r.grupo && r.puede && r.sociedades.length > 1) ? tarjetaGrupo(r) : null, revisar,
@@ -1460,14 +1461,21 @@ function tablaIva(xs, total) {
     }), total ? el('tr', { class: 'fila-total' }, el('td', { text: 'Total del 353' }), ...['devengado', 'deducible', 'resultado'].map((k) => el('td', { class: 'num', text: eur(total[k]) })), el('td'), el('td')) : null)));
 }
 
-// sin libros, o con libros de un formato que la comparación todavía no conoce
+// lo que hay por revisar: cada cosa lleva a donde se arregla
+function avisosIva(avisos) {
+  const va = { sociedad: (a) => sociedadIva(a.nif), equivalencias: verEquivalencias };
+  return el('ul', { class: 'lista-revisar' }, ...avisos.map((a) => {
+    const dentro = [punto(a.clase), el('span', { class: 'revisar-texto' }, el('span', { text: a.titulo }), a.detalle ? el('span', { class: 'nota', text: a.detalle }) : null), va[a.va] ? svg(FLECHA) : null];
+    return el('li', {}, va[a.va] ? el('button', { class: 'revisar', onclick: () => va[a.va](a) }, ...dentro) : el('div', { class: 'revisar' }, ...dentro));
+  }));
+}
+
+// sin libros, o con libros que todavía no se saben leer
 function sinLibrosIva(r) {
-  const nuevos = r.nuevos.length;
-  return el('div', { class: 'tarjeta pila' }, el('h2', { text: nuevos ? 'Tu libro de IVA es de un formato nuevo' : 'Todavía no hay ningún libro de IVA' }),
-    el('div', { style: 'max-width: 720px', text: nuevos ? 'Compáralo una vez con el SII: ahí te pregunto por sus columnas y, desde entonces, lo leo solo. Después vuelve aquí.'
-      : 'Las casillas se calculan con el mismo libro que usas para comparar. Déjalo en «2. Libros contables», compáralo una vez con el SII y vuelve aquí.' }),
-    nuevos ? el('div', { class: 'nota', text: r.nuevos.map((x) => x.fichero).slice(0, 5).join(', ') + (nuevos > 5 ? ' y ' + (nuevos - 5) + ' más' : '') }) : null,
-    el('div', { class: 'botones' }, el('button', { class: 'btn', onclick: () => ir('comparar', 'vista') }, 'Ir a comparar'), nuevos ? null : el('button', { class: 'btn2', onclick: () => ir('carpeta', 'accion') }, 'Abrir la carpeta')));
+  const hay = r.avisos.length;
+  return el('div', { class: 'tarjeta pila' }, el('h2', { text: hay ? 'Falta decir cómo se lee tu libro de IVA' : 'Todavía no hay ningún libro de IVA' }),
+    hay ? avisosIva(r.avisos) : el('div', { style: 'max-width: 720px', text: 'Las casillas se calculan con el mismo libro que usas para comparar. Expórtalo de tu programa contable (Excel o CSV), déjalo en «2. Libros contables» y vuelve aquí.' }),
+    hay ? null : el('div', { class: 'botones' }, el('button', { class: 'btn2', onclick: () => ir('carpeta', 'accion') }, 'Abrir la carpeta')));
 }
 
 // qué sociedades presentan el 322: se pregunta una vez y se puede cambiar
@@ -1555,7 +1563,7 @@ function controlesIva() {
   return el('section', { class: 'tarjeta pila-8' }, el('h2', { text: 'Comprobaciones' }), ...I.ficha.controles.map((c) => {
     const ver = I.difs ? c.facturas : c.facturas.slice(0, 5);
     return el('div', { class: 'explica' }, punto(c.clase), el('div', { class: 'explica-texto' }, el('div', { text: c.titulo }),
-      c.va ? el('div', {}, el('button', { class: 'enlace', onclick: repartoIva }, c.detalle)) : el('div', { class: 'nota', text: c.detalle }),
+      c.va ? el('div', {}, el('button', { class: 'enlace', onclick: () => verEquivalencias(c) }, c.detalle)) : el('div', { class: 'nota', text: c.detalle }),
       ver.length ? el('ul', { class: 'difs-iva' }, ...ver.map((x) => el('li', {}, el('span', { class: 'm', text: x.num }), ' · ' + x.nombre, el('div', { class: 'nota', text: x.detalle })))) : null,
       c.facturas.length > ver.length ? el('button', { class: 'enlace', onclick: () => { I.difs = true; pintar(); } }, 'Ver las ' + ent(c.facturas.length)) : null));
   }));
@@ -1575,49 +1583,198 @@ function ajustesIva() {
       : el('div', {}, el('button', { class: 'btn2', onclick: () => { I.ajuste = { casilla: f.ajustables[0][0], importe: '', motivo: '' }; pintar(); $('#iva-ajustes select').focus(); } }, 'Añadir un ajuste')));
 }
 
-// ---- a qué casillas va cada código
-function repartoIva() {
-  Object.assign(estado.iva, { que: 'reparto', reparto: null, cambia: null, elegidos: {} });
-  pintar(); cargarReparto();
-}
-async function cargarReparto() {
-  const I = estado.iva, r = await api().iva_reparto();
-  if (I.que !== 'reparto' || estado.vista !== 'iva') return;
-  if (!r.ok) { cs.aviso(r.mensaje); volverIva(); return; }
-  I.reparto = r; pintar();
-}
-async function confirmarIva(filas) {
-  const I = estado.iva, r = await api().iva_confirmar(filas.map((x) => Object.assign({ clave: x.clave, codigo: x.codigo }, elegidoIva(x))));
-  if (!r.ok) { cs.aviso(r.mensaje); return; }
-  I.cambia = null; I.elegidos = {}; cargarReparto();
-}
-const elegidoIva = (x) => estado.iva.elegidos[x.clave] || { concepto: x.concepto, tipo: x.tipo };
+// ------------------------------------------------------------------ equivalencias
+// cómo llama cada programa contable a cada cosa y qué es para Control SII (equivalencias.py). Con un programa, su ficha; con varios,
+// antes la lista. Todo viene propuesto: se enseña como texto y solo se elige de una lista lo que falta o lo que se quiere cambiar
+const PARTES_EQ = [['codigos', 'Códigos de IVA', 'código de IVA', 'códigos de IVA'], ['columnas', 'Columnas', 'formato nuevo', 'formatos nuevos'],
+  ['documentos', 'Documentos', 'documento', 'documentos'], ['sociedades', 'Sociedades', 'nombre de sociedad', 'nombres de sociedad']];
+const LIBROS_EQ = [['E', 'Ventas'], ['R', 'Compras']];
+const deEq = (nombre) => (/^(Programa|Formato) /.test(nombre) ? 'del ' + nombre.charAt(0).toLowerCase() + nombre.slice(1) : 'de ' + nombre);
 
-function vistaReparto() {
-  const I = estado.iva, r = I.reparto, por = r.filas.filter((x) => !x.confirmado), si = r.filas.filter((x) => x.confirmado), son = { E: 'Ventas', R: 'Compras' };
+async function cargarEq() {
+  const E = estado.eq, n = ++E.n, r = await api().equivalencias();
+  if (n !== E.n) return;
+  Object.assign(E, { r, guardando: false });
+  if (r.ok && E.id && !r.programas.some((p) => p.id === E.id)) {  // al decir de quién es un formato, puede pasar a otro programa
+    const p = r.programas.find((x) => x.formatos.some((f) => f.firma === E.firma));
+    E.id = p ? p.id : null;
+  }
+  if (estado.vista === 'equivalencias') pintar();
+}
+// desde el IVA o desde la comparación: directo a lo que hay que decir y con el camino de vuelta
+function verEquivalencias(a, desde = 'iva') {
+  estado.eq.pide = { id: (a && a.programa) || null, que: (a && a.que) || null, desde };
+  ir('equivalencias', 'vista');
+}
+const limpiaEq = () => Object.assign(estado.eq, { editar: null, v: {}, cambia: null, elegidos: {}, nombre: null, todos: false });
+// sigue: después de guardar, a lo siguiente que falte por decir
+async function guardarEq(llamada, dicho, sigue) {
+  const E = estado.eq;
+  E.guardando = true; pintar();
+  const r = await llamada();
+  if (!r.ok) { E.guardando = false; pintar(); cs.aviso(r.mensaje); return; }
+  limpiaEq(); if (sigue) E.que = null;
+  await cargarEq();  // si ha cambiado cómo se lee un libro, se vuelven a leer
+  cs.aviso(dicho);
+}
+const repintaEq = (sel) => { pintar(); const n = $(sel); if (n) n.focus(); };
+
+function cabeceraEq(p, accion) {
+  const E = estado.eq, [t, s] = TITULOS.equivalencias;
+  const atras = p && E.r.programas.length > 1 ? [t, () => { limpiaEq(); E.id = E.que = null; pintar(); }] : E.desde ? [TITULOS[E.desde][0], () => ir(E.desde, 'vista')] : null;
+  const lo = !p ? s : (p.sociedades.length ? (p.sociedades.length === 1 ? 'Lo usa ' : 'Lo usan ') + quienesEq(p) : '').replace(/\.?$/, '. ')
+    + (p.ficheros === 1 ? 'Un fichero: ' : ent(p.ficheros) + ' ficheros; el último, ') + '«' + p.ultimo + '»';
+  return el('div', { class: 'cabecera' }, el('div', { class: 'cabecera-texto' }, atras ? el('div', { class: 'volver' }, el('button', { class: 'enlace', onclick: atras[1] }, svg(ICONOS.volver, 14), atras[0])) : null,
+    el('h1', {}, p ? 'Equivalencias ' + deEq(p.nombre) : t, beta('Beta · en desarrollo')), el('p', { class: 'sub', text: lo.trim() })), accion);
+}
+const quienesEq = (p) => (p.sociedades.length > 2 ? ent(p.sociedades.length) + ' sociedades' : p.sociedades.join(' y '));
+
+function vistaEquivalencias() {
+  const E = estado.eq, r = E.r;
+  if (!r) return [cabeceraEq(), cargando('Leyendo tus libros de IVA…')];
+  if (!r.ok) return [cabeceraEq(), el('div', { class: 'tarjeta', text: r.mensaje })];
+  const p = r.programas.length === 1 ? r.programas[0] : r.programas.find((x) => x.id === E.id);
+  if (p) return fichaEq(p);
+  const ilegibles = !r.ilegibles.length ? null : el('section', { class: 'tarjeta pila-8' }, el('h2', { text: 'No se pueden leer' }),
+    ...r.ilegibles.map((x) => el('div', { class: 'explica' }, punto('p-aviso'), el('div', { class: 'explica-texto' }, el('div', { text: x.fichero }), el('div', { class: 'nota', text: x.motivo })))));
+  if (!r.programas.length) {
+    return [cabeceraEq(), el('div', { class: 'pila' }, el('div', { class: 'tarjeta pila' }, el('h2', { text: 'Todavía no hay ningún libro de IVA' }),
+      el('div', { style: 'max-width: 720px', text: 'Exporta de tu programa contable el libro de IVA (Excel o CSV) y déjalo en «2. Libros contables», en la carpeta de su sociedad o suelto, si trae las de todas. Aquí verás lo que he entendido de él.' }),
+      el('div', { class: 'botones' }, el('button', { class: 'btn2', onclick: () => ir('carpeta', 'accion') }, 'Abrir la carpeta'))), ilegibles)];
+  }
+  const faltan = (x) => PARTES_EQ.filter(([k]) => x.faltan[k]).map(([k, , una, mas]) => varios(x.faltan[k], una, mas)).join(' y ');
+  return [cabeceraEq(), el('div', { class: 'pila', style: 'gap: 24px' }, el('div', { class: 'desliza' }, el('table', { class: 'tabla tabla-datos tabla-programas' },
+    el('thead', {}, el('tr', {}, ...['Programa contable', 'Lo usan', 'Ficheros', 'Pendiente'].map((h, i) => el('th', { text: h, style: i === 2 ? 'text-align: right' : null })))),
+    el('tbody', {}, ...r.programas.map((x) => el('tr', {}, el('td', {}, el('button', { class: 'enlace', onclick: () => { E.id = x.id; E.que = null; pintar(); $('#contenido').focus(); } }, x.nombre)),
+      el('td', { text: quienesEq(x) }), el('td', { class: 'num', text: ent(x.ficheros) }),
+      el('td', {}, el('span', { class: 'estado' }, punto(faltan(x) ? 'p-aviso' : 'p-ok'), faltan(x) || 'Nada'))))))),
+    ilegibles, el('div', { class: 'nota', text: 'Cada programa tiene sus códigos: si dos usan el mismo para cosas distintas, no se mezclan.' }))];
+}
+
+function fichaEq(p) {
+  const E = estado.eq, r = E.r, partes = PARTES_EQ.filter(([k]) => p.leido || k === 'columnas');
+  // al entrar, lo primero que tenga algo pendiente; después no se mueve sola
+  const que = E.que = partes.some(([k]) => k === E.que) ? E.que : (partes.find(([k]) => p.faltan[k]) || partes[0])[0];
+  const nombrar = () => guardarEq(() => api().equivalencia_nombre(p.id, E.nombre), 'Nombre cambiado');
+  const accion = !r.puede || !p.leido ? null : E.nombre === null ? el('button', { class: 'enlace', onclick: () => { E.nombre = p.propio ? p.nombre : ''; repintaEq('#eq-nombre'); } }, 'Cambiar el nombre')
+    : el('div', { class: 'botones' }, campo({ id: 'eq-nombre', style: 'width: 260px', value: E.nombre, maxlength: '60', placeholder: p.nombre, 'aria-label': 'Nombre del programa contable',
+      oninput: (ev) => { E.nombre = ev.target.value; }, onkeydown: (ev) => { if (ev.key === 'Enter') nombrar(); } }),
+    el('button', { class: 'btn2', disabled: E.guardando, onclick: nombrar }, 'Guardar'), el('button', { class: 'enlace', onclick: () => { E.nombre = null; pintar(); } }, 'Cancelar'));
+  const pestanas = partes.length < 2 ? null : el('div', { class: 'segmentado', role: 'group', 'aria-label': 'Qué equivalencias', style: 'align-self: flex-start' }, ...partes.map(([k, t]) =>
+    el('button', { class: 'seg', id: 'eq-' + k, 'aria-pressed': que === k ? 'true' : 'false', onclick: () => { limpiaEq(); E.que = k; repintaEq('#eq-' + k); } }, t,
+      p.faltan[k] ? el('span', { class: 'por-decir', title: 'Pendiente', text: ent(p.faltan[k]) }) : null)));
+  return [cabeceraEq(p, accion), el('div', { class: 'pila', style: 'gap: 24px' }, pestanas, ...{ codigos: codigosEq, columnas: columnasEq, documentos: documentosEq, sociedades: sociedadesEq }[que](p, r))];
+}
+
+// los botones de lo que se está cambiando. hay: si se ha elegido algo; editando: si se puede dejar como estaba
+const botonesEq = (guardar, texto, hay, editando) => el('div', { class: 'botones' }, el('button', { class: 'btn', disabled: estado.eq.guardando || !hay, onclick: guardar }, estado.eq.guardando ? 'Guardando…' : texto),
+  editando ? el('button', { class: 'btn2', disabled: estado.eq.guardando, onclick: () => { limpiaEq(); pintar(); } }, 'Cancelar') : null);
+const cambiarEq = (que, foco) => (!estado.eq.r.puede || estado.eq.editar === que ? null : el('button', { class: 'btn2', onclick: () => { limpiaEq(); estado.eq.editar = que; repintaEq(foco); } }, 'Cambiar'));
+
+// ---- a dónde va cada código de IVA
+async function confirmarEq(filas) {
+  const elegido = elegidoEq;
+  guardarEq(() => api().iva_confirmar(filas.map((x) => Object.assign({ clave: x.clave, codigo: x.codigo }, elegido(x)))), filas.length === 1 ? '«' + filas[0].codigo + '» guardado' : 'Códigos confirmados');
+}
+const elegidoEq = (x) => estado.eq.elegidos[x.clave] || { concepto: x.concepto, tipo: x.tipo };
+
+function codigosEq(p, r) {
+  const E = estado.eq, por = p.codigos.filter((x) => !x.confirmado), si = p.codigos.filter((x) => x.confirmado), son = { E: 'Ventas', R: 'Compras' };
   const editar = (x) => {
-    const e = elegidoIva(x), op = r.opciones[x.libro], pon = (k, v) => { I.elegidos[x.clave] = Object.assign({}, elegidoIva(x), { [k]: v }); };
+    const e = elegidoEq(x), op = r.opciones[x.libro], pon = (k, v) => { E.elegidos[x.clave] = Object.assign({}, elegidoEq(x), { [k]: v }); };
     return el('div', { class: 'pila-8' }, el('div', { class: 'botones' }, el('select', { class: 'campo', style: 'flex: 1 1 260px; min-width: 0', 'aria-label': 'A dónde va «' + x.codigo + '»', 'data-codigo': x.clave,
-      onchange: (ev) => { pon('concepto', ev.target.value); pintar(); const s = document.querySelector('[data-codigo="' + CSS.escape(x.clave) + '"]'); if (s) s.focus(); } },
+      onchange: (ev) => { pon('concepto', ev.target.value); repintaEq('[data-codigo="' + CSS.escape(x.clave) + '"]'); } },
     ...op.map((o) => el('option', { value: o.clave, selected: o.clave === e.concepto, text: o.texto + (o.casillas ? ' · ' + o.casillas : '') + (o.clave === x.propuesto && e.concepto !== o.clave ? ' (propuesta)' : '') }))),
     op.find((o) => o.clave === e.concepto).autoliquida ? el('label', { class: 'rotulo' }, 'Al', el('input', { class: 'campo', style: 'width: 64px; text-align: right', inputmode: 'decimal', value: String(e.tipo).replace('.', ','), 'aria-label': 'Tipo de IVA con el que te lo autoliquidas', oninput: (ev) => pon('tipo', ev.target.value) }), '%') : null),
     el('div', { class: 'nota', text: x.motivo }));
   };
-  const tabla = (xs, titulos, celdas) => el('div', { class: 'desliza' }, el('table', { class: 'tabla tabla-datos tabla-reparto' }, el('thead', {}, el('tr', {}, ...titulos.map((h, i) => el('th', { text: h, style: i === 1 ? 'text-align: right' : null })))),
+  const tabla = (xs, celdas) => el('div', { class: 'desliza' }, el('table', { class: 'tabla tabla-datos tabla-reparto' }, el('thead', {}, el('tr', {}, ...[p.sin_codigos ? 'Tipo de IVA' : 'Código en tu programa', 'Facturas', 'A dónde va', ''].map((h, i) => el('th', { text: h, style: i === 1 ? 'text-align: right' : null })))),
     el('tbody', {}, ...xs.map((x) => el('tr', {}, el('td', {}, el('div', { style: 'font-weight: 500', text: x.codigo }), el('div', { class: 'nota', text: son[x.libro] })), el('td', { class: 'num', text: ent(x.facturas) }), ...celdas(x))))));
   const partes = [];
-  if (r.sin_codigos) partes.push(el('div', { class: 'tarjeta', text: 'Tu libro no trae los códigos de IVA del programa, así que se reparte por el tipo de IVA y por lo que es cada factura en el SII.' }));
+  if (!p.codigos.length) partes.push(el('div', { class: 'tarjeta', text: 'Todavía no hay ninguna factura leída de este programa. Mira si falta algo por decir en «Documentos» o en «Sociedades».' }));
+  if (p.sin_codigos) {
+    partes.push(el('div', { class: 'tarjeta pila-8' }, el('div', { text: 'No veo los códigos de IVA en tu libro, así que se reparte por el tipo de IVA y por lo que es cada factura en el SII.' }),
+      r.puede ? el('div', {}, el('button', { class: 'enlace', onclick: () => { limpiaEq(); E.que = 'columnas'; E.editar = p.formatos[0].firma; repintaEq('[data-campo="codigo"]'); } }, 'Si los trae, dime en qué columna')) : null));
+  }
   if (por.length) {
-    partes.push(el('section', { class: 'pila-8' }, el('div', { class: 'cab-tarjeta' }, el('h2', { text: 'Por confirmar' }), r.puede ? el('button', { class: 'btn', onclick: () => confirmarIva(por) }, por.length === 1 ? 'Confirmarlo' : 'Confirmar los ' + ent(por.length)) : null),
-      tabla(por, ['Código en tu programa', 'Facturas', 'A dónde va', ''], (x) => [el('td', {}, r.puede ? editar(x) : [x.texto]), el('td', {}, r.puede && por.length > 1 ? el('button', { class: 'btn2', 'aria-label': 'Confirmar «' + x.codigo + '»', onclick: () => confirmarIva([x]) }, 'Confirmar') : '')])));
+    partes.push(el('section', { class: 'pila-8' }, el('div', { class: 'cab-tarjeta' }, el('h2', { text: 'Por confirmar' }), r.puede ? el('button', { class: 'btn', disabled: E.guardando, onclick: () => confirmarEq(por) }, por.length === 1 ? 'Confirmarlo' : 'Confirmar los ' + ent(por.length)) : null),
+      tabla(por, (x) => [el('td', {}, r.puede ? editar(x) : [x.texto]), el('td', {}, r.puede && por.length > 1 ? el('button', { class: 'btn2', disabled: E.guardando, 'aria-label': 'Confirmar «' + x.codigo + '»', onclick: () => confirmarEq([x]) }, 'Confirmar') : '')])));
   }
   if (si.length) {
     partes.push(el('section', { class: 'pila-8' }, el('div', { class: 'cab-tarjeta' }, el('h2', { text: 'Ya confirmados' }), por.length ? null : el('span', { class: 'estado' }, punto('p-ok'), 'Todos')),
-      tabla(si, ['Código en tu programa', 'Facturas', 'A dónde va', ''], (x) => (I.cambia === x.clave ? [el('td', {}, editar(x)), el('td', {}, el('div', { class: 'botones' }, el('button', { class: 'btn2', onclick: () => confirmarIva([x]) }, 'Guardar'), el('button', { class: 'enlace', onclick: () => { I.cambia = null; delete I.elegidos[x.clave]; pintar(); } }, 'Cancelar')))]
-        : [el('td', {}, x.texto + (x.autoliquida ? ', al ' + String(x.tipo).replace('.', ',') + ' %' : ''), x.casillas ? el('div', { class: 'm nota', text: x.casillas }) : null), el('td', {}, r.puede ? el('button', { class: 'enlace', 'aria-label': 'Cambiar «' + x.codigo + '»', onclick: () => { I.cambia = x.clave; pintar(); } }, 'Cambiar') : '')]))));
+      tabla(si, (x) => (E.cambia === x.clave ? [el('td', {}, editar(x)), el('td', {}, el('div', { class: 'botones' }, el('button', { class: 'btn2', disabled: E.guardando, onclick: () => confirmarEq([x]) }, 'Guardar'), el('button', { class: 'enlace', onclick: () => { limpiaEq(); pintar(); } }, 'Cancelar')))]
+        : [el('td', {}, x.texto + (x.autoliquida ? ', al ' + String(x.tipo).replace('.', ',') + ' %' : ''), x.casillas ? el('div', { class: 'm nota', text: x.casillas }) : null, x.concepto !== x.propuesto ? el('div', { class: 'nota', text: x.motivo }) : null),
+          el('td', {}, r.puede ? el('button', { class: 'enlace', 'aria-label': 'Cambiar «' + x.codigo + '»', onclick: () => { limpiaEq(); E.cambia = x.clave; repintaEq('[data-codigo="' + CSS.escape(x.clave) + '"]'); } }, 'Cambiar') : '')]))));
   }
   partes.push(el('div', { class: 'nota', text: r.casillas ? 'Los abonos van solos a su sitio: los tuyos, a [25] [26], y los de tus proveedores, a [57] [58].' : 'Los abonos se separan solos: no hay que indicarlo.' }));
-  return [cabeceraIva('Reparto por casillas', 'A qué casillas va cada código de IVA de tu programa. Se propone con lo que dice el SII, lo confirmas una vez y vale para todos los meses'), el('div', { class: 'pila', style: 'gap: 24px' }, ...partes)];
+  return partes;
+}
+
+// ---- qué columna es cada dato
+function columnasEq(p, r) {
+  const E = estado.eq;
+  return p.formatos.map((f) => {
+    const ed = r.puede && (f.nuevo || E.editar === f.firma), v = E.v[f.firma] || {}, ids = (c) => v[c.clave] || c.columnas;
+    const sinFecha = !f.campos.some((c) => c.clave.startsWith('fecha') && ids(c).length), ver = (c) => ids(c).length || c.obligatorio || c.clave === 'codigo' || (c.clave === 'fecha' && sinFecha);
+    const otros = f.campos.filter((c) => !ver(c)).length, filas = f.campos.filter((c) => ver(c) || (ed && E.todos));
+    const pon = (c, x) => { E.v[f.firma] = Object.assign({}, v, { [c.clave]: x === '' ? [] : x === 'varias' ? c.columnas : [Number(x)] }); repintaEq('[data-firma="' + f.firma + '"][data-campo="' + c.clave + '"]'); };
+    const nombre = (xs) => xs.map((i) => f.titulos[i]).join(' + ');
+    const elegir = (c) => el('select', { class: 'campo', 'aria-label': c.texto, 'data-campo': c.clave, 'data-firma': f.firma, onchange: (ev) => pon(c, ev.target.value) },
+      el('option', { value: '', text: c.obligatorio ? 'Elige la columna' : 'No lo trae', selected: !ids(c).length }), c.columnas.length > 1 ? el('option', { value: 'varias', text: nombre(c.columnas), selected: ids(c) === c.columnas }) : null,
+      ...f.titulos.map((t, i) => el('option', { value: String(i), text: t, selected: ids(c).length === 1 && ids(c)[0] === i })));
+    const guardar = () => { E.firma = f.firma; guardarEq(() => api().equivalencia_columnas(f.firma, v), f.nuevo ? 'Guardado. Desde ahora ese libro se lee solo, también al comparar' : 'Guardado. Vale para el IVA y para comparar', f.nuevo); };
+    return el('section', { class: 'pila-8' }, f.nuevo ? el('div', { class: 'tarjeta', style: 'margin-bottom: 8px', text: 'Es un formato nuevo. Esto es lo que he entendido: corrige lo que no sea y guárdalo. Desde entonces lo leo solo, aquí y al comparar.' }) : null,
+      el('div', { class: 'cab-tarjeta' }, el('div', {}, el('h2', { text: f.fichero }), f.ficheros > 1 ? el('div', { class: 'nota', text: 'Y ' + varios(f.ficheros - 1, 'fichero más', 'ficheros más') + ' con las mismas columnas' }) : null), f.nuevo ? null : cambiarEq(f.firma, '[data-firma="' + f.firma + '"]')),
+      el('div', { class: 'desliza' }, el('table', { class: 'tabla tabla-datos tabla-eq' }, el('thead', {}, el('tr', {}, ...['Dato', 'Columna en tu programa', 'Ejemplo'].map((h) => el('th', { text: h })))),
+        el('tbody', {}, ...filas.map((c) => el('tr', {}, el('td', { text: c.texto }), el('td', {}, ed ? elegir(c) : ids(c).length ? nombre(ids(c)) : el('span', { class: 'nota', text: 'No lo trae' })), el('td', { class: 'nota', text: ids(c).length ? f.ejemplos[ids(c)[0]] : '' })))))),
+      ed && otros && !E.todos ? el('div', {}, el('button', { class: 'enlace', onclick: () => { E.todos = true; pintar(); } }, 'Ver ' + varios(otros, 'dato más que puede traer', 'datos más que puede traer'))) : null,
+      ed ? el('div', { style: 'margin-top: 8px' }, botonesEq(guardar, 'Guardar', f.nuevo || Object.keys(v).length, !f.nuevo)) : null);
+  });
+}
+
+// ---- lo que se elige de una lista para cada valor de una columna. filas: [{clave, texto, lineas, es}]; opciones: [[valor, texto]]
+function valoresEq(que, titulos, filas, opciones, puede) {
+  const E = estado.eq, v = E.v[que] || {}, ed = E.editar === que, falta = filas.some((x) => x.es === null);
+  const pon = (x, es) => { E.v[que] = Object.assign({}, v, { [x.clave]: es }); repintaEq('[data-valor="' + CSS.escape(x.clave) + '"]'); };
+  const es = (x) => (x.clave in v ? v[x.clave] : x.es);
+  const tabla = el('div', { class: 'desliza' }, el('table', { class: 'tabla tabla-datos tabla-eq' + (titulos[1] === 'Líneas' ? ' con-lineas' : '') }, el('thead', {}, el('tr', {}, ...titulos.map((h) => el('th', { text: h })))),
+    el('tbody', {}, ...filas.map((x) => el('tr', {}, el('td', { style: 'font-weight: 500', text: x.texto }), el('td', x.lineas ? { class: 'num', text: ent(x.lineas) } : { text: x.de }),
+      el('td', {}, puede && (ed || x.es === null) ? el('select', { class: 'campo', 'aria-label': 'Qué es «' + x.texto + '»', 'data-valor': x.clave, onchange: (ev) => pon(x, ev.target.value) },
+        es(x) === null ? el('option', { value: '', text: 'Elige una', selected: true }) : null, ...opciones.map(([k, t]) => el('option', { value: k, text: t, selected: es(x) === k })))
+        : x.es === null ? el('span', { class: 'estado' }, punto('p-aviso'), 'Por decir') : (opciones.find(([k]) => k === x.es) || [null, x.es])[1]))))));
+  return { tabla, falta, ed, hay: Object.values(v).some(Boolean), v: Object.fromEntries(Object.entries(v).filter(([, x]) => x)) };
+}
+
+function documentosEq(p, r) {
+  const E = estado.eq, d = p.documentos, partes = [], dicho = 'Guardado. Vale para el IVA y para comparar';
+  if (d.filas.length) {
+    const t = valoresEq('documentos', ['En tu programa', 'Líneas', 'Qué es'], d.filas.map((x) => ({ clave: x.valor, texto: x.valor, lineas: x.lineas, es: x.es })), r.documentos, r.puede);
+    const todos = Object.assign(Object.fromEntries(d.filas.filter((x) => x.es !== null).map((x) => [x.valor, x.es])), t.v);  // lo que se ve es lo que se guarda
+    partes.push(el('section', { class: 'pila-8' }, el('div', { class: 'cab-tarjeta' }, el('h2', { text: 'Qué es cada documento' }), cambiarEq('documentos', '[data-valor]')),
+      el('div', { style: 'color: var(--texto-2)', text: 'Lo dice la columna «' + d.columna + '»' }), t.tabla,
+      d.distingue ? null : el('div', { class: 'nota', text: 'Ninguno es un abono, así que los abonos se reconocen porque en el SII son rectificativas o porque vienen en negativo.' }),
+      r.puede && (t.falta || t.ed) ? el('div', { style: 'margin-top: 8px' }, botonesEq(() => guardarEq(() => api().equivalencia_documentos(p.id, todos), dicho), 'Guardar', t.hay, t.ed)) : null));
+  }
+  if (p.libros.length) {
+    const faltan = p.libros.filter((x) => x.es === null), estos = E.editar === 'libros' || !faltan.length ? p.libros : faltan, ver = E.todos ? estos : estos.slice(-24);  // los últimos
+    const t = valoresEq('libros', ['Fichero', 'Sociedad', 'Es el libro de'], ver.map((x) => ({ clave: x.clave, texto: x.fichero, de: x.sociedad, es: x.es })), LIBROS_EQ, r.puede);
+    const mas = ver.length < estos.length ? el('div', {}, el('button', { class: 'enlace', onclick: () => { E.todos = true; pintar(); } }, 'Ver los ' + ent(estos.length) + ' ficheros')) : null;
+    partes.push(el('section', { class: 'pila-8' }, el('div', { class: 'cab-tarjeta' }, el('h2', { text: 'De qué libro es cada fichero' }), cambiarEq('libros', '[data-valor]')),
+      el('div', { style: 'color: var(--texto-2)', text: 'Lo dice su nombre, sus columnas o dónde están sus facturas en el SII' }), t.tabla, mas,
+      r.puede && (t.falta || t.ed) ? el('div', { style: 'margin-top: 8px' }, botonesEq(() => guardarEq(() => api().equivalencia_documentos(p.id, {}, t.v), dicho), 'Guardar', t.hay, t.ed)) : null,
+      d.filas.length ? null : el('div', { class: 'nota', text: 'Los abonos se reconocen porque en el SII son rectificativas o porque vienen en negativo. Si una columna dice qué es cada documento, indícala en «Columnas».' })));
+  }
+  return partes;
+}
+
+function sociedadesEq(p, r) {
+  const n = p.nombres;
+  if (!n.filas.length) return [el('div', { class: 'tarjeta', text: 'Cada fichero es de la sociedad en cuya carpeta está. Si tu programa saca un solo libro con todas, déjalo suelto en «2. Libros contables» e indica en «Columnas» cuál dice la sociedad.' })];
+  const t = valoresEq('sociedades', ['En tu programa', 'Líneas', 'Sociedad'], n.filas.map((x) => ({ clave: x.valor, texto: x.valor, lineas: x.lineas, es: x.nif })),
+    [...r.sociedades.map((s) => [s.nif, s.nombre]), ['-', 'No es de ninguna de mis sociedades']], r.puede);
+  return [el('section', { class: 'pila-8' }, el('div', { class: 'cab-tarjeta' }, el('h2', { text: 'De qué sociedad es cada nombre' }), cambiarEq('sociedades', '[data-valor]')),
+    el('div', { style: 'color: var(--texto-2)', text: 'Lo dice la columna «' + n.columna + '»' }), t.tabla,
+    r.puede && (t.falta || t.ed) ? el('div', { style: 'margin-top: 8px' }, botonesEq(() => guardarEq(() => api().equivalencia_sociedades(p.id, t.v), 'Guardado. Vale para el IVA y para comparar'), 'Guardar', t.hay, t.ed)) : null)];
 }
 
 // ------------------------------------------------------------------ respuestas del 347

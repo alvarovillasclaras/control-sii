@@ -214,6 +214,20 @@ button.casilla:hover { outline: 2px solid var(--tinta); outline-offset: 1px; }
 .ajuste-iva .cab-tarjeta > :last-child { flex: none; }
 .lista-grupo { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px 24px; }
 .tabla-reparto td:nth-child(3) { width: 56%; }
+/* las equivalencias de cada programa contable */
+.tabla-eq { table-layout: fixed; min-width: 620px; }
+.tabla-eq th:nth-child(1) { width: 34%; }
+.tabla-eq th:nth-child(3) { width: 30%; }
+.tabla-eq td { overflow-wrap: anywhere; vertical-align: middle; }
+.tabla-eq td:has(.campo) { padding-top: 6px; padding-bottom: 6px; }
+.tabla-eq.con-lineas th:nth-child(1) { width: 40%; }
+.tabla-eq.con-lineas th:nth-child(2) { width: 112px; }
+.tabla-eq.con-lineas th:nth-child(3) { width: auto; }
+.tabla-eq.con-lineas :is(th, td):nth-child(2) { padding-right: 32px; text-align: right; }
+.tabla-reparto .campo { max-width: 100%; }
+.tabla-programas th:nth-child(4), .tabla-programas td:nth-child(4) { padding-left: 32px; }
+.por-decir { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; margin-left: 8px; padding: 0 5px; border-radius: 9px;
+  background: var(--aviso); color: var(--tarjeta); font-size: 11px; line-height: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .volver { display: flex; align-items: center; gap: 8px; margin: 0 0 8px -4px; }
 .volver .enlace { display: inline-flex; align-items: center; gap: 4px; }
 .campos { display: flex; flex-wrap: wrap; gap: 16px; }
