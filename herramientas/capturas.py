@@ -57,11 +57,13 @@ PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'sancio
 # que descargaba antes cuando otro ha tomado el relevo, qué sociedades descargar, la descarga esperando los
 # certificados, creando el Excel consolidado del final, terminada o vista desde el Inicio, el resto del Inicio, el
 # resultado de la última descarga, la primera pregunta de «Enviar un problema», la ayuda del programa, una búsqueda en
-# toda la ayuda, las facturas ya revisadas, la lista de quienes preguntan por el 347, la lista de programas contables y las
-# otras dos partes de las sanciones
+# toda la ayuda, las facturas ya revisadas, la lista de quienes preguntan por el 347, la lista de programas contables, las
+# otras dos partes de las sanciones y «Actualizar»: al día, con una versión nueva, si no se abre su ventana, sin internet,
+# desactivado y, en el Inicio, cuando se ha dejado para más tarde
 EXTRAS = ['descargando', 'relevo', 'inicio-abajo', 'descarga-ultima', 'descarga-elegir', 'descarga-espera', 'descarga-excel',
           'descarga-fin', 'descarga-resultado', 'descarga-inicio', 'problema', 'problema-salir', 'ayuda', 'ayuda-carpetas',
-          'ayuda-buscar', 'comparar-revisadas', 'cartas', 'equivalencias-lista', 'sanciones-como', 'sanciones-llega']
+          'ayuda-buscar', 'comparar-revisadas', 'cartas', 'equivalencias-lista', 'sanciones-como', 'sanciones-llega',
+          'actualizar', 'actualizar-nueva', 'actualizar-fallo', 'actualizar-sin', 'actualizar-no', 'actualizar-luego']
 HOY = date.today()
 CERRADO = (HOY.replace(day=1) - timedelta(days=1 if HOY.day >= 16 else 32)).replace(day=1)  # último mes cerrado
 MESES = list(range(1, CERRADO.month + 1)) if CERRADO.year == HOY.year else list(range(1, 13))
@@ -740,9 +742,17 @@ const INICIO = PANTALLA === 'equipo' ? DEMO.inicio_equipo
   : PANTALLA === 'relevo' ? Object.assign({}, DEMO.inicio, { aviso: 'Esta carpeta la descarga ahora Luis, en PC-LUIS. Si tiene que descargarla este ordenador, elige «Volver a configurar» y guarda la configuración: así pasa a descargar este.' })
   : PANTALLA === 'descarga-inicio' ? Object.assign({}, DEMO.inicio, { descargando: { ventana: true } })
   : DEMO.inicio;
+const ACTUALIZACION = {  // Ajustes > Actualizar: al día, con una versión nueva (y si no se abre su ventana) o sin internet
+  actualizar: { hay: false, actual: DEMO.inicio.version, motivo: '', notas: ['El 349, en beta: una pantalla nueva con lo que cada sociedad vende y compra a otros países de la UE.', 'El menú se junta en las ventanas bajas.'] },
+  'actualizar-nueva': { hay: true, version: '9.9.9', actual: DEMO.inicio.version, motivo: '', notas: ['Una novedad: lo que hace.', 'Otra: lo que hace también.'] },
+  'actualizar-sin': { hay: false, actual: DEMO.inicio.version, motivo: 'sin respuesta', notas: [] },
+  'actualizar-no': { hay: false, actual: DEMO.inicio.version, motivo: 'desactivado', notas: [] },
+};
+ACTUALIZACION['actualizar-fallo'] = ACTUALIZACION['actualizar-luego'] = ACTUALIZACION['actualizar-nueva'];
 window.pywebview = { api: {
+  actualizar: () => copia({ ok: false, consola: true, mensaje: 'No se ha podido abrir la ventana de la actualización (¿sin conexión?). Puedes hacerla en una consola.' }),
   inicio: () => copia(INICIO), panel: () => copia(INICIO.modo === 'consulta' ? DEMO.panel_equipo : DEMO.panel),
-  ultimo_resultado: () => copia(DEMO.ultimo), actualizacion: () => copia({ hay: false }),
+  ultimo_resultado: () => copia(DEMO.ultimo), actualizacion: (aMano) => copia(ACTUALIZACION[aMano && PANTALLA] || ACTUALIZACION.actualizar),
   opciones_datos: () => copia(DEMO.opciones), facturas: () => copia(DEMO.facturas),
   intragrupo: () => copia(DEMO.intragrupo), comparacion: () => copia(DEMO.comparacion),
   estadisticas: () => copia(DEMO.estadisticas),
@@ -869,6 +879,13 @@ setTimeout(async () => {
     if (PANTALLA === 'sanciones-ficha') {  // más abajo: la cuenta de Logística, sus facturas y por qué llegan tarde
       setTimeout(() => { const m = document.getElementById('contenido'); m.scrollTop += document.querySelector('.ficha-san').getBoundingClientRect().top - m.getBoundingClientRect().top - 20; }, 500);
     } else if (PANTALLA !== 'sanciones') { estado.san.parte = PANTALLA.slice(10); pintar(); }
+    return;
+  }
+  if (PANTALLA.startsWith('actualizar')) {
+    await ir('actualizar', 'vista');
+    await new Promise((r) => setTimeout(r, 50));
+    if (PANTALLA === 'actualizar-fallo') await actualizarAhora();
+    if (PANTALLA === 'actualizar-luego') { estado.nuevaOculta = true; await ir('inicio', 'vista'); }  // se dejó para más tarde: queda en el menú
     return;
   }
   if (PANTALLA === 'cartas-ficha') {  // un proveedor que pregunta: con una factura en otro trimestre y otra que falta

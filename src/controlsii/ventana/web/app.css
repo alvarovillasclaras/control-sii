@@ -48,12 +48,15 @@ html, body { margin: 0; height: 100%; background: var(--fondo); color: var(--tex
 .menu.junto .grupo { padding: 12px 12px 4px; }
 .menu.junto .opcion { height: 32px; }
 .menu.junto .pie-menu { padding-top: 16px; }
-.menu.muy-junto { padding: 16px 12px; }
+.menu.muy-junto { padding: 12px; }
+.menu.muy-junto .grupo { padding: 8px 12px 4px; }
 .menu.muy-junto .opcion { height: 28px; }
+.menu.muy-junto .pie-menu { padding-top: 8px; }
 
 /* pantallas en desarrollo */
 .beta { display: inline-block; flex: none; padding: 0 6px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--linea-fuerte);
   font-size: 11px; line-height: 16px; font-weight: 500; color: var(--texto-2); }
+.beta.nueva { margin-left: auto; box-shadow: inset 0 0 0 1px var(--tinta-clara); font-family: var(--mono); color: var(--tinta-texto); }  /* la versión que hay para actualizar */
 h1 .beta { margin-left: 12px; padding: 0 8px; font-size: 12px; line-height: 20px; border-radius: 10px; vertical-align: middle; }
 
 /* contenido */
@@ -507,6 +510,8 @@ h2.grande { font-size: 28px; line-height: 32px; }
 /* aviso de versión nueva */
 .aviso-version { margin-bottom: 24px; box-shadow: inset 0 0 0 1px var(--tinta-clara); }
 .notas-version { margin: 0; padding-left: 20px; color: var(--texto-2); }
+.version-que { display: flex; }
+.version-que > .punto { margin: 8px 12px 0 0; }
 .texto-mal { color: var(--mal-texto); }
 
 /* aviso flotante */

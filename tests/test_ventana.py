@@ -738,16 +738,49 @@ def test_relanzar_abre_la_ventana_sin_consola_y_marcada(monkeypatch):
     assert k['env'][V.REINTENTO] == '1' and k['stdout'] == subprocess.DEVNULL and k['close_fds']
 
 
+def test_comprobar_si_hay_version_nueva(monkeypatch):
+    """Sola (al abrirse y cada 4 horas) o a mano, en Ajustes > Actualizar, que espera más a GitHub y, si no se ha podido
+    mirar, dice por qué en vez de que está al día."""
+    from controlsii import __version__
+    from controlsii import actualizar as ACT
+    a, pedidas, publicada = _api(), [], [None]
+    monkeypatch.setattr(ACT, 'ultima', lambda timeout=2.0: pedidas.append(timeout) or publicada[0])
+    monkeypatch.setenv('CONTROLSII_SIN_ACTUALIZAR', '1')
+    assert a.actualizacion(True) == {'hay': False, 'actual': __version__, 'motivo': 'desactivado', 'notas': []} and pedidas == []
+    monkeypatch.delenv('CONTROLSII_SIN_ACTUALIZAR')
+    assert a.actualizacion(True) == {'hay': False, 'actual': __version__, 'motivo': 'sin respuesta', 'notas': []}
+    a.actualizacion()
+    assert pedidas == [10, 3]
+    publicada[0] = (__version__, '- **Lo suyo:** una cosa\nTexto suelto', None)  # al día: lo que trajo la que hay
+    assert a.actualizacion(True) == {'hay': False, 'actual': __version__, 'motivo': '', 'notas': ['Lo suyo: una cosa']}
+    publicada[0] = ('0.0.1', '- de otra versión', None)  # una versión aún sin publicar: esas notas no son las suyas
+    assert a.actualizacion(True)['notas'] == [] and not a.actualizacion()['hay']
+    assert a.actualizar() == {'ok': False, 'mensaje': 'No hay ninguna versión nueva.'}
+
+
+def test_cada_opcion_del_menu_lleva_a_algo():
+    """Cada una con su icono y, si es una pantalla o unas preguntas, con su título; y cada pantalla, con quien la pinta."""
+    js = open(os.path.join(WEB, 'app.js'), encoding='utf-8').read()
+
+    def trozo(desde, hasta):
+        return js[js.index(desde):js.index(hasta, js.index(desde))]
+    menu, iconos, titulos, pinta = trozo('const MENU = [', '\n];'), trozo('const ICONOS = {', '\n};'), trozo('const TITULOS = {', '\n};'), trozo('function pintar() {', '\n}\n')
+    opciones = re.findall(r"\['(\w+)', '[^']+', '(vista|flujo|accion)'\]", menu)
+    assert len(opciones) >= 18 and ('actualizar', 'vista') in opciones[-6:]  # en el último grupo, el de los ajustes
+    for clave, tipo in opciones:
+        assert re.search(r'^  %s: ' % clave, iconos, re.M), clave
+        assert tipo == 'accion' or re.search(r"^  %s: \['" % clave, titulos, re.M), clave
+        assert tipo != 'vista' or re.search(r"\b%s: vista|v === '%s'" % (clave, clave), pinta), clave
+
+
 def test_actualizar_desde_la_ventana(monkeypatch):
     from controlsii import actualizar as ACT
     a = _api()
-    monkeypatch.setattr(ACT, 'hay_nueva', lambda timeout=2.0: None)
-    assert a.actualizacion() == {'hay': False}
-    assert a.actualizar()['ok'] is False
+    monkeypatch.delenv('CONTROLSII_SIN_ACTUALIZAR')
     nueva = ('9.9.9', '- **Novedad:** algo útil\n- Otra cosa\nTexto suelto', 'https://github.com/x/y/releases/download/v9.9.9/instalar.ps1')
-    monkeypatch.setattr(ACT, 'hay_nueva', lambda timeout=2.0: nueva)
+    monkeypatch.setattr(ACT, 'ultima', lambda timeout=2.0: nueva)
     r = a.actualizacion()
-    assert r['hay'] and r['version'] == '9.9.9' and r['notas'] == ['Novedad: algo útil', 'Otra cosa']
+    assert r['hay'] and r['version'] == '9.9.9' and r['notas'] == ['Novedad: algo útil', 'Otra cosa'] and r['motivo'] == ''
     lanzadas, cerradas, abre = [], [], [True]
     monkeypatch.setattr(ACT, 'instalar', lambda version=None, instalador=None, consola=False: lanzadas.append((version, instalador, consola)))
     monkeypatch.setattr(ACT, 'esperar', lambda proceso, limite=90: abre[0])

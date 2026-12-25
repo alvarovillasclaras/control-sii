@@ -70,6 +70,7 @@ const ICONOS = {
   equivalencias: 'M4 9.5c2.7-2.7 5.3-2.7 8 0s5.3 2.7 8 0M4 15.5c2.7-2.7 5.3-2.7 8 0s5.3 2.7 8 0',
   m349: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM3 12h18M12 3c3.2 3 3.2 15 0 18M12 3c-3.2 3-3.2 15 0 18',
   cartas: 'M4 5h16v14H4zM4 6l8 7 8-7',
+  actualizar: 'M19.5 9.5A8 8 0 0 0 5.2 7.8L4 9.5M4 5v4.5h4.5M4.5 14.5a8 8 0 0 0 14.3 1.7l1.2-1.7M20 19v-4.5h-4.5',
   ayuda: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h.01',
   problema: 'M4 5h16v11H8l-4 4zM12 8v3M12 13.5h.01',
   abrir: 'm6 9 6 6 6-6',
@@ -85,7 +86,7 @@ const MENU = [
                  ['sanciones', 'Sanciones', 'vista'], ['sociedades', 'Sociedades y certificados', 'vista'],
                  ['carpeta', 'Abrir la carpeta', 'accion']]],
   ['Ajustes', [['programar', 'Descarga automática', 'flujo'], ['equivalencias', 'Equivalencias', 'vista'], ['configurar', 'Volver a configurar', 'vista'],
-               ['ayuda', 'Ayuda', 'vista'], ['problema', 'Enviar un problema', 'flujo']]],
+               ['actualizar', 'Actualizar', 'vista'], ['ayuda', 'Ayuda', 'vista'], ['problema', 'Enviar un problema', 'flujo']]],
 ];
 const TITULOS = {
   inicio: ['Inicio', 'Cómo está el SII de tus sociedades y qué hay que revisar'],
@@ -102,6 +103,7 @@ const TITULOS = {
   sociedades: ['Sociedades y certificados', 'Qué certificado usa cada sociedad, hasta cuándo vale y cómo fue su última descarga'],
   programar: ['Descarga automática', 'Que la descarga se haga sola, sin abrir el programa'],
   configurar: ['Volver a configurar', 'La carpeta, las sociedades y si este ordenador descarga o solo consulta'],
+  actualizar: ['Actualizar', 'La versión que tienes y si hay una nueva'],
   ayuda: ['Ayuda', 'Cómo funciona el programa y qué dice la AEAT del SII'],
   problema: ['Enviar un problema', 'Prepara un correo con un informe del fallo, para que lo envíes tú'],
   extraer: ['Excel por periodos', 'Las facturas del SII que te pidan'],
@@ -150,6 +152,7 @@ const estado = {
   ayuda: { g: null, parte: 'programa', tema: { programa: 'que-hace', sii: 'sii-quien' }, abiertas: new Set(), busca: '' },
   conf: null,  // asistente: {paso, datos, info, cand, nuevo, guardando, hecho}
   nueva: null, nuevaOculta: false,  // versión nueva en GitHub
+  act: { mirando: false, r: null, cuando: 0 },  // Ajustes > Actualizar: lo que contestó GitHub la última vez que se miró a mano
 };
 
 // ------------------------------------------------------------------ avisos
@@ -174,8 +177,10 @@ function pintarMenu() {
     for (const [clave, texto, tipo] of items) {
       if (consulta() && SOLO_DESCARGA.has(clave)) continue;
       const actual = estado.vista === clave || (estado.vista === 'flujo' && estado.flujo && estado.flujo.clave === clave);
+      const nueva = clave === 'actualizar' && estado.nueva ? estado.nueva.version : '';
       caja.append(el('button', { class: 'opcion', 'data-clave': clave, 'aria-current': actual ? 'page' : 'false',
-        onclick: () => ir(clave, tipo) }, svg(ICONOS[clave]), texto, EN_BETA.has(clave) ? beta() : null));
+        'aria-label': nueva ? texto + ': hay una versión nueva, la ' + nueva : null, onclick: () => ir(clave, tipo) }, svg(ICONOS[clave]), texto,
+      EN_BETA.has(clave) ? beta() : null, nueva ? el('span', { class: 'beta nueva', title: 'Hay una versión nueva', text: nueva }) : null));
     }
   }
   marcaDescarga();
@@ -260,6 +265,7 @@ async function ir(clave, tipo) {
     if (clave === 'cartas') { Object.assign(estado.r347, { que: 'lista', nueva: null, ficha: null }); cargar347(); }
     if (clave === 'sociedades' && !estado.socs) cargarSociedades();
     if (clave === 'configurar') { const p = estado.confPaso; estado.confPaso = null; prepararConfig(p); }
+    if (clave === 'actualizar') mirarVersion();
   }
   pintar();
   $('#contenido').focus();
@@ -277,8 +283,8 @@ function pintar() {
   const c = $('#contenido'); c.replaceChildren();
   const v = estado.vista;
   const vistas = { inicio: vistaInicio, descargar: vistaDescarga, datos: vistaDatos, estadisticas: vistaEst, comparar: vistaComparar,
-    intragrupo: vistaIntra, sociedades: vistaSociedades, ayuda: vistaAyuda, configurar: vistaConfig, sanciones: vistaSan };
-  if (estado.nueva && !estado.nuevaOculta) c.append(avisoVersion());
+    intragrupo: vistaIntra, sociedades: vistaSociedades, ayuda: vistaAyuda, configurar: vistaConfig, sanciones: vistaSan, actualizar: vistaActualizar };
+  if (estado.nueva && !estado.nuevaOculta && v !== 'actualizar') c.append(avisoVersion());  // esa pantalla ya lo lleva
   if (v === 'flujo') c.append(cabecera(estado.flujo.clave), vistaFlujo());
   else if (v === 'iva') c.append(...vistaIva());  // cada una de sus pantallas lleva su propio título
   else if (v === 'm349') c.append(...vista349());
@@ -296,6 +302,38 @@ async function buscarVersion() {
     const r = await api().actualizacion();
     if (r.hay) { estado.nueva = r; pintar(); }
   } catch (e) { /* sin conexión o sin respuesta: se mirará la próxima vez */ }
+}
+
+// a mano, desde Ajustes: al entrar, si no se acaba de mirar, y con su botón, siempre
+async function mirarVersion(siempre) {
+  const a = estado.act;
+  if (a.mirando || estado.actualizando === 'preparando' || (!siempre && a.r && Date.now() - a.cuando < 60000)) return;
+  a.mirando = true;
+  if (siempre) pintar();
+  let r;
+  try { r = await api().actualizacion(true); } catch (e) { r = { hay: false, motivo: 'sin respuesta', notas: [] }; }
+  Object.assign(a, { mirando: false, r, cuando: Date.now() });
+  if (!r.motivo) estado.nueva = r.hay ? r : null;  // si no se ha podido mirar, vale lo que ya se supiera
+  if (estado.vista !== 'actualizar') { pintarMenu(); return; }
+  const dentro = document.activeElement === document.body || $('#contenido').contains(document.activeElement);
+  pintar();
+  if (dentro) $('#contenido').focus();  // quien va con el teclado sigue en la página, no al principio de todo
+}
+
+function vistaActualizar() {
+  const { mirando, r, cuando } = estado.act;
+  if (estado.nueva) return avisoVersion();
+  if (mirando || !r) return cargando('Comprobando si hay una versión nueva…');
+  const tengo = r.actual || (estado.datos || {}).version;
+  const [clase, titulo, detalle] = r.motivo === 'desactivado'
+    ? ['p-gris', 'Este ordenador no busca versiones nuevas', 'Tienes la ' + tengo + '. Lo ha desactivado quien lo administra, con la variable CONTROLSII_SIN_ACTUALIZAR.']
+    : r.motivo ? ['p-aviso', 'No se ha podido comprobar si hay una versión nueva', 'Tienes la ' + tengo + '. Las versiones se publican en GitHub y no ha contestado: mira si tienes internet.']
+      : ['p-ok', 'Tienes la última versión', 'La ' + tengo + ', comprobado a las ' + hhmm(cuando) + '.'];
+  return el('div', { class: 'pila' }, el('section', { class: 'tarjeta pila', role: 'status' },
+    el('div', { class: 'cab-tarjeta' }, el('div', { class: 'version-que' }, punto(clase), el('div', {}, el('h2', { text: titulo }), el('div', { class: 'nota', text: detalle }))),
+      r.motivo === 'desactivado' ? null : el('button', { class: 'btn2', onclick: () => mirarVersion(true) }, r.motivo ? 'Volver a intentarlo' : 'Comprobar otra vez')),
+    r.notas.length ? el('div', { class: 'pila-8' }, el('h3', { text: 'Lo que trajo la ' + tengo }), el('ul', { class: 'notas-version' }, ...r.notas.map((x) => el('li', { text: x })))) : null),
+  r.motivo === 'desactivado' ? null : el('div', { class: 'nota', text: 'Control SII lo comprueba solo al abrirse y cada 4 horas. Cuando hay una versión nueva, te avisa arriba.' }));
 }
 
 function avisoVersion() {
@@ -319,7 +357,7 @@ function avisoVersion() {
         el('span', { class: 'nota', text: ' · tienes la ' + n.actual })),
       el('div', { class: 'botones' },
         el('button', { class: 'btn', onclick: actualizarAhora, disabled: preparando }, preparando ? 'Preparando…' : 'Actualizar ahora'),
-        el('button', { class: 'btn2', disabled: preparando,
+        estado.vista === 'actualizar' ? null : el('button', { class: 'btn2', disabled: preparando, title: 'La tienes en Ajustes, en «Actualizar»',
           onclick: () => { estado.nuevaOculta = true; estado.actualizando = null; pintar(); } }, 'Más tarde'))),
     n.notas.length ? el('ul', { class: 'notas-version' }, ...n.notas.map((x) => el('li', { text: x }))) : null,
     pie);
