@@ -776,7 +776,7 @@ def test_el_instalador_abre_la_ventana():
     accesos = ps1[ps1.index('# 4. accesos directos'):ps1.index('# 5.')]
     assert accesos.count("'Control SII.lnk') $abrir") == 2 and "'Control SII (consola).lnk') $exe" in accesos
     asistente = ps1[ps1.index('# 6. asistente'):]
-    assert 'Start-Process -FilePath $abrir' in asistente and '& $exe configurar' in asistente  # la consola, de reserva
+    assert 'Open-ControlSII $abrir' in asistente and '& $exe configurar' in asistente  # la consola, de reserva
 
 
 def test_el_icono():
@@ -808,7 +808,7 @@ def test_el_instalador_ensena_la_actualizacion_en_una_ventana():
     assert '$psi.CreateNoWindow = $true' in lanza
     assert '-Command "iex ([IO.File]::ReadAllText($env:CONTROLSII_GUION))"' in lanza
     # al final: la copia con la ventana; si no, abrirla; y sin ella no se instala con el programa abierto
-    fin = ps1[ps1.rindex('if ($env:CONTROLSII_EN_VENTANA'):]
+    fin = ps1[ps1.rindex('if (Test-Copia)'):]
     orden = ['Show-Actualizacion', 'if (Start-Ventana) { exit 0 }', 'if ($env:CONTROLSII_DESDE_PROGRAMA) { exit 1 }',
              'Install-ControlSII']
     assert [fin.index(x) for x in orden] == sorted(fin.index(x) for x in orden)

@@ -20,6 +20,11 @@ _VERSION = r'\d+\.\d+\.\d+'
 # actualizar.ps1, el que baja la actualización desde el programa. Así GitHub cuenta aparte las instalaciones nuevas y
 # las actualizaciones, sin que el programa envíe nada. Las versiones anteriores a la 0.2.25 solo traen instalar.ps1.
 FICHEROS = ('actualizar.ps1', 'instalar.ps1')  # por orden de preferencia
+# Lo que el instalador y el programa se dicen en una actualización ($Internas en instalar.ps1). El programa que abre el
+# instalador al terminar podía heredarlo y, si se lo pasaba a la siguiente, esta se creía ya a medias: no esperaba a que
+# el programa se cerrase, fallaba y lo dejaba sin instalar (hasta la 0.2.58).
+INTERNAS = frozenset('CONTROLSII_' + x for x in ('EN_VENTANA', 'LISTO', 'GUION', 'SIN_ASISTENTE', 'SIN_VENTANA',
+                                                 'DESDE_PROGRAMA', 'VERSION', 'ABIERTO'))
 _URL_INSTALADOR = (r'https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/releases/download/v(%s)/(?:actualizar|instalar)\.ps1'
                    % _VERSION)
 
@@ -102,10 +107,11 @@ def instalar(version=None, instalador=None, consola=False):
     abierto. Con consola, el instalador va en una consola, como hasta la 0.2.18 (de reserva)."""
     _permitir_primer_plano()
     args = [POWERSHELL, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', _orden(version, instalador, consola)]
+    entorno = {k: v for k, v in os.environ.items() if k.upper() not in INTERNAS}
     if consola:
-        return subprocess.Popen(args, creationflags=getattr(subprocess, 'CREATE_NEW_CONSOLE', 0))
-    return subprocess.Popen(args, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), stdin=subprocess.DEVNULL,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return subprocess.Popen(args, env=entorno, creationflags=getattr(subprocess, 'CREATE_NEW_CONSOLE', 0))
+    return subprocess.Popen(args, env=entorno, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def esperar(proceso, limite=90):

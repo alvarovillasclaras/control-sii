@@ -21,7 +21,8 @@
 # una consola. Este instalador se vuelve a lanzar sin consola (CONTROLSII_EN_VENTANA): esa copia ensena la ventana,
 # espera a que el programa se cierre, lo actualiza y abre la version nueva. El que la lanza termina en cuanto la
 # ventana se ve. CONTROLSII_SIN_VENTANA lo hace todo en la consola, como antes. CONTROLSII_SIN_ACCESOS no toca los
-# accesos directos (para probar el instalador sin cambiar los del ordenador).
+# accesos directos (para probar el instalador sin cambiar los del ordenador). Esas variables valen para una sola
+# actualizacion ($Internas): el programa se abre sin ellas y las que lleguen de otra no cuentan (Clear-Heredado).
 
 # 'Continue' y no 'Stop': en PowerShell 5.1, con 'Stop', cualquier aviso que un programa escriba en stderr
 # (uv lo hace) cortaria la instalacion. Los errores se comprueban uno a uno con $LASTEXITCODE.
@@ -33,6 +34,8 @@ $PythonVersion = '3.12'
 # Identificador de Control SII para Windows, el mismo que pone la ventana (src/controlsii/ventana/__init__.py): con
 # el, la barra de tareas ensena su icono y agrupa la ventana con su acceso directo.
 $IdAplicacion = 'ControlSII.App'
+# Lo que este instalador y el programa se dicen en una actualizacion (CONTROLSII_...)
+$Internas = @('EN_VENTANA', 'LISTO', 'GUION', 'SIN_ASISTENTE', 'SIN_VENTANA', 'DESDE_PROGRAMA', 'VERSION', 'ABIERTO')
 $script:Ventana = $null                                                 # la ventana de progreso, si la hay
 $script:Registro = New-Object System.Collections.Generic.List[string]  # lo escrito, por si hay que ensenarlo
 $script:Motivo = ''
@@ -184,6 +187,16 @@ function New-AccesoDirecto([string]$ruta, [string]$exe, [string]$icono) {
   $l.Save()
 }
 
+function Clear-Internas([string[]]$nombres) {
+  foreach ($n in $nombres) { Remove-Item -LiteralPath "Env:\CONTROLSII_$n" -ErrorAction SilentlyContinue }
+}
+
+function Open-ControlSII([string]$ruta) {
+  # Abre el programa sin lo que es solo de esta actualizacion: si lo hereda, se lo pasa a la siguiente
+  Clear-Internas $Internas
+  Start-Process -FilePath $ruta -WorkingDirectory $env:USERPROFILE
+}
+
 # ------------------------------------------------------------------ ventana de progreso (actualizacion)
 function Get-Texto([string]$t) {
   # Las tildes de la ventana, escritas con ~ para que este fichero siga siendo ASCII: ~a = a con tilde, ~n = enie,
@@ -223,33 +236,36 @@ function Invoke-Uv([string]$uv, [string[]]$a) {
 function Get-ProcesosControlSII([string]$carpeta, [string[]]$lanzadores, [int]$quien) {
   # Los Id de los procesos de Control SII, que impiden actualizarlo: el que ha pedido la actualizacion, los de su
   # carpeta, sus lanzadores, el Python que ejecuta un lanzador (esta en otra carpeta, pero lleva el lanzador en su
-  # linea de ordenes) y todo lo que han abierto ellos (WebView2...). Nunca este instalador ni quien lo ha lanzado.
+  # linea de ordenes) y lo que abren ellos para trabajar (WebView2, PowerShell...), no el Excel ni el navegador que se
+  # hayan abierto desde el programa. Nunca este instalador ni quien lo ha lanzado, salvo que sea Control SII: el programa
+  # que ha pedido la actualizacion es el primero que tiene que cerrarse.
   $todos = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
   $porId = @{}
-  foreach ($p in $todos) { $porId[[int]$p.ProcessId] = $p }
-  $fuera = New-Object 'System.Collections.Generic.HashSet[int]'
-  $i = [int]$PID
-  while ($i -and $porId.ContainsKey($i) -and $fuera.Add($i)) { $i = [int]$porId[$i].ParentProcessId }
   $ids = New-Object 'System.Collections.Generic.HashSet[int]'
   foreach ($p in $todos) {
     $id = [int]$p.ProcessId
-    if ($fuera.Contains($id)) { continue }
+    $porId[$id] = $p
+    if ($id -eq $PID) { continue }
     $r = [string]$p.ExecutablePath
     $l = [string]$p.CommandLine
     $es = (($quien -and $id -eq $quien -and $p.Name -match '^(pythonw?|control-sii)') -or
            ($r -and $carpeta -and $r.StartsWith($carpeta, [StringComparison]::OrdinalIgnoreCase)) -or
            ($r -and $lanzadores -contains $r))
-    if (-not $es -and $l) {
+    if (-not $es -and $l -and $p.Name -match '^python') {
       foreach ($x in $lanzadores) { if ($x -and $l.IndexOf($x, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $es = $true; break } }
     }
     if ($es) { [void]$ids.Add($id) }
   }
+  $fuera = New-Object 'System.Collections.Generic.HashSet[int]'
+  $i = [int]$PID
+  while ($i -and $porId.ContainsKey($i) -and $fuera.Add($i)) { $i = [int]$porId[$i].ParentProcessId }
   do {  # y sus hijos, nietos...: los que no son mas antiguos que su padre (Windows reutiliza los Id)
     $mas = $false
     foreach ($p in $todos) {
       $id = [int]$p.ProcessId
       $padre = [int]$p.ParentProcessId
       if ($ids.Contains($id) -or $fuera.Contains($id) -or -not $ids.Contains($padre)) { continue }
+      if ($p.Name -notmatch '^(msedgewebview2|python|control-sii|powershell|conhost|cmd)') { continue }
       if ($p.CreationDate -ge $porId[$padre].CreationDate) { [void]$ids.Add($id); $mas = $true }
     }
   } while ($mas)
@@ -270,25 +286,45 @@ function Stop-ProcesosControlSII([int[]]$ids) {
   foreach ($id in $ids) { try { Stop-Process -Id $id -Force -ErrorAction Stop } catch { } }
 }
 
-function Wait-Cerrado([string]$uv) {
-  # Al actualizar desde el programa: uv no puede sustituirlo mientras siga abierto (ver Get-ProcesosControlSII). Si
-  # tarda y ninguno tiene ventana (se ha quedado colgado, por ejemplo al arrancar el navegador de Windows), la ventana
-  # de progreso ofrece cerrarlo con un boton.
+function Get-Sitio([string]$uv) {
+  # Donde esta instalado: su carpeta (acabada en barra) y sus dos lanzadores, primero el de la ventana
   $carpeta = $null
   $lanzadores = @()
   try { $carpeta = (Join-Path ((& $uv tool dir) -join '') 'control-sii') + '\' } catch { }
   try {
     $bin = (& $uv tool dir --bin) -join ''
-    $lanzadores = @((Join-Path $bin 'control-sii.exe'), (Join-Path $bin 'control-sii-ventana.exe'))
+    $lanzadores = @((Join-Path $bin 'control-sii-ventana.exe'), (Join-Path $bin 'control-sii.exe'))
   } catch { }
+  return @{ Carpeta = $carpeta; Lanzadores = $lanzadores }
+}
+
+function Test-EnUso($sitio) {
+  # Si algun programa usa sus ejecutables. uv borra la version instalada antes de poner la nueva y, con uno solo en uso,
+  # se para a medias y deja Control SII sin instalar: por eso se mira antes de llamarlo, sea quien sea quien lo use.
+  # Windows no deja abrir para escribir un ejecutable en marcha (no se escribe nada).
+  $exes = @($sitio.Lanzadores)
+  if ($sitio.Carpeta) { $exes += @(Get-ChildItem -LiteralPath ($sitio.Carpeta + 'Scripts') -Filter *.exe -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }) }
+  foreach ($x in $exes) {
+    if (-not $x -or -not (Test-Path -LiteralPath $x)) { continue }
+    try { [IO.File]::Open($x, 'Open', 'ReadWrite', 'None').Close() }
+    catch { if (($_.Exception.GetBaseException().HResult -band 0xFFFF) -in 32, 33) { return $true } }  # en uso por otro
+  }
+  return $false
+}
+
+function Wait-Cerrado([string]$uv) {
+  # uv no puede sustituir Control SII mientras siga abierto (ver Get-ProcesosControlSII y Test-EnUso). Si tarda y
+  # ninguno tiene ventana (se ha quedado colgado, por ejemplo al arrancar el navegador de Windows), la ventana de
+  # progreso ofrece cerrarlo con un boton. En la consola se espera un minuto; si sigue abierto, no se instala.
+  $sitio = Get-Sitio $uv
   $quien = 0
   [void][int]::TryParse([string]$env:CONTROLSII_DESDE_PROGRAMA, [ref]$quien)
   $inicio = Get-Date
   $avisado = $false
-  $colgado = $false
+  $espera = ''
   while ($true) {
-    $ids = @(Get-ProcesosControlSII $carpeta $lanzadores $quien)
-    if ($ids.Count -eq 0) { break }
+    $ids = @(Get-ProcesosControlSII $sitio.Carpeta $sitio.Lanzadores $quien)
+    if ($ids.Count -eq 0 -and -not (Test-EnUso $sitio)) { break }
     if ($script:Ventana -and $script:Ventana.CerrarPedido) {
       $script:Ventana.CerrarPedido = $false
       Stop-ProcesosControlSII $ids
@@ -298,15 +334,15 @@ function Wait-Cerrado([string]$uv) {
     $seg = ((Get-Date) - $inicio).TotalSeconds
     if (-not $avisado -and $seg -gt 8) {
       $avisado = $true
-      if ($script:Ventana) { Show-Espera $false }
-      else { Write-Nota 'Esperando a que se cierre Control SII (si lo tienes abierto en otra ventana, cierralo)...' }
+      if (-not $script:Ventana) { Write-Nota 'Esperando a que se cierre Control SII (si lo tienes abierto, cierralo)...' }
     }
-    if ($script:Ventana -and $avisado -and $seg -gt 15) {
-      $sinVentana = -not (Test-ConVentana $ids)
-      if ($sinVentana -ne $colgado) { $colgado = $sinVentana; Show-Espera $colgado }
+    if ($script:Ventana -and $avisado) {
+      # abierto con su ventana; colgado sin ella (ofrece cerrarlo); o ninguno suyo, pero otro programa usa sus ficheros
+      $que = if ($ids.Count -eq 0) { 'ajeno' } elseif ($seg -gt 15 -and -not (Test-ConVentana $ids)) { 'colgado' } else { 'abierto' }
+      if ($que -ne $espera) { $espera = $que; Show-Espera $que }
     }
     if ($script:Ventana -and $script:Ventana.Cancelado) { return }
-    if (-not $script:Ventana -and $seg -gt 60) { return }  # en la consola se intenta igualmente: uv dira si no puede
+    if (-not $script:Ventana -and $seg -gt 60) { return }  # Install-ControlSII no sigue si aun esta en uso
     Wait-UnRato 700
   }
   if ($avisado -and $script:Ventana) { Hide-Espera }
@@ -356,7 +392,7 @@ function New-VentanaProgreso([string]$desde, [string]$hasta, [string]$uv) {
   [Windows.Forms.Application]::EnableVisualStyles()
   $g = [Drawing.Graphics]::FromHwnd([IntPtr]::Zero)
   $script:Ventana = @{ K = $g.DpiX / 96.0; Cancelado = $false; Ocupado = $false; Terminado = $false; Paso = 0; Pasos = @()
-                       Esperando = $false; CerrarPedido = $false }
+                       Esperando = $false; CerrarPedido = $false; Fallo = $false; Reintentar = $false }
   $g.Dispose()
   $v = $script:Ventana
   $f = New-Object Windows.Forms.Form
@@ -389,9 +425,10 @@ function New-VentanaProgreso([string]$desde, [string]$hasta, [string]$uv) {
   $fNota = New-Object Drawing.Font('Segoe UI', 9)
   $v.Fuentes = @{ Texto = (New-Object Drawing.Font('Segoe UI', 9.75)); Activo = (New-Object Drawing.Font('Segoe UI Semibold', 9.75)) }
   $fMarca = New-Object Drawing.Font('Segoe UI Symbol', 10)
-  $v.Titulo = New-Etiqueta $f (Get-Texto 'Actualizando Control SII') 80 22 356 26 '#141A23' $fTitulo
-  $sub = if ($desde -and $hasta) { "De la versi~on $desde a la $hasta" } elseif ($hasta) { "Versi~on $hasta" } else { 'Versi~on nueva' }
-  $v.Sub = New-Etiqueta $f (Get-Texto $sub) 80 48 356 20 '#6B7485' $fNota
+  $v.TituloNormal = Get-Texto 'Actualizando Control SII'
+  $v.Titulo = New-Etiqueta $f $v.TituloNormal 80 22 356 26 '#141A23' $fTitulo
+  $v.SubNormal = Get-Texto $(if ($desde -and $hasta) { "De la versi~on $desde a la $hasta" } elseif ($hasta) { "Versi~on $hasta" } else { 'Versi~on nueva' })
+  $v.Sub = New-Etiqueta $f $v.SubNormal 80 48 356 20 '#6B7485' $fNota
   $instalar = if ($hasta) { "Descargar e instalar la versi~on $hasta" } else { 'Descargar e instalar la versi~on nueva' }
   $y = 88
   foreach ($n in @('Cerrar la versi~on abierta', $instalar, 'Abrir Control SII')) {
@@ -432,10 +469,14 @@ function New-VentanaProgreso([string]$desde, [string]$hasta, [string]$uv) {
   $v.Principal.Add_Click({
     $w = $script:Ventana
     if ($w.Esperando) { $w.CerrarPedido = $true; return }  # ~<Cerrar Control SII~>: lo hace Wait-Cerrado
-    if ($w.Abrir) { try { Start-Process -FilePath $w.Abrir -WorkingDirectory $env:USERPROFILE } catch { } }
+    if ($w.Fallo) { $w.Reintentar = $true; return }        # ~<Reintentar~>: lo espera Show-Fallo
     $w.Form.Close()
   })
-  $v.Secundario.Add_Click({ $script:Ventana.Form.Close() })
+  $v.Secundario.Add_Click({
+    $w = $script:Ventana
+    if ($w.Fallo -and $w.Abrir) { try { Open-ControlSII $w.Abrir } catch { } }
+    $w.Form.Close()
+  })
   $f.Add_FormClosing({
     param($s, $e)
     $w = $script:Ventana
@@ -505,18 +546,18 @@ function Set-Botones([string]$principal, [string]$secundario, [int]$arriba) {
   if ($secundario) { $v.Form.CancelButton = $v.Secundario }
 }
 
-function Show-Espera([bool]$colgado) {
-  # Esperando a que se cierre Control SII: si sigue abierto sin ventana (colgado), con el boton para cerrarlo
+function Show-Espera([string]$que) {
+  # Esperando a que se cierre Control SII. $que: abierto; colgado (sigue abierto sin ventana: con el boton para cerrarlo)
+  # o ajeno (ya esta cerrado, pero otro programa usa sus ficheros)
   $v = $script:Ventana
   $v.Esperando = $true
   $v.Nota.ForeColor = Get-Color '#8A5300'
-  if ($colgado) {
-    $v.Nota.Text = Get-Texto 'Control SII se ha quedado abierto sin ventana. Pulsa ~<Cerrar Control SII~> para seguir.'
-    Set-Botones 'Cerrar Control SII' 'Cancelar' 240
-  } else {
-    $v.Nota.Text = Get-Texto 'Si tienes Control SII abierto en otra ventana, ci~erralo para seguir.'
-    Set-Botones '' 'Cancelar' 240
-  }
+  $v.Nota.Text = Get-Texto $(switch ($que) {
+      'colgado' { 'Control SII se ha quedado abierto sin ventana. Pulsa ~<Cerrar Control SII~> para seguir.' }
+      'ajeno' { 'Otro programa est~a usando los ficheros de Control SII, quiz~a el antivirus. Se sigue en cuanto los suelte.' }
+      default { 'Control SII sigue abierto. Ci~erralo para seguir.' }
+    })
+  Set-Botones $(if ($que -eq 'colgado') { 'Cerrar Control SII' } else { '' }) 'Cancelar' 240
 }
 
 function Hide-Espera {
@@ -549,8 +590,16 @@ function Show-Terminado {
 }
 
 function Show-Fallo([string]$motivo, [string]$uv) {
+  # Ensena lo que ha pasado y devuelve $true si se pide reintentarlo
   $v = $script:Ventana
   $v.Terminado = $true
+  $v.Fallo = $true
+  $v.Reintentar = $false
+  # la version que habia se puede abrir si sigue entera: el lanzador se queda aunque falte lo demas
+  $v.Abrir = $null
+  if ($uv -and (Get-VersionInstalada $uv)) {
+    foreach ($r in (Get-Sitio $uv).Lanzadores) { if (Test-Path -LiteralPath $r) { $v.Abrir = $r; break } }
+  }
   $v.Reloj.Stop()
   if ($v.Paso -ge 1 -and $v.Paso -le $v.Pasos.Count) {
     $p = $v.Pasos[$v.Paso - 1]
@@ -564,20 +613,29 @@ function Show-Fallo([string]$motivo, [string]$uv) {
   $v.Detalle.Visible = $true
   $v.Nota.Location = New-Object Drawing.Point((P 24), (P 272))
   $v.Nota.ForeColor = Get-Color '#4A5565'
-  $v.Nota.Text = Get-Texto 'Abre Control SII y vuelve a intentarlo. Si no se abre, inst~alalo otra vez como la primera vez.'
-  $v.Abrir = $null
-  if ($uv) {
-    try {
-      $bin = (& $uv tool dir --bin) -join ''
-      foreach ($n in @('control-sii-ventana.exe', 'control-sii.exe')) {
-        $r = Join-Path $bin $n
-        if (Test-Path -LiteralPath $r) { $v.Abrir = $r; break }
-      }
-    } catch { }
-  }
-  Set-Botones $(if ($v.Abrir) { 'Abrir Control SII' } else { '' }) 'Cerrar' 316
+  $v.Nota.Text = Get-Texto $(if ($v.Abrir) { 'La versi~on que ten~ias sigue instalada. Puedes reintentarlo ahora o en otro momento.' }
+    else { 'Control SII ha quedado sin instalar: pulsa Reintentar. Si no se arregla, inst~alalo otra vez como la primera vez.' })
+  Set-Botones 'Reintentar' $(if ($v.Abrir) { 'Abrir Control SII' } else { 'Cerrar' }) 316
+  if ($v.Abrir) { $v.Form.CancelButton = $null }  # Esc no abre nada
   $v.Form.Activate()
-  while ($v.Form.Visible) { Wait-UnRato 50 }
+  while ($v.Form.Visible -and -not $v.Reintentar) { Wait-UnRato 50 }
+  $v.Fallo = $false
+  return [bool]$v.Reintentar
+}
+
+function Reset-Ventana {
+  # Como al principio, para reintentarlo
+  $v = $script:Ventana
+  $v.Terminado = $false
+  $v.Titulo.Text = $v.TituloNormal
+  $v.Sub.Text = $v.SubNormal
+  $v.Detalle.Visible = $false
+  $v.Pista.Visible = $true
+  $v.Nota.Location = New-Object Drawing.Point((P 24), (P 196))
+  Hide-Espera
+  $v.Reloj.Start()
+  $script:SalidaUv = @()
+  $script:Motivo = ''
 }
 
 function Show-Actualizacion {
@@ -593,23 +651,25 @@ function Show-Actualizacion {
     try { $ev = [Threading.EventWaitHandle]::OpenExisting($env:CONTROLSII_LISTO); [void]$ev.Set(); $ev.Close() } catch { }
   }
   $v = $script:Ventana
-  $motivo = $null
-  try {
-    Set-Paso 1
-    if ($uv) { Wait-Cerrado $uv }
-    if ($v.Cancelado) { return 1 }
-    Set-Paso 2
-    $v.Ocupado = $true
-    Install-ControlSII
-  } catch {
-    $motivo = if ($_.Exception.Message -eq 'Instalacion cancelada') { $script:Motivo } else { $_.Exception.Message }
-    if (-not $motivo) { $motivo = 'No se ha podido terminar la instalacion.' }
-  } finally {
-    $v.Ocupado = $false
+  while ($true) {
+    $motivo = $null
+    try {
+      Set-Paso 1
+      if ($uv) { Wait-Cerrado $uv }
+      if ($v.Cancelado) { return 1 }
+      Set-Paso 2
+      $v.Ocupado = $true
+      Install-ControlSII
+    } catch {
+      $motivo = if ($_.Exception.Message -eq 'Instalacion cancelada') { $script:Motivo } else { $_.Exception.Message }
+      if (-not $motivo) { $motivo = 'No se ha podido terminar la instalacion.' }
+    } finally {
+      $v.Ocupado = $false
+    }
+    if ($null -eq $motivo) { Show-Terminado; return 0 }
+    if (-not (Show-Fallo $motivo $uv)) { return 1 }
+    Reset-Ventana
   }
-  if ($null -eq $motivo) { Show-Terminado; return 0 }
-  Show-Fallo $motivo $uv
-  return 1
 }
 
 # ------------------------------------------------------------------ instalacion
@@ -654,11 +714,12 @@ function Install-ControlSII {
     Write-Ok "Python $PythonVersion instalado"
   }
 
-  # 3. Control SII (desde el programa, cuando este ya se ha cerrado: abierto no se puede sustituir)
-  if ($env:CONTROLSII_SIN_ASISTENTE -and -not $script:Ventana) { Wait-Cerrado $uv }
-  $o = Get-Origen
+  # 3. Control SII, cuando el que hubiera ya se ha cerrado: abierto no se puede sustituir
   $exe = Join-Path (& $uv tool dir --bin) 'control-sii.exe'
   $habia = Test-Path $exe
+  if ($habia -and -not $script:Ventana) { Wait-Cerrado $uv }
+  $o = Get-Origen
+  if ($habia -and (Test-EnUso (Get-Sitio $uv))) { Stop-Instalacion 'Control SII sigue abierto, y asi no se puede sustituir. Cierralo y vuelve a intentarlo.' }
   Write-Nota $(if ($habia) { 'Actualizando Control SII...' } else { 'Instalando Control SII...' })
   $fijar = @()
   if ($o.Fecha) { $fijar = @('--exclude-newer', $o.Fecha) }  # librerias publicadas antes que esta version
@@ -696,7 +757,7 @@ function Install-ControlSII {
     if ($habia) {
       if ($script:Ventana) { Set-Paso 3 }
       Write-Nota 'Abriendo la version nueva...'
-      Start-Process -FilePath $abrir -WorkingDirectory $env:USERPROFILE
+      Open-ControlSII $abrir
       $env:CONTROLSII_ABIERTO = '1'
     }
     return
@@ -709,7 +770,7 @@ function Install-ControlSII {
     Write-Nota 'Para cambiarla, abre "Control SII" y elige "Volver a configurar".'
   } elseif ($abrir -ne $exe) {
     Write-Nota 'Se abre Control SII: configuralo en la ventana (2 minutos).'
-    Start-Process -FilePath $abrir -WorkingDirectory $env:USERPROFILE
+    Open-ControlSII $abrir
   } else {
     Write-Nota 'Ahora vamos a configurarlo (2 minutos).'
     Start-Sleep -Seconds 1
@@ -757,7 +818,26 @@ function Start-Ventana {
   }
 }
 
-if ($env:CONTROLSII_EN_VENTANA -eq '1') { $c = Show-Actualizacion; exit ([int](@($c)[-1])) }  # la copia con la ventana
+function Test-Copia {
+  # Si esta es la copia sin consola que ensena la ventana: quien la ha lanzado (Start-Ventana) sigue ahi, esperando su
+  # aviso. La variable sola no lo dice: hasta la 0.2.58, el programa que se abria al terminar una actualizacion la
+  # heredaba y se la pasaba a la siguiente, que se creia la copia y actualizaba con el programa abierto.
+  if ($env:CONTROLSII_EN_VENTANA -ne '1' -or -not $env:CONTROLSII_LISTO) { return $false }
+  try { [Threading.EventWaitHandle]::OpenExisting($env:CONTROLSII_LISTO).Close(); return $true } catch { return $false }
+}
+
+function Clear-Heredado {
+  # Quita lo que venga de una actualizacion anterior. El programa que pide esta es el que ha abierto este proceso: si
+  # CONTROLSII_DESDE_PROGRAMA dice otro, es heredado; si es ese, la quiere con su ventana.
+  Clear-Internas 'EN_VENTANA', 'LISTO', 'GUION', 'ABIERTO'
+  if (-not $env:CONTROLSII_DESDE_PROGRAMA) { return }
+  $padre = (Get-CimInstance Win32_Process -Filter "ProcessId=$PID" -ErrorAction SilentlyContinue).ParentProcessId
+  Clear-Internas $(if ([string]$padre -eq $env:CONTROLSII_DESDE_PROGRAMA) { 'SIN_VENTANA' } else { 'DESDE_PROGRAMA' })
+}
+
+# ------------------------------------------------------------------ que hace este proceso
+if (Test-Copia) { $c = Show-Actualizacion; exit ([int](@($c)[-1])) }  # la copia con la ventana
+Clear-Heredado
 if (Start-Ventana) { exit 0 }                       # la actualizacion sigue en su ventana
 if ($env:CONTROLSII_DESDE_PROGRAMA) { exit 1 }      # sin esa ventana no se instala con el programa abierto: lo dice el
 try { Install-ControlSII } catch { if ($_.Exception.Message -ne 'Instalacion cancelada') { Write-Mal $_.Exception.Message } }
