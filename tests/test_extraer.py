@@ -9,6 +9,7 @@ from openpyxl import load_workbook
 from controlsii import cli
 from controlsii import config as C
 from controlsii import extraer as X
+from controlsii.textos import euros
 from sii_comun import escribir_csv
 from sii_consolidado import CAB_EMI, CAB_EMI_IVA, CAB_REC, CAB_REC_IVA
 
@@ -275,4 +276,4 @@ def test_aviso_de_datos_sin_meses_cerrados(tmp_path):
 
 
 def test_importes_en_la_consola():
-    assert cli._eur(236904894.02) == '236.904.894,02 €' and cli._eur(0) == '0,00 €'
+    assert euros(236904894.02) == '236.904.894,02 €' and euros(0) == '0,00 €' and euros(-1.5) == '-1,50 €'

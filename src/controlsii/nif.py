@@ -34,7 +34,3 @@ def validar(nif):
             validos = {str(c), _LETRAS_CIF[c]}
         return n, None if n[8] in validos else 'El dígito de control del NIF no es correcto. Revisa que esté bien escrito.'
     return n, 'No parece un NIF español válido.'
-
-
-def es_sociedad(nif):
-    return bool(re.fullmatch(r'[ABCDEFGHJNPQRSUVW][0-9]{7}[0-9A-J]', normalizar(nif)))

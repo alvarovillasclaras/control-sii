@@ -3,7 +3,6 @@
 Todo sale del consolidado, es decir, de lo que la AEAT tiene registrado, no de la contabilidad. Cada factura cuenta en
 su periodo de liquidación del SII (ejercicio y mes) y las anuladas no suman importes ni cuentan en los plazos.
 """
-import os
 from bisect import bisect_right
 from collections import Counter, OrderedDict, defaultdict
 from datetime import date, timedelta
@@ -12,6 +11,7 @@ from heapq import heappush, heapreplace
 from controlsii import cruce  # noqa: F401  (pone a mano los módulos del motor)
 from controlsii import extraer as X
 from controlsii.nif import normalizar as nif_norm
+from controlsii.textos import dia
 from sii_comun import PLAZO, limite_sii, plazo_sii, plazo_vencido, ultimo_dia  # la regla del plazo, la del Excel de cada sociedad
 from sii_consolidado import quien_expide
 
@@ -58,14 +58,6 @@ def _lector(dir_cons, libro, cab, ix):
     return leer
 
 
-def facturas(dir_cons, libro):
-    """Las facturas de un libro del consolidado con lo que necesitan las estadísticas, leídas del CSV entero. La
-    ventana las saca del índice local (indice.filas_estadisticas, con los mismos campos) solo del periodo que se pide;
-    esta lectura sirve de referencia en las pruebas. libro: 'emitidas' o 'recibidas'."""
-    cab, ix, filas = X._leer(os.path.join(dir_cons, X.FICHEROS[libro][0]))
-    return [r for r in map(_lector(dir_cons, libro, cab, ix), filas) if r and r['periodo']]
-
-
 def meses(desde, hasta):
     """El primer día de cada mes de desde a hasta."""
     out, d = [], date(desde.year, desde.month, 1)
@@ -80,11 +72,6 @@ def _txt(m):
     return '%s/%s' % (m[:4], m[5:7])
 
 
-def _dia(s):
-    """'dd/mm/aaaa' de una fecha en texto (aaaa-mm-dd); '' si no hay."""
-    return '%s/%s/%s' % (s[8:10], s[5:7], s[:4]) if s else ''
-
-
 def _iso(d):
     return d.isoformat() if d else None
 
@@ -93,15 +80,6 @@ def _laborables(d):
     """Días de lunes a viernes desde el 1 de enero del año 1 (que fue lunes) hasta d, incluido."""
     o = d.toordinal()
     return 5 * (o // 7) + min(o % 7, 5)
-
-
-def habiles(a, b, festivos):
-    """Días hábiles después de a hasta b (incluido), sin sábados, domingos ni festivos (como sii_comun.dias_habiles).
-    festivos: lista ordenada de los festivos que caen entre semana. Se calcula sin recorrer los días: contarlos uno a
-    uno, factura a factura, era lo que más tardaba de las estadísticas con muchas facturas."""
-    if b <= a:
-        return 0
-    return _laborables(b) - _laborables(a) - (bisect_right(festivos, b) - bisect_right(festivos, a))
 
 
 class _Plazos:
@@ -128,7 +106,8 @@ class _Plazos:
         return v
 
     def retraso(self, libro, periodo, inicio, presentacion, tipo='', tercero=False, deducible=0.0):
-        """Ver retraso(). inicio: la fecha de expedición (emitidas) o la del registro contable (recibidas)."""
+        """(fuera de plazo, días hábiles hasta su registro en el SII, motivo), o None si no se sabe cuándo se presentó. El plazo
+        es el de sii_comun.plazo_sii. inicio: la fecha de expedición (emitidas) o la del registro contable (recibidas)."""
         emitida = libro == 'emitidas'
         if not presentacion or (emitida and not inicio):
             return None
@@ -167,16 +146,10 @@ class _Plazos:
 
 
 def _del_plazo(libro, r):
-    """Lo que hace falta para medir el plazo (los argumentos de _Plazos.retraso) de una factura como las de facturas()."""
+    """Lo que hace falta para medir el plazo (los argumentos de _Plazos.retraso) de una factura como las que da _lector."""
     inicio = r.get('expedicion' if libro == 'emitidas' else 'registro')
     return (libro, _iso(r.get('periodo')), _iso(inicio), _iso(r['presentacion']), r.get('tipo', ''), r.get('tercero', False),
             r.get('deducible', 0.0))
-
-
-def retraso(libro, r, festivos):
-    """(fuera de plazo, días hábiles hasta su registro en el SII, motivo) o None si falta la fecha de presentación. El
-    plazo es el de sii_comun.plazo_sii. r: una factura como las de facturas()."""
-    return _Plazos(festivos).retraso(*_del_plazo(libro, r))
 
 
 def festivos_sii():
@@ -206,30 +179,11 @@ CAMPOS = ('nif_soc', 'sociedad', 'periodo', 'expedicion', 'presentacion', 'regis
           'cuota', 'total', 'recargo', 'isp', 'deducible', 'estado', 'anulada', 'cuadre', 'tipo', 'tercero')
 
 
-def tupla(libro, r):
-    """Una factura de facturas() como la espera calcular_filas. En las emitidas, el registro contable, la ISP y lo
-    deducible van vacíos (no cuentan), igual que los da indice.filas_estadisticas."""
-    if libro == 'emitidas':
-        return (r['nif_soc'], r['sociedad'], _iso(r['periodo']), _iso(r['expedicion']), _iso(r['presentacion']), None,
-                r['num'], r['nif'], r['nombre'], r['base'], r['cuota'], r['total'], r['recargo'], 0.0, 0.0,
-                r['estado'], r['anulada'], r['cuadre'], r['tipo'], r['tercero'])
-    return (r['nif_soc'], r['sociedad'], _iso(r['periodo']), _iso(r['expedicion']), _iso(r['presentacion']),
-            _iso(r['registro']), r['num'], r['nif'], r['nombre'], r['base'], r['cuota'], r['total'], r['recargo'],
-            r['isp'], r['deducible'], r['estado'], r['anulada'], r['cuadre'], r['tipo'], False)
-
-
-def calcular(emitidas, recibidas, desde, hasta, nif=None, sociedades=None, festivos=(), top=10):
-    """Las cuatro estadísticas de las facturas cuyo periodo del SII va de desde a hasta (de una sociedad o de todas).
-    emitidas, recibidas: facturas como las de facturas(). sociedades: {NIF: nombre} de las configuradas (para
-    nombrarlas y marcar las del grupo)."""
-    return calcular_filas((tupla('emitidas', r) for r in emitidas), (tupla('recibidas', r) for r in recibidas),
-                          desde, hasta, nif, sociedades, festivos, top)
-
-
 def calcular_filas(emitidas, recibidas, desde, hasta, nif=None, sociedades=None, festivos=(), top=10):
-    """Lo mismo que calcular, con cada factura como una tupla de CAMPOS (ver tupla), recorriéndolas una sola vez y sin
-    guardarlas: así se pueden ir leyendo del índice (indice.filas_estadisticas) aunque sean millones. Primero se
-    recorren todas las emitidas y luego las recibidas."""
+    """Las cuatro estadísticas de las facturas cuyo periodo del SII va de desde a hasta (de una sociedad o de todas). Cada
+    factura es una tupla de CAMPOS: se recorren una sola vez y sin guardarlas, primero las emitidas y luego las recibidas,
+    así que se pueden ir leyendo del índice (indice.filas_estadisticas) aunque sean millones. sociedades: {NIF: nombre} de
+    las configuradas (para nombrarlas y marcar las del grupo)."""
     c = _Calculo(desde, hasta, nif, sociedades or {}, festivos, top)
     c.libro('emitidas', emitidas)
     c.libro('recibidas', recibidas)
@@ -371,7 +325,7 @@ class _Calculo:
     def _plazos(self):
         sociedades, nombres = self.sociedades, self.nombres
         peores = [{'libro': 'Emitida' if libro == 'emitidas' else 'Recibida', 'sociedad': sociedades.get(nif) or soc,
-                   'num': num, 'nombre': nombre, 'fecha': _dia(fecha), 'presentacion': _dia(pres), 'dias': dias,
+                   'num': num, 'nombre': nombre, 'fecha': dia(fecha), 'presentacion': dia(pres), 'dias': dias,
                    'motivo': motivo, 'total': total}
                   for _, (libro, nif, soc, num, nombre, fecha, pres, dias, motivo, total) in sorted(self.peores,
                                                                                                   reverse=True)]

@@ -12,9 +12,8 @@ from rich.padding import Padding
 from rich.prompt import Prompt
 from rich.table import Table
 from rich.errors import MarkupError
-from rich.markup import escape
+from rich.markup import escape  # noqa: F401 (ui.escape, en las demás pantallas)
 from rich.text import Text
-
 
 
 class _ConsolaPorHilo:
@@ -67,6 +66,7 @@ def con_puente(p):
             yield p
     finally:
         _hilo.puente = None
+
 
 # Estilo de consola: sobrio, como un libro registro. Títulos con una regla fina en lugar de cajas; el azul solo
 # en el título de cada pantalla; colores únicamente para estados (verde, ámbar, rojo) en una columna fija de
@@ -307,6 +307,19 @@ def pausa():
         input('\n  Pulsa Intro para continuar…')
     except EOFError:
         pass
+
+
+class Bufer(io.StringIO):
+    """El búfer de una consola_texto que avisa al escribir, para enseñar cómo va lo que trabaja en otro hilo."""
+
+    def __init__(self, al_escribir):
+        super().__init__()
+        self._al_escribir = al_escribir
+
+    def write(self, s):
+        n = super().write(s)
+        self._al_escribir()
+        return n
 
 
 def consola_texto(ancho, fichero=None):

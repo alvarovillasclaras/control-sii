@@ -9,6 +9,8 @@ la última revisión: herramientas/faq_aeat.py.
 """
 import re
 
+from controlsii.textos import lista
+
 REVISADO = '22/12/2026'  # la última vez que se comparó este resumen con la página de la AEAT
 
 _SEDE = 'https://sede.agenciatributaria.gob.es/Sede/'
@@ -59,18 +61,14 @@ def _q(pregunta, citas, *respuesta):
             'respuesta': [['p', b] if isinstance(b, str) else list(b) for b in respuesta]}
 
 
-def _tabla(columnas, *filas):
+def tabla(columnas, *filas):
     return ('tabla', {'columnas': list(columnas), 'filas': [list(f) for f in filas]})
-
-
-def _y(xs):
-    return xs[0] if len(xs) == 1 else ', '.join(xs[:-1]) + ' y ' + xs[-1]
 
 
 def _t(clave, titulo, resumen, *preguntas):
     """Un tema de la ayuda (ayuda._tema), con la fuente al final."""
     usados = sorted({int(c.split(':')[0]) for q in preguntas for c in q['citas']})
-    fuente = _y(['«%s» (%s)' % (APARTADOS[n][0], APARTADOS[n][2]) for n in usados])
+    fuente = lista(['«%s» (%s)' % (APARTADOS[n][0], APARTADOS[n][2]) for n in usados], None)  # todos
     return {'clave': clave, 'titulo': titulo, 'resumen': resumen, 'ir': None, 'bloques': [
         ['preguntas', list(preguntas)],
         ['nota', 'Resumen de Control SII, repasado el %s, a partir de las preguntas frecuentes de la Agencia Tributaria: %s; '
@@ -141,7 +139,7 @@ _QUIEN = _t(
 _PLAZOS = _t(
     'sii-plazos', 'Plazos de envío', 'Cuántos días hay para enviar cada factura y desde cuándo se cuentan',
     _q('¿Cuántos días hay?', '1:69f1795accac9510',
-       _tabla(['Factura', 'Días hábiles', 'Y como tarde'],
+       tabla(['Factura', 'Días hábiles', 'Y como tarde'],
               ['Emitida', '4 desde que se expide', 'el día 15 del mes siguiente al de la operación (su devengo)'],
               ['Emitida por el cliente o un tercero', '8 desde que se expide', 'lo mismo'],
               ['Recibida', '4 desde su registro contable', 'el día 15 del mes siguiente al periodo en que se deduce'],
@@ -192,7 +190,7 @@ _CORREGIR = _t(
        'Se da de baja su registro. Si hace falta otra correcta, se envía como alta, con otro número u otra fecha de expedición.'),
     _q('Lo que está mal es la factura', '2:9e0d6c3d02bc9510',
        'Hay que hacer una factura rectificativa y enviarla como alta (**A0**), con su tipo:',
-       _tabla(['Tipo', 'Cuándo'],
+       tabla(['Tipo', 'Cuándo'],
               ['R1', 'error de derecho y cambios de la base del art. 80.Uno, Dos y Seis de la Ley del IVA, como descuentos o '
                      'devoluciones'],
               ['R2', 'el cliente está en concurso de acreedores'],
@@ -201,7 +199,7 @@ _CORREGIR = _t(
               ['R5', 'la que se corrige es una factura simplificada'])),
     _q('¿Por sustitución o por diferencias?', '2:8aad6c3d02bc9510 2:ba2e6c3d02bc9510',
        'Valen las dos. Si una factura de 500 € más 105 € de IVA tenía que ser de 400 € más 84 €:',
-       _tabla(['Forma', 'Base y cuota', 'Rectificadas'],
+       tabla(['Forma', 'Base y cuota', 'Rectificadas'],
               ['Sustitución (S)', '400 y 84', '500 y 105'],
               ['Sustitución, con dos registros', 'un abono (F1) de −500 y −105, y la rectificativa de 400 y 84', '0 y 0'],
               ['Diferencias (I)', '−100 y −21', 'no se ponen'])),
@@ -225,7 +223,7 @@ _CUADRE = _t(
     _q('¿Qué quiere decir cada cuadre?', '2:bf8d5bea884ad510',
        'Al recibir una factura, la AEAT busca en el SII la de la otra parte (por el NIF de quien la expide, el número y la '
        'fecha) y compara el resto de los datos:',
-       _tabla(['Cuadre', 'Qué quiere decir'],
+       tabla(['Cuadre', 'Qué quiere decir'],
               ['No contrastable', 'la otra parte no está en el SII o es una factura simplificada: no se va a comparar nunca'],
               ['No contrastada', 'la otra parte está en el SII, pero la factura no aparece en su libro'],
               ['Parcialmente contrastada', 'aparece, con algún dato distinto'],
@@ -247,7 +245,7 @@ _CLAVES = _t(
     _q('Tipos de factura', '2:c88d556cdc614610 3:ee9d0b1175124610 2:b8b26c3d02bc9510 2:6c026c3d02bc9510 4:87976c3d02bc9510 '
                            '4:27874256ad6ca510 4:18030b1175124610 2:70cd556cdc614610 3:f3bd0b1175124610 2:ef906c3d02bc9510 '
                            '9:e51325503d967810',
-       _tabla(['Tipo', 'Qué es'],
+       tabla(['Tipo', 'Qué es'],
               ['F1', 'factura completa. También la simplificada que lleva los datos del cliente, con su marca (art. 7.2 y 7.3)'],
               ['F2', 'factura simplificada. También la completa que no identifica al cliente, con su marca (art. 6.1.d)'],
               ['F3', 'la que sustituye a facturas simplificadas ya declaradas'],
@@ -260,7 +258,7 @@ _CLAVES = _t(
        'En una rectificativa, la marca del 7.2 y 7.3 vale con R1 a R4, y la del 6.1.d, con R5. Los artículos son del '
        'Reglamento de facturación.'),
     _q('Claves de régimen en las emitidas', '3:69e46c3d02bc9510',
-       _tabla(['Clave', 'Operación'],
+       tabla(['Clave', 'Operación'],
               ['01', 'régimen general'],
               ['02', 'exportación'],
               ['03', 'bienes usados, arte, antigüedades y colección (REBU)'],
@@ -279,7 +277,7 @@ _CLAVES = _t(
               ['16', 'facturas anteriores a la entrada en el SII'],
               ['17', 'ventanilla única (OSS e IOSS)'])),
     _q('Claves de régimen en las recibidas', '4:5b266c3d02bc9510',
-       _tabla(['Clave', 'Operación'],
+       tabla(['Clave', 'Operación'],
               ['01', 'régimen general'],
               ['02', 'compensaciones agrarias (REAGYP)'],
               ['03', 'bienes usados, arte, antigüedades y colección (REBU)'],
@@ -302,7 +300,7 @@ _CLAVES = _t(
        'Si una recibida lleva la 09 y la 01, repasa el IVA deducible del Pre303: puede salir duplicado.'),
     _q('¿Cómo se identifica a quien no tiene NIF español?', '2:d78f6c3d02bc9510 2:66df6c3d02bc9510',
        'Con un tipo de identificación, que no es lo mismo que la clave de régimen:',
-       _tabla(['Tipo', 'Documento'],
+       tabla(['Tipo', 'Documento'],
               ['02', 'NIF-IVA de otro país de la UE'],
               ['03', 'pasaporte'],
               ['04', 'documento oficial de su país'],
@@ -339,7 +337,7 @@ _EMITIDAS = _t(
     _q('Operaciones exentas y no sujetas', '3:b5556c3d02bc9510',
        'Se registran si hay que hacer factura. Las no sujetas, diciendo si es por el lugar donde se localizan o por otra razón. '
        'Las exentas, con su base y, si se quiere, la causa:',
-       _tabla(['Causa', 'Artículo de la Ley del IVA'],
+       tabla(['Causa', 'Artículo de la Ley del IVA'],
               ['E1', '20, operaciones interiores'],
               ['E2', '21, exportaciones'],
               ['E3', '22, asimiladas a las exportaciones'],
@@ -373,7 +371,7 @@ _EMITIDAS = _t(
     _q('Factura a varios clientes', '3:f83c4256ad6ca510',
        'Se pone a uno de ellos y se marca que tiene varios destinatarios.'),
     _q('IVA que aún no se ha devengado', '3:1fcf4256ad6ca510 3:1c504256ad6ca510 3:18fd0b1175124610 3:49be0b1175124610',
-       _tabla(['Clave', 'Para qué', 'Si se retrasa el cobro'],
+       tabla(['Clave', 'Para qué', 'Si se retrasa el cobro'],
               ['14', 'certificación de obra a una Administración Pública, sin cobrar y con la obra sin recibir',
                'se modifica (A1): la nueva fecha prevista, como fecha de operación, y su periodo'],
               ['15', 'suministro, alquiler u otra operación de tracto sucesivo que todavía no se puede exigir ni se ha cobrado; '
@@ -486,7 +484,7 @@ _EXTERIOR = _t(
                              '6:3bd232eedcd26710 6:624632eedcd26710 6:49398ade5fd26710 6:c47d8ade5fd26710 6:951f8ade5fd26710 '
                              '6:a26a965cb5646710 6:59fa965cb5646710',
        'Cada movimiento es un registro. Quien vende declara con la clave **V** y quien compra, con la **A**:',
-       _tabla(['Clave', 'Declara', 'Qué ha pasado'],
+       tabla(['Clave', 'Declara', 'Qué ha pasado'],
               ['01', 'V', 'los bienes salen hacia el almacén del cliente'],
               ['02', 'V', 'otro cliente sustituye al previsto'],
               ['03', 'V', 'los compra el cliente previsto o su sustituto'],

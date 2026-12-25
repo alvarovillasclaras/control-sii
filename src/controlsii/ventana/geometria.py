@@ -9,7 +9,6 @@ la primera vez).
 Todo va en píxeles lógicos, como en pywebview: Windows los multiplica por su zoom.
 """
 import ctypes
-import json
 import os
 
 from controlsii import config as C
@@ -86,11 +85,7 @@ def inicial(areas, guardada=None):
 
 def cargar():
     """Lo apuntado al cerrar la ventana la última vez, o None."""
-    try:
-        with open(ruta(), encoding='utf-8') as f:
-            d = json.load(f)
-    except (OSError, ValueError):
-        return None
+    d = C.leer_json(ruta())
     return d if isinstance(d, dict) else None
 
 
@@ -129,11 +124,7 @@ def leer(ventana):
 
 def guardar(d):
     try:
-        os.makedirs(C.DIR_APP, exist_ok=True)
-        tmp = ruta() + '.tmp'
-        with open(tmp, 'w', encoding='utf-8') as f:
-            json.dump(d, f)
-        os.replace(tmp, ruta())
+        C.escribir_json(ruta(), d)
     except OSError:
         pass
 

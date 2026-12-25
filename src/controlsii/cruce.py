@@ -17,7 +17,7 @@ import sys
 from collections import OrderedDict, defaultdict
 from datetime import date, datetime, timedelta
 
-from controlsii import config as C
+from controlsii.textos import cifra
 
 MOTOR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'motor')
 if MOTOR not in sys.path:
@@ -25,7 +25,6 @@ if MOTOR not in sys.path:
 
 TOL = 0.02
 RETENCIONES = (0.15, 0.07, 0.19, 0.24, 0.01, 0.02, 0.35)
-LIBRO = {'E': 'Emitidas', 'R': 'Recibidas'}
 EXCLUIDA = 'Excluida del SII'
 
 
@@ -54,7 +53,7 @@ def _fl(s):
 
 def _eu(x):
     """Un importe para el detalle: 1.294,00."""
-    return '{:,.2f}'.format(round(x, 2) + 0.0).translate(str.maketrans(',.', '.,'))
+    return cifra(round(x, 2) + 0.0)
 
 
 def explicacion(r):

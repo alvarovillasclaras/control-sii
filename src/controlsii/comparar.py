@@ -9,8 +9,8 @@ from controlsii import informe as INF
 from controlsii import libros as L
 from controlsii import revisadas as R
 from controlsii import ui
-from controlsii.notificar import _plural
 from controlsii.sistema import abrir
+from controlsii.textos import plural
 from controlsii.ui import escape as _e
 
 ETIQ_LIBRO = {'E': 'Emitidas', 'R': 'Recibidas', 'columna': 'Las dos (según una columna)'}
@@ -249,7 +249,7 @@ def _decir_leido(nombre, libro, leido, vistos, con_sociedad):
     cuántas facturas, avisos)]. vistos: los avisos ya dichos, que no se repiten."""
     n = sum(k for _, k, _ in leido)
     quien = '' if not con_sociedad else ' · ' + (leido[0][0]['nombre'] if len(leido) == 1 else '%d sociedades' % len(leido))
-    ui.info('%s · %s%s · %s' % (_e(nombre), libro, _e(quien), _plural(n, 'factura', 'facturas')))
+    ui.info('%s · %s%s · %s' % (_e(nombre), libro, _e(quien), plural(n, 'factura', 'facturas')))
     nuevos = OrderedDict()
     for soc, _, avisos in leido:
         for a in avisos:

@@ -15,6 +15,7 @@ actividad, y de cada mes, las cuotas a compensar y si pide la devolución. Es lo
 """
 from decimal import Decimal
 
+from controlsii import config as C
 from controlsii import iva as V
 from controlsii import modelos as M
 from controlsii import presentar as P
@@ -47,7 +48,7 @@ def datos_de(g, nif):
 def poner_datos(cfg, datos):
     """Guarda lo que se escribe a mano de cada sociedad (datos_de), sin lo que ya dicen sus PDF: si mañana cambia, cambiará solo."""
     g = V.guardado(cfg)
-    nombres, suyos = P._nombres(cfg), dict(g['presentacion'].get('303') or {})
+    nombres, suyos = C.nombres(cfg), dict(g['presentacion'].get('303') or {})
     for nif in _solas(cfg, g):
         d = datos.get(nif)
         if not isinstance(d, dict):

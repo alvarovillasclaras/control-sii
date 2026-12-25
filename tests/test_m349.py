@@ -476,7 +476,7 @@ def test_los_pdf_de_otros_y_los_que_no_se_leen(tmp_path, monkeypatch):
     malo.write_bytes(b'esto no es un PDF')
     r = M.anadir(cfg, [pdf(tmp_path, PRESENTADO, nif='B00099999'), str(malo), str(tmp_path / 'no-esta.pdf')])
     assert r['leidos'] == [] and [x['motivo'] for x in r['mal']] == ['Es de ARBEA LOGISTICA SL, que no está entre tus sociedades.', 'No es un PDF.', 'No se ha podido abrir.']
-    assert not os.path.exists(M._ruta(cfg)) or M.leer(cfg)['presentados'] == {}
+    assert not os.path.exists(E.ruta(cfg, M.FICHERO)) or M.leer(cfg)['presentados'] == {}
     antes = 'B00077777'
     cfg['sociedades'][0]['nif_anteriores'] = [antes]
     monkeypatch.setattr(C, 'nif_anteriores', lambda c: {antes: SOC})  # una sociedad que cambió de NIF
@@ -499,11 +499,11 @@ def test_un_fichero_que_no_se_lee_no_se_pisa(tmp_path, monkeypatch):
     cfg, cons = con_ue(tmp_path, monkeypatch, contacto=False)
     os.makedirs(E.carpeta(cfg), exist_ok=True)
     for malo in ('{roto', '[]', '{"claves": 3}'):
-        with open(M._ruta(cfg), 'w', encoding='utf-8') as f:
+        with open(E.ruta(cfg, M.FICHERO), 'w', encoding='utf-8') as f:
             f.write(malo)
         with pytest.raises(ValueError, match='No se puede leer el fichero del 349'):
             M.poner_contacto(cfg, **DATOS)
-        with open(M._ruta(cfg), encoding='utf-8') as f:
+        with open(E.ruta(cfg, M.FICHERO), encoding='utf-8') as f:
             assert f.read() == malo
 
 

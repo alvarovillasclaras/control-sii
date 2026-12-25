@@ -5,12 +5,10 @@ Nada se envía solo. El informe se guarda en un fichero, se enseña entero y, si
 Los NIF, los nombres y carpetas de las sociedades, los correos y el usuario de Windows van tapados.
 """
 import glob
-import json
 import os
 import platform
 import re
 import subprocess
-import sys
 import traceback
 from datetime import datetime
 from importlib import metadata
@@ -101,14 +99,6 @@ def _version(p):
         return '-'
 
 
-def _json(ruta):
-    try:
-        with open(ruta, encoding='utf-8-sig') as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return None
-
-
 def informe(cfg, descripcion):
     """El texto del informe, ya tapado."""
     from controlsii import programar as P
@@ -129,7 +119,7 @@ def informe(cfg, descripcion):
                 '  Descarga automática: %s' % P.describir(cfg.get('programacion')),
                 '  Aviso al terminar: %s' % cfg.get('aviso', ''),
                 '  Carpeta de datos: %s' % (cfg.get('carpeta_datos') or '(sin configurar)'), '']
-    res = _json(os.path.join(logs, 'ultimo_resultado.json'))
+    res = C.leer_json(os.path.join(logs, 'ultimo_resultado.json'))
     if res:
         estados = {}
         for s in res.get('sociedades') or []:
@@ -140,7 +130,7 @@ def informe(cfg, descripcion):
         if res.get('error_general'):
             out.append('  Error general: %s' % res['error_general'])
         out.append('')
-    cruce = _json(os.path.join(logs, 'ultimo_cruce.json'))
+    cruce = C.leer_json(os.path.join(logs, 'ultimo_cruce.json'))
     if cruce:
         out += ['Última comparación con la contabilidad', '  Fecha: %s' % cruce.get('fecha', cruce.get('hoy', '')), '']
     err = _leer(os.path.join(logs, 'ultimo_error.txt'))

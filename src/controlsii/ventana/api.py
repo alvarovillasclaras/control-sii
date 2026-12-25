@@ -1,6 +1,6 @@
 """Lo que la ventana pide a Python (pywebview la expone como window.pywebview.api) y lo que Python le avisa.
 
-La pantalla es HTML; la lógica es la de siempre. Los flujos con preguntas (configurar, comparar, Excel por periodos…)
+La pantalla es HTML; la lógica es la de siempre. Los flujos con preguntas (comparar, la descarga automática y enviar un problema)
 corren en un hilo con un PuenteWeb: lo que pintan con ui se convierte en HTML y cada pregunta llega a la ventana como
 un formulario; la respuesta vuelve por responder(). La descarga avisa de cada paso con cs.evento().
 """
@@ -24,6 +24,7 @@ from controlsii import __version__
 from controlsii import config as C
 from controlsii import ui
 from controlsii.sistema import abrir
+from controlsii.textos import dia, dia_y_hora, mayuscula
 
 ANCHO = 110  # columnas del texto de los flujos
 
@@ -73,17 +74,6 @@ def pintado(fn, ancho=ANCHO):
 
 
 # ------------------------------------------------------------------ puente de los flujos
-class _Bufer(io.StringIO):
-    def __init__(self, al_escribir):
-        super().__init__()
-        self._al_escribir = al_escribir
-
-    def write(self, s):
-        n = super().write(s)
-        self._al_escribir()
-        return n
-
-
 class PuenteWeb:
     """Hace de consola de un flujo que corre en otro hilo (lo mismo que el Puente de la pantalla completa). Lo que se
     pinta entre una pregunta y la siguiente es una «página»; el último título la encabeza."""
@@ -96,7 +86,7 @@ class PuenteWeb:
         self._cab = self._cab_pagina = self._ultima = ''
         self._primer_titulo = True  # el primero lo enseña ya la ventana, en la cabecera de la pantalla
         self._aviso = 0.0
-        self.consola = ui.consola_texto(ancho, _Bufer(self._al_escribir))
+        self.consola = ui.consola_texto(ancho, ui.Bufer(self._al_escribir))
 
     def _cuerpo(self):
         return self.consola.file.getvalue()
@@ -185,10 +175,7 @@ def _flujos():
     from controlsii import cli
     return {
         'comparar': lambda: cli.cmd_cruzar(argparse.Namespace(programada=False)),
-        'intragrupo': lambda: cli.cmd_intragrupo(argparse.Namespace(desde=None)),
-        'extraer': lambda: cli.cmd_extraer(argparse.Namespace(desde=None)),
         'programar': lambda: cli.cmd_programar(None),
-        'configurar': lambda: cli.cmd_configurar(argparse.Namespace(sin_descarga=True)),
         'problema': lambda: cli.cmd_problema(None),
     }
 
@@ -220,12 +207,8 @@ def _ultimo_cruce(cfg):
         return None
     if E.es_consulta(cfg):
         return E.leer(cfg, E.CRUCE)
-    try:
-        with open(os.path.join(problema.carpeta_logs(cfg), 'ultimo_cruce.json'), encoding='utf-8-sig') as f:
-            d = json.load(f)
-        return d if isinstance(d, dict) else None
-    except (OSError, ValueError):
-        return None
+    d = C.leer_json(os.path.join(problema.carpeta_logs(cfg), 'ultimo_cruce.json'))
+    return d if isinstance(d, dict) else None
 
 
 def _comparado(cfg):
@@ -241,11 +224,7 @@ def _estado_ultima(cfg):
     from controlsii import equipo as E
     if E.es_consulta(cfg):
         return E.leer(cfg, E.RESULTADO)
-    try:
-        with open(D.ruta_resultado(cfg), encoding='utf-8-sig') as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return None
+    return C.leer_json(D.ruta_resultado(cfg))
 
 
 def tiras(cfg, ctl, res, hoy=None):
@@ -392,10 +371,6 @@ LIBROS = {'E': 'Emitidas', 'R': 'Recibidas'}
 PESO_GUARDAR = 6  # guardar una sociedad (sus ficheros y su Excel) cuenta como seis consultas a la AEAT
 
 
-def _mayuscula(texto):
-    return texto[:1].upper() + texto[1:]
-
-
 class Avance:
     """Lo que la ventana enseña de una descarga en marcha, a partir de los eventos del motor (descargar.ps1 -Eventos).
     A cada evento le añade lo que hace ahora la sociedad en curso ('ahora'), la parte hecha del total ('avance': de 0
@@ -457,7 +432,7 @@ class Avance:
                 self.hecho = 0
             elif fase == 'guardando':
                 self.hecho = 1 + self.prov + self.libros
-            ahora = _mayuscula(D.FASES.get(fase, str(fase or '')))
+            ahora = mayuscula(D.FASES.get(fase, str(fase or '')))
         elif t == 'paso':
             hecho, total = int(e.get('hecho') or 0), int(e.get('total') or 0)
             if fase == 'proveedores':
@@ -601,8 +576,7 @@ class Api:
         res = _estado_ultima(cfg)
         ultima = None
         if res:
-            fecha = str(res.get('fecha') or '')
-            ultima = {'fecha': '%s/%s/%s %s' % (fecha[8:10], fecha[5:7], fecha[:4], fecha[11:16]) if fecha else '',
+            ultima = {'fecha': dia_y_hora(res.get('fecha')),
                       'resumen': _plano(D.recuento(res.get('sociedades') or [])), 'nuevas': PA.nuevas(res),
                       'error': res.get('error_general') or ''}
         desde = str(cfg.get('desde') or '')
@@ -652,7 +626,7 @@ class Api:
         try:
             cons = X.carpeta_consolidado(cfg)
             ctl = X.control(cons)
-            datos = PA.cifras(cons, X._hasta_propuesto(cfg), hoy, {s['nif']: s['nombre'] for s in cfg['sociedades']},
+            datos = PA.cifras(cons, X._hasta_propuesto(cfg), hoy, C.nombres(cfg),
                               S.festivos_sii())
         except (X.SinDatos, OSError):  # sin nada descargado, o la carpeta del equipo no está
             pass
@@ -675,16 +649,8 @@ class Api:
         res = _estado_ultima(cfg) if cfg and not E.es_consulta(cfg) else None
         if not res:
             return {'hay': False}
-        f = str(res.get('fecha') or '')
-        return {'hay': True, 'fecha': '%s/%s/%s %s' % (f[8:10], f[5:7], f[:4], f[11:16]) if f else '',
+        return {'hay': True, 'fecha': dia_y_hora(res.get('fecha')),
                 'html': pintado(lambda: D.resumen(res, cfg))}
-
-    def texto(self, clave):
-        """Pantallas de solo lectura, en HTML: sociedades (certificados)."""
-        from controlsii import cli
-        if clave == 'sociedades':
-            return pintado(lambda: cli.cmd_certificados(None))
-        return ''
 
     def ayuda(self):
         """La ayuda por grupos y temas, en bloques que la ventana pinta con su estilo (ayuda.guia), con las carpetas de
@@ -844,7 +810,7 @@ class Api:
             return {'ok': False, 'mensaje': str(e)}
         with lectura as (emitidas, recibidas):  # se van leyendo del índice mientras se calcula
             res = S.calcular_filas(emitidas, recibidas, d, h, nif=nif or None,
-                                   sociedades={s['nif']: s['nombre'] for s in cfg['sociedades']},
+                                   sociedades=C.nombres(cfg),
                                    festivos=S.festivos_sii())
         return dict(res, ok=True, desde='%d/%02d' % (d.year, d.month), hasta='%d/%02d' % (h.year, h.month))
 
@@ -940,12 +906,12 @@ class Api:
         for x in inc:
             f = str(x.get('fecha') or '')
             if len(f) >= 10 and f[4] == '-':
-                x['fecha'] = '%s/%s/%s' % (f[8:10], f[5:7], f[:4])
+                x['fecha'] = dia(f)
             if x.get('tipo') == 'importe_distinto' and not x.get('difs'):  # una comparación de antes de la 0.2.50
                 difs, resto = difs_de_antes(x.get('detalle') or '')
                 x.update({'difs': difs, 'nota': resto} if difs else {})
         fecha = str(d.get('fecha') or '')
-        return {'hay': True, 'fecha': '%s/%s/%s' % (fecha[8:10], fecha[5:7], fecha[:4]) if len(fecha) >= 10 else fecha,
+        return {'hay': True, 'fecha': dia(fecha) or fecha,
                 'excel': d.get('excel') or '', 'totales': d.get('totales') or {}, 'revisadas': d.get('revisadas') or {},
                 'marcar': not antigua and not _no_puede(cfg, en_curso=False), 'antigua': antigua,
                 'marcas_ilegibles': ilegibles, 'incidencias': inc}
@@ -1008,13 +974,13 @@ class Api:
             de = int(anio) if anio else M.anio_propuesto(hoy)
             r = M.lista(cfg, cons, de)
             return {'anio': de, 'anios': list(range(hoy.year, max(2017, int(str(cfg.get('desde') or '2017')[:4])) - 1, -1)),
-                    'pasan': r['pasan'], 'puede': not _no_puede(cfg, en_curso=False), 'plazo': M.dia(M.plazo(de).isoformat()),
+                    'pasan': r['pasan'], 'puede': not _no_puede(cfg, en_curso=False), 'plazo': dia(M.plazo(de).isoformat()),
                     'quedan': (M.plazo(de) - hoy).days,
                     'filas': [{'clave': f['clave'], 'nombre': f['nombre'], 'nif': f['nif'], 'sociedad': f['sociedad'],
                                'son': M.LIBROS[f['libro']], 'nuestro': f['nuestro'] / 100, 'facturas': f['facturas'],
                                'suyo': None if f['suyo'] is None else f['suyo'] / 100, 'resultado': f['resultado'],
                                'dif': None if f['suyo'] is None else (f['nuestro'] - f['suyo']) / 100, 'correo': f.get('correo') or '',
-                               'estado': f.get('estado') or M.ESTADOS[0], 'desde': M.dia(f.get('desde') or '')} for f in r['filas']]}
+                               'estado': f.get('estado') or M.ESTADOS[0], 'desde': dia(f.get('desde') or '')} for f in r['filas']]}
         return self._347(hacer)
 
     def buscar347(self, anio, texto):
@@ -1049,11 +1015,11 @@ class Api:
             return dict(_trimestres347(f['mios'], f['suyos']), resultado=f['resultado'], puede=not _no_puede(cfg, en_curso=False),
                         peticion=dict({k: p.get(k) for k in ('clave', 'anio', 'nombre', 'nif', 'nif_soc', 'sociedad', 'libro', 'por',
                                                              'correo', 'estado', 'retencion')},
-                                      son=M.LIBROS[p['libro']], llegada=M.dia(p.get('llegada') or ''), desde=M.dia(p.get('desde') or ''),
+                                      son=M.LIBROS[p['libro']], llegada=dia(p.get('llegada') or ''), desde=dia(p.get('desde') or ''),
                                       suyos=None if p.get('suyos') is None else [x / 100 for x in p['suyos']]),
                         explicacion=[{'clase': c, 'titulo': t, 'detalle': x} for c, t, x in f['explicacion']],
                         poco=max(abs(sum(f['mios'])), abs(sum(f['suyos'] or [0]))) <= M.UMBRAL, asunto=f['asunto'], texto=f['texto'], propuesto=f['propuesto'], firma=f['firma'],
-                        facturas=[{'num': x['num'], 'fecha': M.dia(x['expedicion'] or ''), 'registro': M.dia(x['registro'] or ''),
+                        facturas=[{'num': x['num'], 'fecha': dia(x['expedicion'] or ''), 'registro': dia(x['registro'] or ''),
                                    'q': x['trimestre'], 'trimestre': M.nombre_trimestre(x['trimestre'], p['anio']).replace(' trimestre', ''),
                                    'total': x['total'], 'senalada': x['senalada']} for x in f['facturas']])
         return self._347(hacer)
@@ -1451,9 +1417,8 @@ class Api:
             r = E.revisar(carpeta)
         except ValueError as e:
             return {'ok': False, 'mensaje': str(e)}
-        f = r['ultima']
         return {'ok': True, 'carpeta': r['carpeta'], 'sociedades': len(r['sociedades']), 'quien': r['quien'],
-                'ultima': '%s/%s/%s %s' % (f[8:10], f[5:7], f[:4], f[11:16]) if len(f) >= 16 else ''}
+                'ultima': dia_y_hora(r['ultima'])}
 
     def unirse_equipo(self, carpeta):
         """Este ordenador pasa a consultar la carpeta del equipo (sin descargar ni programar nada)."""

@@ -305,13 +305,13 @@ def test_lo_que_no_vale_se_dice(ventana):
                          ({'llegada': '31/02/2027'}, 'No entiendo la fecha'), ({'suyos': ['a']}, 'No entiendo el importe')):
         r = ventana.guardar347(dict(base, **cambio))
         assert not r['ok'] and dice in r['mensaje'], cambio
-    assert not os.path.exists(M._ruta(C.cargar()))
+    assert not os.path.exists(E.ruta(C.cargar(), M.FICHERO))
     assert not ventana.cambiar347(['nada'], {'estado': 'otro'})['ok'] and ventana.cambiar347(['nada'], {'estado': 'contestada'})['cambiadas'] == 0
 
 
 def test_un_fichero_estropeado_no_se_pisa(ventana):
     pide(ventana)
-    ruta = M._ruta(C.cargar())
+    ruta = E.ruta(C.cargar(), M.FICHERO)
     for contenido in ('{"peticiones": ', '[]', '{"peticiones": {"a": {}}}'):
         with open(ruta, 'w', encoding='utf-8') as f:
             f.write(contenido)
@@ -402,6 +402,6 @@ def test_el_correo_sin_adjunto(monkeypatch):
 
 def test_lo_guardado_se_puede_leer(ventana):
     pide(ventana)
-    d = json.load(open(M._ruta(C.cargar()), encoding='utf-8'))
+    d = json.load(open(E.ruta(C.cargar(), M.FICHERO), encoding='utf-8'))
     (p,) = d['peticiones'].values()
     assert d['version'] == 1 and p['suyos'] == [1222100, 968000, 1089000, 1560900] and p['llegada'] == '2027-02-04' and p['estado'] == 'pendiente'

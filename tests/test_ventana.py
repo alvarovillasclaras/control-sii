@@ -250,9 +250,9 @@ def test_cancelar_un_flujo(monkeypatch):
 def test_un_fallo_en_un_flujo_no_cuelga_la_ventana(monkeypatch):
     from controlsii import problema
     monkeypatch.setattr(problema, 'registrar_error', lambda e=None: None)
-    monkeypatch.setattr(A, '_flujos', lambda: {'extraer': lambda: 1 / 0})
+    monkeypatch.setattr(A, '_flujos', lambda: {'problema': lambda: 1 / 0})
     a = _api()
-    a.flujo('extraer')
+    a.flujo('problema')
     fin = _esperar(lambda: [x for x in a._ventana.mensajes('cs.flujo') if x['tipo'] == 'fin'])[0]
     assert fin['estado'] == 'error' and 'Algo ha fallado' in fin['html'] and 'Enviar un problema' in fin['html']
 
@@ -771,6 +771,22 @@ def test_cada_opcion_del_menu_lleva_a_algo():
         assert re.search(r'^  %s: ' % clave, iconos, re.M), clave
         assert tipo == 'accion' or re.search(r"^  %s: \['" % clave, titulos, re.M), clave
         assert tipo != 'vista' or re.search(r"\b%s: vista|v === '%s'" % (clave, clave), pinta), clave
+
+
+def test_con_otra_configuracion_se_olvida_lo_de_antes():
+    """Al volver a configurar, al unirse a un equipo y al pasar a consulta cambian las sociedades o la carpeta: todo lo que ya tuviera cada pantalla
+    se vuelve a pedir. Las estadísticas se quedaban con las cifras de antes. Y al terminar una descarga, lo que sale de lo descargado."""
+    js = open(os.path.join(WEB, 'app.js'), encoding='utf-8').read()
+
+    def funcion(nombre):
+        return js[js.index('function %s() {' % nombre):js.index('\n}\n', js.index('function %s() {' % nombre))]
+    assert 'socs: null, dr: null' in funcion('olvidarDescargado') and 'estado.est.r = estado.intra.r = null' in funcion('olvidarDescargado')
+    todo = funcion('olvidarTodo')
+    assert 'olvidarDescargado();' in todo and all('%s: null' % k in todo for k in ('opciones', 'df', 'comp', 'panel', 'ultimo'))
+    cambian = [m.end() for m in re.finditer(r'api\(\)\.(?:guardar_configuracion|unirse_equipo)\(', js)]
+    assert len(cambian) == 3 and all('olvidarTodo();' in js[i:i + 400] for i in cambian)
+    fin = js.index("t === 'fin_descarga'")
+    assert 'olvidarDescargado();' in js[fin:fin + 500]
 
 
 def test_actualizar_desde_la_ventana(monkeypatch):

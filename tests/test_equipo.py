@@ -258,7 +258,7 @@ def test_el_candado_de_la_descarga(tmp_path, monkeypatch, tareas):
         assert d['descargando'] == {'quien': 'ana, en PC-ANA', 'desde': '09:00', 'propia': False}
     assert not os.path.exists(ruta) and E.candado(ana) is None  # al terminar se quita
     # uno de una descarga cortada a medias (sin renovar en un cuarto de hora) no cuenta
-    E._escribir(ruta, {'pc': 'PC-ANA', 'usuario': 'ana', 'inicio': '2026-12-15T09:00:00', 'latido': '2026-12-15T09:01:00'})
+    C.escribir_json(ruta, {'pc': 'PC-ANA', 'usuario': 'ana', 'inicio': '2026-12-15T09:00:00', 'latido': '2026-12-15T09:01:00'})
     reloj[0] = datetime(2026, 12, 15, 9, 15, 0)
     assert E.candado(ana) is not None
     reloj[0] = datetime(2026, 12, 15, 9, 17, 0)

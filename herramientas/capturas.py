@@ -53,15 +53,15 @@ E.documentos = lambda: os.path.join(DEMO, 'luis', 'Documentos')
 CARPETA_LUIS = r'C:\Users\luis\Arbea\Fiscal - Documentos\Control SII'  # la que se ve en pantalla
 SALIDA = os.path.join(RAIZ, 'docs', 'capturas')
 PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'sanciones', 'sanciones-ficha', 'intragrupo', 'iva', 'iva-casillas', 'iva-ficheros', 'iva-353', 'iva-303', 'm349', 'm349-ficha',
-             'equivalencias', 'cartas-ficha', 'sociedades', 'ayuda-sii', 'equipo', 'unirse']
-# solo si se piden (para revisar avisos, no van al README): el de consulta mientras descarga el otro ordenador, el
+             'equivalencias', 'cartas-ficha', 'sociedades', 'ayuda-sii', 'equipo']
+# solo si se piden (para revisarlas, no van al README): la de unirse a un equipo, el de consulta mientras descarga el otro ordenador, el
 # que descargaba antes cuando otro ha tomado el relevo, qué sociedades descargar, la descarga esperando los
 # certificados, creando el Excel consolidado del final, terminada o vista desde el Inicio, el resto del Inicio, el
 # resultado de la última descarga, la primera pregunta de «Enviar un problema», la ayuda del programa, una búsqueda en
 # toda la ayuda, las facturas ya revisadas, la lista de quienes preguntan por el 347, la lista de programas contables, las
 # otras dos partes de las sanciones y «Actualizar»: al día, con una versión nueva, si no se abre su ventana, sin internet,
 # desactivado y, en el Inicio, cuando se ha dejado para más tarde
-EXTRAS = ['descargando', 'relevo', 'inicio-abajo', 'descarga-ultima', 'descarga-elegir', 'descarga-espera', 'descarga-excel',
+EXTRAS = ['unirse', 'descargando', 'relevo', 'inicio-abajo', 'descarga-ultima', 'descarga-elegir', 'descarga-espera', 'descarga-excel',
           'descarga-fin', 'descarga-resultado', 'descarga-inicio', 'problema', 'problema-salir', 'ayuda', 'ayuda-carpetas',
           'ayuda-buscar', 'comparar-revisadas', 'cartas', 'equivalencias-lista', 'sanciones-como', 'sanciones-llega',
           'actualizar', 'actualizar-nueva', 'actualizar-fallo', 'actualizar-sin', 'actualizar-no', 'actualizar-luego']

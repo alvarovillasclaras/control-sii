@@ -9,6 +9,7 @@ from datetime import date
 from controlsii import config as C
 from controlsii import ui
 from controlsii.sistema import POWERSHELL, TASKKILL
+from controlsii.textos import lista, mayuscula, miles
 
 MOTOR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'motor')
 
@@ -60,7 +61,6 @@ class Progreso:
                 self.p.remove_task(self.soc)
             self.soc = self.p.add_task(f'{e.get("i")}/{e.get("n")} {nombre}', total=None, detalle='')
         elif t in ('fase', 'paso') and self.soc is not None:
-            fase = e.get('fase')
             if t == 'paso':
                 self.p.update(self.soc, total=e.get('total'), completed=e.get('hecho'), detalle=f'[dim]{texto_fase(e)}[/]')
             else:
@@ -91,7 +91,7 @@ def linea_fin(e, nombre, segundos):
         return f'[grey50]–[/] {nombre}  [grey62]fuera del SII: no se descarga[/]'
     reg = int(e.get('registros') or 0)
     meses = int(e.get('periodos') or 0)
-    txt = f'{meses} {"mes" if meses == 1 else "meses"} · {_n(reg)} facturas' if meses else 'nada pendiente'
+    txt = f'{meses} {"mes" if meses == 1 else "meses"} · {miles(reg)} facturas' if meses else 'nada pendiente'
     n = int(e.get('errores') or 0)
     marca = '[green]✓[/]' if not n else '[yellow]⚠[/]'
     extra = '' if not n else f'  [yellow]{n} {"aviso" if n == 1 else "avisos"}[/]'
@@ -165,17 +165,11 @@ def _estado_path():
 
 
 def _leer_estado():
-    try:
-        with open(_estado_path(), encoding='utf-8') as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return {}
+    return C.leer_json(_estado_path()) or {}
 
 
 def _guardar_estado(e):
-    os.makedirs(C.DIR_APP, exist_ok=True)
-    with open(_estado_path(), 'w', encoding='utf-8') as f:
-        json.dump(e, f, ensure_ascii=False, indent=2)
+    C.escribir_json(_estado_path(), e)
 
 
 def meses_a_revisar(cfg, hoy=None):
@@ -215,12 +209,7 @@ def preparar(cfg, nifs=None, todo=False, programada=False):
 
 def cerrar(cfg, profunda, nifs=None):
     """Lee el resultado que deja el motor y anota la revisión profunda del mes. Devuelve el resultado (o None)."""
-    res = None
-    try:
-        with open(ruta_resultado(cfg), encoding='utf-8-sig') as f:
-            res = json.load(f)
-    except (OSError, ValueError):
-        pass
+    res = C.leer_json(ruta_resultado(cfg))
     if res is not None and profunda and not res.get('error_general') and not nifs:
         e = _leer_estado()
         e['revision_profunda'] = date.today().strftime('%Y-%m')
@@ -325,21 +314,9 @@ def _causa(texto):
     return None, None, False, _corto(texto)
 
 
-def _mayuscula(t):
-    return t[:1].upper() + t[1:]
-
-
 def _corto(texto, n=160):
     t = ' '.join(str(texto).split())
     return t if len(t) <= n else t[:n - 1].rstrip() + '…'
-
-
-def _lista(cosas, maximo=6):
-    """'a', 'a y b', 'a, b y c'; con más de «maximo», las primeras y 'y N más'."""
-    cosas = list(cosas)
-    if len(cosas) > maximo:
-        cosas = cosas[:maximo - 1] + ['%d más' % (len(cosas) - maximo + 1)]
-    return cosas[0] if len(cosas) == 1 else ', '.join(cosas[:-1]) + ' y ' + cosas[-1]
 
 
 def _libros(meses):
@@ -348,7 +325,7 @@ def _libros(meses):
     for libro, per in meses:
         por.setdefault(libro, []).append(per)
     orden = sorted(por, key=lambda libro: libro != 'recibidas')  # las recibidas primero, como las pide el motor
-    return ' y las '.join('%s de %s' % (libro, _lista(sorted(set(por[libro])))) for libro in orden)
+    return ' y las '.join('%s de %s' % (libro, lista(sorted(set(por[libro])))) for libro in orden)
 
 
 def _por_que(causa, otro='vuelve a descargar más tarde y, ' + _ENVIAR):
@@ -388,23 +365,23 @@ def explicar(s):
             lineas = [x for x in e.split(':', 1)[-1].splitlines() if x.strip()]
             tecnico = ' ([grey62]%s[/])' % ui.escape(_corto(lineas[-1])) if lineas else ''
             despues.append('No se ha podido guardar lo descargado, así que sus ficheros siguen como estaban%s. %s.'
-                           % (tecnico, _mayuscula(_ENVIAR)))
+                           % (tecnico, mayuscula(_ENVIAR)))
         else:  # «Sin conexión» (ya en claro, con el código de Windows) y lo que no se conozca: tal cual
             despues.append(ui.escape(e))
     frases = list(antes)
     for causa, meses in bajar.items():
         por_que, hacer = _por_que(causa)
         frases.append('No se han podido bajar las facturas %s%s Se quedan como estaban. %s.'
-                      % (_libros(meses), por_que, _mayuscula(hacer)))
+                      % (_libros(meses), por_que, mayuscula(hacer)))
     for causa, meses in leer.items():
         por_que, hacer = _por_que(causa, _ENVIAR)
         frases.append('Lo que ha devuelto la AEAT de las facturas %s no se ha guardado%s %s.'
-                      % (_libros(meses), por_que, _mayuscula(hacer)))
+                      % (_libros(meses), por_que, mayuscula(hacer)))
     for causa, meses in prov.items():
         por_que, hacer = _por_que(causa, _ENVIAR)
         en = [x for x in meses if x]
         frases.append('No se han podido leer las facturas que le han declarado sus proveedores%s%s Se conserva lo que '
-                      'ya había. %s.' % (' en ' + _lista(sorted(set(en))) if en else '', por_que, _mayuscula(hacer)))
+                      'ya había. %s.' % (' en ' + lista(sorted(set(en))) if en else '', por_que, mayuscula(hacer)))
     frases += despues
     en_uso, otros = [], []
     for e in (str(x) for x in s.get('no_copiados') or []):
@@ -419,7 +396,7 @@ def explicar(s):
         frases.append(('No se ha podido sustituir %s: estaba abierto o en uso. Ciérralo; se pondrá al día en la '
                        'siguiente descarga.' if len(en_uso) == 1 else
                        'No se han podido sustituir %s: estaban abiertos o en uso. Ciérralos; se pondrán al día en la '
-                       'siguiente descarga.') % ui.escape(_lista(en_uso)))
+                       'siguiente descarga.') % ui.escape(lista(en_uso)))
     for nombre, error in otros:
         frases.append('No se ha podido sustituir %s%s. Se pondrá al día en la siguiente descarga; %s.' % (
             ui.escape(nombre), ' ([grey62]%s[/])' % ui.escape(_corto(error)) if error else '', _ENVIAR))
@@ -440,7 +417,7 @@ def agrupar(socs):
 def quienes(ss, total):
     """'Las 14 sociedades' si son todas las de la descarga (total); si no, sus nombres."""
     nombres = [str(x.get('sociedad') or x.get('nif')) for x in ss]
-    return 'Las %d sociedades' % len(ss) if len(ss) == total > 1 else _lista(nombres, len(nombres))
+    return 'Las %d sociedades' % len(ss) if len(ss) == total > 1 else lista(nombres, len(nombres))
 
 
 def explicar_consolidado(texto):
@@ -452,7 +429,7 @@ def explicar_consolidado(texto):
         return (('No se ha podido sustituir %s: estaba abierto o en uso. Ciérralo; se pondrá al día en la siguiente '
                  'descarga.' if len(n) == 1 else
                  'No se han podido sustituir %s: estaban abiertos o en uso. Ciérralos; se pondrán al día en la '
-                 'siguiente descarga.') % ui.escape(_lista(n)))
+                 'siguiente descarga.') % ui.escape(lista(n)))
     m = re.match(r'^Los CSV estan al dia, pero SII_Consolidado\.xlsx ha fallado: (.*)$', t, re.S)
     if m:
         return ('Los CSV del consolidado están al día, pero SII_Consolidado.xlsx no se ha podido escribir '
@@ -469,11 +446,7 @@ def registro_ultimo(cfg, res=None, exacto=False):
     de registros, nunca otra ruta. Con exacto, solo el que nombra el resultado; si no, también el más reciente."""
     carpeta = os.path.dirname(ruta_resultado({'rutas': (cfg or {}).get('rutas') or {}}))
     if res is None:
-        try:
-            with open(os.path.join(carpeta, 'ultimo_resultado.json'), encoding='utf-8-sig') as f:
-                res = json.load(f)
-        except (OSError, ValueError):
-            res = {}
+        res = C.leer_json(os.path.join(carpeta, 'ultimo_resultado.json'))
     nombre = re.split(r'[\\/]', str((res or {}).get('log') or ''))[-1]
     if _RE_LOG.match(nombre) and os.path.isfile(os.path.join(carpeta, nombre)):
         return os.path.join(carpeta, nombre)
@@ -484,10 +457,6 @@ def registro_ultimo(cfg, res=None, exacto=False):
     except OSError:
         return None
     return os.path.join(carpeta, max(logs, key=lambda f: os.path.getmtime(os.path.join(carpeta, f)))) if logs else None
-
-
-def _n(x):
-    return f'{int(x):,}'.replace(',', '.')
 
 
 def estado(e):
@@ -525,15 +494,15 @@ def resumen(res, cfg):
         pers = s.get('periodos') or []
         prov = s.get('proveedores') or {}
         filas.append([ui.escape(str(s.get('sociedad') or s.get('nif'))), estado(s.get('estado')), len(pers) or '–',
-                      _n(sum(int(p.get('registros') or 0) for p in pers)) if pers else '–',
-                      _n(prov.get('registros') or 0) if prov else '–'])
+                      miles(sum(int(p.get('registros') or 0) for p in pers)) if pers else '–',
+                      miles(prov.get('registros') or 0) if prov else '–'])
     if filas:
         ui.consola.print()
         ui.tabla(['Sociedad', 'Estado', 'Meses', 'Facturas', 'Proveedores'], filas, {2: 'right', 3: 'right', 4: 'right'})
         total = sum(int(p.get('registros') or 0) for x in socs for p in (x.get('periodos') or []))
         ui.consola.print()
         ui.texto(f'{len(socs)} {"sociedad" if len(socs) == 1 else "sociedades"}  [grey62]·[/]  {recuento(socs)}'
-                 f'  [grey62]·[/]  {_n(total)} facturas')
+                 f'  [grey62]·[/]  {miles(total)} facturas')
     grupos = agrupar(socs)
     if grupos:
         ui.consola.print()

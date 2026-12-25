@@ -23,6 +23,7 @@ from datetime import date, datetime, timedelta
 from controlsii import config as C
 from controlsii import equipo as E
 from controlsii.nif import normalizar as nif_norm
+from controlsii.textos import dia, euros
 
 FICHERO = 'respuestas_347.json'
 UMBRAL = 300506  # 3.005,06 €: por debajo, en el año, no se declara. Los importes de este módulo van en céntimos
@@ -40,11 +41,7 @@ def centimos(v):
 
 def eur(c):
     """12345 → «123,45 €»."""
-    return (('-' if c < 0 else '') + '{:,.2f}'.format(abs(c) / 100)).translate(str.maketrans(',.', '.,')) + ' €'
-
-
-def dia(iso):
-    return '%s/%s/%s' % (iso[8:10], iso[5:7], iso[:4]) if iso else ''
+    return euros(c / 100)
 
 
 def anio_propuesto(hoy):
@@ -346,15 +343,11 @@ POR = ('correo', 'carta', 'llamada')
 OBLIGATORIO = {'anio', 'nif_soc', 'sociedad', 'libro', 'nif', 'nombre'}
 
 
-def _ruta(cfg):
-    return os.path.join(E.carpeta(cfg), FICHERO)
-
-
 def leer(cfg):
     """{'firma': texto, 'peticiones': {clave: petición}}. Si no hay ninguna, vacío. Si el fichero está pero no se puede leer,
     OSError o ValueError (con un mensaje para la persona): así nunca se escribe encima de unas que no se han visto."""
     try:
-        with open(_ruta(cfg), encoding='utf-8-sig') as f:
+        with open(E.ruta(cfg, FICHERO), encoding='utf-8-sig') as f:
             d = json.load(f)
     except FileNotFoundError:
         return {'firma': '', 'peticiones': {}}
@@ -362,13 +355,12 @@ def leer(cfg):
         d = None
     ps = d.get('peticiones') if isinstance(d, dict) else None
     if not isinstance(ps, dict) or not all(isinstance(p, dict) and OBLIGATORIO <= set(p) for p in ps.values()):
-        raise ValueError('No se puede leer el fichero de las peticiones del 347, así que no se cambia. Está en «%s».' % _ruta(cfg))
+        raise ValueError('No se puede leer el fichero de las peticiones del 347, así que no se cambia. Está en «%s».' % E.ruta(cfg, FICHERO))
     return {'firma': str(d.get('firma') or ''), 'peticiones': ps}
 
 
 def _escribir(cfg, d):
-    os.makedirs(E.carpeta(cfg), exist_ok=True)
-    E._escribir(_ruta(cfg), dict({'version': 1}, **d))
+    C.escribir_json(E.ruta(cfg, FICHERO), dict({'version': 1}, **d))
 
 
 def clave(anio, nif_soc, libro, nif):
@@ -409,7 +401,7 @@ def guardar(cfg, d, hoy=None):
     ValueError, con un mensaje para la persona, si algo no vale."""
     from controlsii.problema import correo_valido
     hoy = hoy or date.today()
-    socs = {s['nif']: s['nombre'] for s in cfg.get('sociedades') or []}
+    socs = C.nombres(cfg)
     try:
         anio = int(d.get('anio'))
     except (TypeError, ValueError):
@@ -570,9 +562,4 @@ def escribir_excel(cfg, f):
                   p['nombre'], p['nif'], p['sociedad'], p['nif_soc']),
               unidades='Importes en euros, con el trimestre en que se registró cada factura',
               total=[len(cols) - 3, len(cols) - 2, len(cols) - 1], rotulo='Operaciones de %d para el modelo 347' % p['anio'])
-    return INF.guardar_libro(wb, _destino(cfg, p, 'Facturas de %s.xlsx'), otro_nombre=_con_hora)
-
-
-def _con_hora(ruta):
-    base, ext = os.path.splitext(ruta)
-    return '%s %s%s' % (base, datetime.now().strftime('%H%M%S'), ext)
+    return INF.guardar_libro(wb, _destino(cfg, p, 'Facturas de %s.xlsx'), otro_nombre=INF.con_hora)

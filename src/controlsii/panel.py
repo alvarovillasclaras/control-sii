@@ -9,6 +9,7 @@ from datetime import date, timedelta
 from rich.text import Text
 
 from controlsii import descarga as D
+from controlsii.textos import lista, mayuscula, miles, plural
 
 MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre',
          'diciembre']
@@ -57,10 +58,6 @@ def _primera(texto):
     return str(texto).split('. ')[0].rstrip('.')
 
 
-def _n(n, uno, varios):
-    return '%s %s' % (D._n(n), uno if n == 1 else varios)
-
-
 def cuando(d, ahora):
     """'hoy a las 18:00', 'mañana a las 09:00', 'el lunes a las 09:00' (en menos de una semana) o 'el 17/01 a las 09:00'."""
     dias = (d.date() - ahora.date()).days
@@ -92,13 +89,13 @@ def _de_la_descarga(res, dias, consulta):
     out, socs = [], res.get('sociedades') or []
     if res.get('error_general'):
         motivo = _primera(str(res['error_general']).replace('Descarga detenida: ', '', 1))
-        out.append({'clase': 'p-mal', 'texto': 'La última descarga no se completó', 'detalle': D._mayuscula(motivo),
+        out.append({'clase': 'p-mal', 'texto': 'La última descarga no se completó', 'detalle': mayuscula(motivo),
                     'ir': ir})
     for frases, ss in D.agrupar(socs):
         estados = {x.get('estado') for x in ss}
         if estados == {'NO ESTA EN EL SII'} or (res.get('detenida') and estados == {'SIN CONEXION'}):
             continue  # la primera no es un fallo; la segunda ya la cuenta el error de arriba
-        mas = '' if len(frases) == 1 else ' (y %s)' % _n(len(frases) - 1, 'aviso más', 'avisos más')
+        mas = '' if len(frases) == 1 else ' (y %s)' % plural(len(frases) - 1, 'aviso más', 'avisos más')
         out.append({'clase': 'p-mal' if estados & {'ERROR', 'SIN CONEXION', 'SIN CERTIFICADO'} else 'p-aviso',
                     'texto': '%s: %s en la última descarga' % (D.quienes(ss, len(socs)), 'aviso' if len(frases) == 1
                                                                and len(ss) == 1 else 'avisos'),
@@ -119,9 +116,9 @@ def _sin_meses(tiras, ya, consulta):
         t = faltan[0]
         meses = [c['periodo'] for c in t['celdas'] if c['estado'] == 'falta']
         return [{'clase': 'p-aviso', 'ir': ir, 'texto': '%s: %s por descargar' % (
-            t['nombre'], _n(t['faltan'], 'mes', 'meses')), 'detalle': D._lista(meses)}]
+            t['nombre'], plural(t['faltan'], 'mes', 'meses')), 'detalle': lista(meses)}]
     return [{'clase': 'p-aviso', 'ir': ir, 'texto': '%d sociedades con meses por descargar' % len(faltan),
-             'detalle': D._lista(['%s (%d)' % (t['nombre'], t['faltan']) for t in faltan])}]
+             'detalle': lista(['%s (%d)' % (t['nombre'], t['faltan']) for t in faltan])}]
 
 
 def _de_la_comparacion(comp):
@@ -132,7 +129,7 @@ def _de_la_comparacion(comp):
     fecha = 'Según la comparación del %s' % comp.get('fecha')
     n = t.get('fuera_de_plazo') or 0
     if n:
-        out.append({'clase': 'p-mal', 'texto': _n(n, 'factura sin enviar, fuera de plazo',
+        out.append({'clase': 'p-mal', 'texto': plural(n, 'factura sin enviar, fuera de plazo',
                                                   'facturas sin enviar, fuera de plazo'),
                     'detalle': fecha, 'ir': 'comparar', 'filtro': 'fuera_de_plazo'})
     partes = [(t.get('importe_distinto') or 0, 'con importe distinto', 'importe_distinto'),
@@ -141,13 +138,13 @@ def _de_la_comparacion(comp):
     partes = [p for p in partes if p[0]]
     n = sum(p[0] for p in partes)
     if n:
-        out.append({'clase': 'p-aviso', 'texto': _n(n, 'factura que no cuadra con tu contabilidad',
+        out.append({'clase': 'p-aviso', 'texto': plural(n, 'factura que no cuadra con tu contabilidad',
                                                     'facturas que no cuadran con tu contabilidad'),
-                    'detalle': D._lista(['%s %s' % (D._n(k), que) for k, que, _ in partes]), 'ir': 'comparar',
+                    'detalle': lista(['%s %s' % (miles(k), que) for k, que, _ in partes]), 'ir': 'comparar',
                     'filtro': partes[0][2] if len(partes) == 1 else 'todas'})
     n = t.get('pendientes_en_plazo') or 0
     if n:
-        out.append({'clase': 'p-curso', 'texto': _n(n, 'factura por enviar, aún en plazo',
+        out.append({'clase': 'p-curso', 'texto': plural(n, 'factura por enviar, aún en plazo',
                                                     'facturas por enviar, aún en plazo'),
                     'detalle': fecha, 'ir': 'comparar', 'filtro': 'pendientes_en_plazo'})
     return out
@@ -160,13 +157,13 @@ def _parciales(n):
         return []
     if len(n) == 1:
         (libro, k), = n.items()
-        texto = _n(k, libro[:-1] + ' parcialmente contrastada', libro + ' parcialmente contrastadas')
+        texto = plural(k, libro[:-1] + ' parcialmente contrastada', libro + ' parcialmente contrastadas')
         detalle = 'El %s ha declarado en el SII algún dato distinto al tuyo' % (
             'cliente' if libro == 'emitidas' else 'proveedor')
     else:
-        libro, texto = 'ambos', '%s facturas parcialmente contrastadas' % D._n(sum(n.values()))
-        detalle = 'La otra parte ha declarado algún dato distinto al tuyo: ' + D._lista(
-            [_n(k, lib[:-1], lib) for lib, k in n.items()])
+        libro, texto = 'ambos', '%s facturas parcialmente contrastadas' % miles(sum(n.values()))
+        detalle = 'La otra parte ha declarado algún dato distinto al tuyo: ' + lista(
+            [plural(k, lib[:-1], lib) for lib, k in n.items()])
     return [{'clase': 'p-aviso', 'texto': texto, 'detalle': detalle, 'ir': 'datos', 'filtro': 'parcial', 'libro': libro}]
 
 
@@ -177,18 +174,18 @@ def _tarde(x):
         return []
     total, meses = sum(n.values()), [MESES[int(m[5:]) - 1] for m in x['meses']]
     return [{'clase': 'p-aviso', 'texto': '%s fuera de plazo %s' % (
-        _n(total, 'factura enviada', 'facturas enviadas'),
+        plural(total, 'factura enviada', 'facturas enviadas'),
         'desde ' + meses[0] if len(meses) > 2 else 'en ' + ' y '.join(meses)),
              'detalle': '%s: %s' % ('Ya está en el SII, pero llegó tarde' if total == 1 else
                                     'Ya están en el SII, pero llegaron tarde',
-                                    D._lista([_n(k, lib[:-1], lib) for lib, k in n.items()])),
+                                    lista([plural(k, lib[:-1], lib) for lib, k in n.items()])),
              'ir': 'datos', 'filtro': 'tarde', 'libro': 'ambos' if len(n) > 1 else next(iter(n)),
              'fechas': {'por': 'presentacion', 'desde': x['meses'][0], 'hasta': x['meses'][-1]}}]
 
 
 def _peticiones_347(n):
     """Los clientes y proveedores que esperan que se les confirmen los importes del 347 (m347.sin_contestar)."""
-    return [{'clase': 'p-curso', 'texto': _n(n, 'petición del 347 por contestar', 'peticiones del 347 por contestar'),
+    return [{'clase': 'p-curso', 'texto': plural(n, 'petición del 347 por contestar', 'peticiones del 347 por contestar'),
              'detalle': 'Clientes o proveedores que te han pedido confirmar importes', 'ir': 'cartas'}] if n else []
 
 
@@ -205,7 +202,7 @@ def revisar(res, tiras, comp, con_errores=0, dias=None, consulta=False, parciale
                     if consulta else 'Aún no has comparado el SII con tu contabilidad',
                     'detalle': 'Así se ve qué falta por enviar y qué importes no coinciden'})
     if con_errores:
-        out.append({'clase': 'p-aviso', 'texto': _n(con_errores, 'factura aceptada con errores',
+        out.append({'clase': 'p-aviso', 'texto': plural(con_errores, 'factura aceptada con errores',
                                                     'facturas aceptadas con errores'),
                     'detalle': 'La AEAT las tiene, pero con algún dato que hay que corregir', 'ir': 'datos',
                     'filtro': 'con_errores'})

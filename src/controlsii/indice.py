@@ -554,7 +554,7 @@ class _Lectura:
 def filas_estadisticas(dir_cons, desde, hasta, nif=None):
     """Las facturas de cada libro cuyo periodo del SII va de desde a hasta (de una sociedad o de todas), para
     estadisticas.calcular_filas: «with filas_estadisticas(…) as (emitidas, recibidas)», dos iterables de tuplas con los
-    campos de estadisticas.CAMPOS (los de estadisticas.facturas, con las fechas en texto aaaa-mm-dd). Se van leyendo del
+    campos de estadisticas.CAMPOS (las fechas, en texto aaaa-mm-dd). Se van leyendo del
     índice según se recorren, primero las emitidas: ni todas en memoria ni un diccionario por factura, que con un millón
     de facturas eran más de 1 GB y la mitad del tiempo. El índice se pone al día (o falla con SinIndice) al llamarla."""
     where, args = 'libro = ? AND periodo BETWEEN ? AND ?', [desde.isoformat(), hasta.isoformat()]

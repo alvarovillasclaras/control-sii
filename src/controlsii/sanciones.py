@@ -19,6 +19,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from controlsii import config as C
+from controlsii.textos import dia
 
 PCT, MINIMO, MAXIMO = Decimal('0.005'), Decimal(300), Decimal(6000)  # el retraso, por sociedad y trimestre
 PCT_OMISION, MIN_OMISION, MAX_OMISION = Decimal('0.01'), Decimal(150), Decimal(6000)  # lo que no está en el SII
@@ -113,10 +114,6 @@ def mas_anios(d, n):
     return mas_meses(d, 12 * n)
 
 
-def dia(d):
-    return d.strftime('%d/%m/%Y') if d else ''
-
-
 # ------------------------------------------------------------------ las facturas que llegaron tarde
 def _anulada_a_tiempo(f, por_num, por_dato):
     """La anulada que esta factura corrige, si se envió en plazo: con el mismo número y el mismo NIF o fecha, o con otro número pero con el
@@ -199,20 +196,16 @@ def sin_enviar(comp, nifs, celdas, hoy):
     a_tiempo = [x for x in en_plazo if not x.get('hasta') or x['hasta'] >= hoy.isoformat()]
     hasta = min((x['hasta'] for x in a_tiempo if x.get('hasta')), default='')
     fecha = str(comp.get('fecha') or '')
-    return {'fecha': '%s/%s/%s' % (fecha[8:10], fecha[5:7], fecha[:4]) if len(fecha) >= 10 else fecha, 'filas': filas,
+    return {'fecha': dia(fecha) or fecha, 'filas': filas,
             **{k: sum((x[k] for x in filas), 0 if k == 'facturas' else Decimal(0)) for k in ('facturas', 'importe', 'hoy', 'omision')},
-            'a_tiempo': len(a_tiempo), 'hasta': dia(date.fromisoformat(hasta)) if hasta else '', 'pasadas': len(en_plazo) - len(a_tiempo)}
+            'a_tiempo': len(a_tiempo), 'hasta': dia(hasta), 'pasadas': len(en_plazo) - len(a_tiempo)}
 
 
 # ------------------------------------------------------------------ la pantalla
-def _nombres(cfg):
-    return {s['nif']: s['nombre'] for s in cfg.get('sociedades') or []}
-
-
 def resumen(cfg, dir_cons, comp=None, hoy=None):
     """Lo que enseña «Tus importes»: cada sociedad con la posible sanción de cada trimestre, lo que suman y lo que falta por enviar."""
     hoy = hoy or date.today()
-    facturas, nombres = tardias(dir_cons, hoy), _nombres(cfg)
+    facturas, nombres = tardias(dir_cons, hoy), C.nombres(cfg)
     celdas = por_trimestre(facturas, hoy)
     for f in facturas:
         nombres.setdefault(f['nif_soc'], f['sociedad'])
@@ -229,7 +222,7 @@ def resumen(cfg, dir_cons, comp=None, hoy=None):
             'anios': [{'anio': a, 'total': suma(xs, 'sancion'), 'facturas': sum(x['facturas'] for x in xs)} for a, xs in sorted(anios.items(), reverse=True)],
             'este': {'total': suma([x for (_, t), x in celdas.items() if t == trimestre(hoy)], 'sancion'),
                      'facturas': sum(x['facturas'] for (_, t), x in celdas.items() if t == trimestre(hoy))},
-            'sin_enviar': sin_enviar(comp, {v: k for k, v in _nombres(cfg).items()}, celdas, hoy),
+            'sin_enviar': sin_enviar(comp, {v: k for k, v in C.nombres(cfg).items()}, celdas, hoy),
             'descargado': str(cfg.get('desde') or C.DESDE_SII)[:7].replace('-', '/')}
 
 
@@ -239,17 +232,13 @@ def facturas_de(cfg, dir_cons, nif, t, hoy=None):
     fs = [f for f in tardias(dir_cons, hoy) if f['nif_soc'] == nif and f['trimestre'] == t]
     if not fs:
         raise ValueError('Esa sociedad no tiene ninguna factura tardía en ese trimestre.')
-    return {'nif': nif, 'nombre': _nombres(cfg).get(nif) or fs[0]['sociedad'], 'trimestre': t, 'texto': texto_trimestre(t),
+    return {'nif': nif, 'nombre': C.nombres(cfg).get(nif) or fs[0]['sociedad'], 'trimestre': t, 'texto': texto_trimestre(t),
             'cuenta': por_trimestre(fs, hoy)[nif, t],
-            'facturas': [{'libro': 'Emitida' if f['libro'] == 'emitidas' else 'Recibida', 'num': f['num'], 'nombre': f['nombre'], 'fecha': _dia(f['expedicion']),
-                          'registro': _dia(f['registro']), 'limite': dia(f['limite']), 'llego': dia(f['llego']), 'motivo': f['motivo'], 'importe': f['importe'],
+            'facturas': [{'libro': 'Emitida' if f['libro'] == 'emitidas' else 'Recibida', 'num': f['num'], 'nombre': f['nombre'], 'fecha': dia(f['expedicion']),
+                          'registro': dia(f['registro']), 'limite': dia(f['limite']), 'llego': dia(f['llego']), 'motivo': f['motivo'], 'importe': f['importe'],
                           'tecnico': f['tecnico'], 'prescribe': dia(f['prescribe']), 'corrige': f['corrige'] and {
                               'num': f['corrige']['num'], 'dia': dia(f['corrige']['dia'])}}
                          for f in sorted(fs, key=lambda f: (-f['importe'], f['presentacion'], f['num']))]}
-
-
-def _dia(iso):
-    return dia(date.fromisoformat(iso)) if iso else ''
 
 
 def caso(dir_cons, nif, importe, hoy=None):
@@ -316,7 +305,7 @@ def escribir_excel(cfg, dir_cons, comp=None, hoy=None):
     fs = sorted(tardias(dir_cons, hoy), key=lambda f: (f['trimestre'], f['nif_soc'], f['presentacion'], f['num']))
     if not fs:
         raise ValueError('No hay ninguna factura tardía en los últimos cuatro años: no hay nada que exportar.')
-    r, celdas, nombres = resumen(cfg, dir_cons, comp, hoy), por_trimestre(fs, hoy), _nombres(cfg)
+    r, celdas, nombres = resumen(cfg, dir_cons, comp, hoy), por_trimestre(fs, hoy), C.nombres(cfg)
     nombre = lambda f: nombres.get(f['nif_soc']) or f['sociedad']  # noqa: E731
     de = {f['nif_soc']: nombre(f) for f in fs}
     uds = 'EUR · Con lo descargado hasta el %s' % dia(hoy)
@@ -369,7 +358,7 @@ def escribir_excel(cfg, dir_cons, comp=None, hoy=None):
     ws.print_title_rows = None
     carpeta = (cfg.get('rutas') or {}).get('informes') or os.path.join(cfg['carpeta_datos'], C.SUB_INFORMES)
     ruta = os.path.join(carpeta, 'Sanciones del SII %s.xlsx' % hoy.isoformat())
-    return INF.guardar_libro(wb, ruta, otro_nombre=lambda r: '%s (otra copia)%s' % os.path.splitext(r))
+    return INF.guardar_libro(wb, ruta, otro_nombre=INF.otra_copia)
 
 
 # ------------------------------------------------------------------ explicado: lo enseñan la sección y la Ayuda

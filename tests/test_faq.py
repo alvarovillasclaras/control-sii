@@ -10,7 +10,7 @@ import pytest
 
 from controlsii import ayuda
 from controlsii import cruce as X
-from controlsii import estadisticas as S
+import estadisticas_csv as REF
 from controlsii import faq_sii as F
 from controlsii.ventana import api as A
 
@@ -118,7 +118,7 @@ def test_los_ejemplos_de_plazos_de_la_aeat(libro, periodo, desde, ultimo):
     def tarde(dia):
         r = {'periodo': date(*periodo, 1), 'tipo': 'F1', 'presentacion': dia,
              'expedicion' if libro == 'emitidas' else 'registro': date(*desde)}
-        return S.retraso(libro, r, FEST)[0]
+        return REF.retraso(libro, r, FEST)[0]
     ultimo = date(*ultimo)
     assert not tarde(ultimo)
     assert all(tarde(date.fromordinal(ultimo.toordinal() + n)) for n in range(1, 12))

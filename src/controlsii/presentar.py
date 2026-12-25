@@ -29,6 +29,7 @@ from controlsii import equipo as E
 from controlsii import iva as V
 from controlsii import libros as L
 from controlsii import modelos as M
+from controlsii.textos import euros
 
 CARPETA = 'Ficheros para la AEAT'
 CENTIMOS = Decimal(1)  # por debajo de esto es redondeo: nadie presenta una complementaria por unos céntimos
@@ -71,13 +72,9 @@ def _clave(modelo, nif, mes):
     return '|'.join((modelo, nif, mes))
 
 
-def _nombres(cfg):
-    return {s['nif']: s['nombre'] for s in cfg.get('sociedades') or []}
-
-
 def _grupo(cfg, g):
     """Las sociedades del grupo, la dominante la primera. ValueError si no hay grupo o si alguna ya no está en Control SII: el 353 saldría sin ella."""
-    x, nombres = g['grupo'] or {}, _nombres(cfg)
+    x, nombres = g['grupo'] or {}, C.nombres(cfg)
     if not x.get('sociedades'):
         raise ValueError('El 322 y el 353 son de los grupos de IVA. Tus sociedades presentan el 303.')
     fuera = [n for n in x['sociedades'] if n not in nombres]
@@ -106,7 +103,7 @@ def datos_del_grupo(g):
 def poner_datos(cfg, datos):
     """Guarda lo que se escribe a mano (datos_del_grupo), sin lo que ya dicen los PDF: si mañana cambia, cambiará solo."""
     d = V.guardado(cfg)
-    sociedades, nombres, ya = _grupo(cfg, d), _nombres(cfg), datos_del_grupo(dict(d, presentacion={}))
+    sociedades, nombres, ya = _grupo(cfg, d), C.nombres(cfg), datos_del_grupo(dict(d, presentacion={}))
     numero = re.sub(r'\s', '', str(datos.get('numero') or '')).upper()
     if not M.GRUPO.fullmatch(numero):
         raise ValueError('El número del grupo es el que os dio la AEAT, por ejemplo IVA0123/26.')
@@ -173,7 +170,7 @@ def anadir(cfg, rutas):
     """Lee los PDF de la AEAT y guarda lo que dicen. De cada sociedad y mes vale el último presentado. Devuelve {'leidos': [{'modelo', 'nif', 'mes'}],
     'mal': [{'fichero', 'motivo'}]}."""
     from controlsii import leer_pdf, presentados
-    d, nombres, viejos = V.guardado(cfg), _nombres(cfg), C.nif_anteriores(cfg)
+    d, nombres, viejos = V.guardado(cfg), C.nombres(cfg), C.nif_anteriores(cfg)
     leidos, mal = [], []
     for ruta in rutas:
         fichero = os.path.basename(ruta)
@@ -219,7 +216,7 @@ def poner_justificante(cfg, nif, mes, numero):
     d = V.guardado(cfg)
     modelo = V.modelo_de(d, nif)
     numero, k = re.sub(r'\s', '', str(numero or '')), _clave(modelo, nif, mes)
-    if nif not in _nombres(cfg) or not re.fullmatch(r'20\d\d/(0[1-9]|1[0-2])', str(mes)):
+    if nif not in C.nombres(cfg) or not re.fullmatch(r'20\d\d/(0[1-9]|1[0-2])', str(mes)):
         raise ValueError('Elige la sociedad y el mes.')
     if numero and not re.fullmatch(modelo + r'\d{10}', numero):
         raise ValueError('El justificante de un %s tiene 13 cifras y empieza por %s.' % (modelo, modelo))
@@ -268,7 +265,7 @@ class Presentar:
     def __init__(self, cfg, dir_cons, mes=None, hoy=None):
         from controlsii import indice
         _, self.por, self.meses, self.sii, self.cods, self.g = V._datos(cfg, dir_cons)
-        self.cfg, self.hoy, self.nifs, self.nombres = cfg, hoy or date.today(), self.suyas(cfg, self.g), _nombres(cfg)
+        self.cfg, self.hoy, self.nifs, self.nombres = cfg, hoy or date.today(), self.suyas(cfg, self.g), C.nombres(cfg)
         self.mes = mes if mes in self.meses else V.mes_propuesto(self.meses, self.hoy)
         self.hechos, self.diciembre = self.g['presentados'], self.mes.endswith('/12')
         sumas = indice.sumas_del_mes(dir_cons, self.mes)
@@ -505,7 +502,7 @@ class Mes(Presentar):
             elif c is not None and dice != c.get(68, CERO):  # y cuál de los dos está bien, si el libro lo dice
                 bueno = ' Con tu libro sale lo del 353: lo que hay que corregir es el 322.' if abs(dice - sale) < CENTIMOS else (
                     ' Con tu libro sale lo de su 322.' if self._bien(n) else '')
-                out.append('%s: el 353 lleva %s y su 322 dice %s.%s' % (self.nombres[n], V._eur(dice), V._eur(c.get(68, CERO)), bueno))
+                out.append('%s: el 353 lleva %s y su 322 dice %s.%s' % (self.nombres[n], euros(dice), euros(c.get(68, CERO)), bueno))
             mes = meses.get(suya['justificante'])
             if mes and mes != self.mes:
                 de_otro_mes.setdefault(mes, []).append(self.nombres[n])
@@ -515,7 +512,7 @@ class Mes(Presentar):
         out += ['El justificante de %s no es el de su 322.' % _cuales(sueltos)] if sueltos else []
         out += ['%s está en el 353, pero no en tu grupo.' % self.nombres.get(n, n) for n in suyos]
         if self.pendientes()[1] and dec.get(2, CERO) != calculadas[2]:
-            out.append('Las cuotas a compensar de meses anteriores son %s en el 353 y tendrían que ser %s.' % (V._eur(dec.get(2, CERO)), V._eur(calculadas[2])))
+            out.append('Las cuotas a compensar de meses anteriores son %s en el 353 y tendrían que ser %s.' % (euros(dec.get(2, CERO)), euros(calculadas[2])))
         return out, 'El resultado de %s cambia en céntimos de un modelo a otro.' % _cuales(centimos) if centimos else ''
 
     def texto(self, modelo, nif, comp=False):
