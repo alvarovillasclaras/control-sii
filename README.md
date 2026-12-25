@@ -36,6 +36,8 @@ Y si le das **el libro de IVA de tu programa contable** (cualquiera: basta un Ex
 
 Con ese mismo libro calcula el **IVA del mes** de cada sociedad, casilla a casilla (el 303, o el 322 y el 353 si tienes un grupo de IVA), comprueba que cuadra con el SII y prepara los ficheros para que los importes en la web de la AEAT. Está en beta.
 
+También prepara el **modelo 349**, el de las ventas y las compras con otros países de la UE, que las sociedades del SII siguen presentando: cada operador con su clave, comparado con lo que presentaste. Está en beta.
+
 Cuando un cliente o un proveedor te pide confirmar los importes del **modelo 347**, compara los suyos con los del SII, te dice qué facturas explican la diferencia y te deja escrita la respuesta.
 
 Si algo llegó tarde al SII, te dice **cuánto te podrían sancionar**: el importe de cada sociedad y trimestre, de qué facturas sale, qué puedes alegar y qué hacer si te llega una sanción.
@@ -107,6 +109,7 @@ Haz doble clic en **Control SII**, en el escritorio. Se abre una ventana normal 
 | **Comparar con mi contabilidad** | el resultado de la última comparación (barra por tipo, filtros y lista de facturas para revisar). Las que ya has visto se marcan como revisadas y dejan de contar. Desde ahí se vuelve a comparar |
 | **Cruce intragrupo** | lo que cada sociedad emitió a otra del grupo frente a lo que la otra tiene recibido |
 | **IVA del mes** (beta) | el 303 de cada sociedad con tu libro de IVA, o su 322 y el 353 si tienes un grupo: cada casilla con sus facturas y lo que no cuadra con el SII; los ficheros de los tres modelos para la web de la AEAT, y la comprobación de que se presentó lo calculado |
+| **El 349** (beta) | las ventas y las compras con otros países de la UE, de cada sociedad y trimestre: cada operador con su NIF, su clave y sus facturas; el fichero para la web de la AEAT, y si es lo que se presentó |
 | **Respuestas del 347** (beta) | los clientes y proveedores que te piden confirmar importes: si coinciden con el SII, qué facturas explican la diferencia y la respuesta ya escrita, para enviarla desde tu correo o en PDF |
 | **Datos descargados** | las facturas del SII con filtros y buscador, con su estado en la AEAT y su cuadre (si el cliente o el proveedor la ha declarado igual); «Exportar a Excel» saca lo filtrado con su hoja de procedencia (auditorías, inspecciones) |
 | **Estadísticas** | el IVA de cada mes según el SII, los plazos de envío, los principales clientes y proveedores y el cuadre con ellos |
@@ -230,6 +233,24 @@ Las sociedades que no están en un grupo de IVA presentan el 303. «Ficheros par
 - **El de diciembre** lleva el volumen de operaciones del año.
 
 El 303 trimestral de quien lleva el SII por decisión propia, el régimen simplificado, el criterio de caja de tus ventas, la prorrata y los sectores diferenciados se rellenan en la web de la AEAT.
+
+### El 349
+
+<p align="center"><img src="docs/capturas/m349.png" alt="El 349 de un trimestre: lo vendido y lo comprado a otros países de la UE, los cuatro 349 presentados, lo que hay por revisar y, de cada sociedad, sus operadores y si lo presentado es lo calculado" width="100%"></p>
+
+El modelo 349 dice lo que cada sociedad ha vendido y comprado a empresas de otros países de la UE. **Estar en el SII no libra de presentarlo**, y el 322 y el 303 no bastan para rellenarlo: suman juntos los bienes y los servicios, y el 349 los pide separados, cada uno con su clave. **El 349** lo saca de tu libro de IVA:
+
+1. **Cada operador con su clave**: E o S en las ventas, A o I en las compras. En las ventas lo dice cómo está cada factura en el SII; en las compras, el nombre de tu código de IVA. Lo que no se sepa se pregunta una vez.
+2. **El NIF, como lo pide la AEAT**, con las letras de su país. Si tu libro no las trae, las pone el SII, y avisa si le faltan o le sobran cifras.
+3. **Lo que se quedaba fuera**: una compra a una empresa de la UE con un código de IVA que no es de la UE.
+4. **Cada trimestre o cada mes**: con más de 50.000 € de ventas a la UE toca cada mes, y lo mira solo.
+5. **El fichero** de cada sociedad, con el diseño de registro oficial. Lo importas, lo repasas y lo presentas tú en la web de la AEAT: Control SII no envía nada.
+
+<p align="center"><img src="docs/capturas/m349-ficha.png" alt="El 349 de una sociedad: sus tres operadores con su NIF, su clave y su importe; uno de los servicios se presentó con la clave de las compras de bienes, y el botón que prepara el fichero corregido" width="100%"></p>
+
+Con el PDF que da la AEAT compara operador a operador lo presentado con lo calculado: si uno fue con otra clave o con otro importe, si falta o si sobra. El 349 se corrige presentándolo otra vez entero, y prepara también ese fichero.
+
+Un abono resta en su trimestre. Si corrige una factura que se declaró en otro, dices en cuál y va como rectificación. Las operaciones triangulares y las ventas en consigna se añaden en la web de la AEAT.
 
 ### Equivalencias
 
@@ -356,6 +377,7 @@ Control SII\
 ├── 2. Libros contables\
 │   └── 01. EMPRESA A\      aquí dejas el libro de IVA de tu programa contable
 └── 3. Informes\            el resultado de cada comparación y cada Excel
+    ├── 349 de 2026-4T\                los ficheros del 349 de cada sociedad
     ├── IVA de 2026-11\                las casillas de cada sociedad, con sus facturas
     └── Respuestas del 347 de 2026\    las cartas en PDF y los Excel que se adjuntan
 ```
@@ -522,6 +544,7 @@ En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-s
 - **Equivalencias**: `src/controlsii/equivalencias.py`. Lo que es de un formato (columnas, documentos, sociedades) va en su perfil, el mismo que usa la comparación; lo que es de un programa (sus códigos de IVA), en `iva.json`. Un programa son los formatos que usa una misma sociedad o que van en el mismo fichero, salvo que sus títulos digan que son de programas distintos. Así, una columna más en el listado no obliga a empezar de cero.
 - **IVA del mes**: `src/controlsii/iva.py`. Lee los libros con los formatos ya conocidos (`libros.extraer`, aquí con cada línea y su código de impuesto) y suma en `Decimal`, redondeando solo al final. Cada código va a un concepto y el concepto dice las casillas, también las de sus abonos; así solo hay una tabla de casillas que cambiar cuando cambie el modelo. Lo que se propone sale de qué es cada factura para el SII (columna `clase` del índice). Si una venta de varios tipos viene en una sola línea, la separa con el desglose por tipos del SII. Con el SII se comprueban la base y la cuota de cada libro y, además, el total devengado y el deducible, que cazan un código bien sumado pero mal repartido. El reparto, los ajustes y el grupo se guardan en `<carpeta de datos>\.control-sii\iva.json`. Las casillas del 303 son las del 322 con otro número, así que los dos salen del mismo reparto. `src/controlsii/hoja.py` pone cada importe en el sitio que tiene en el modelo: los renglones y las casillas del 322 y del 303, por su orden, y las sociedades y la liquidación del 353. Los tests comprueban que las mismas facturas dan las mismas casillas con el libro de cada programa.
 - **Ficheros del 322, el 353 y el 303**: `src/controlsii/modelos.py` describe cada página campo a campo, por su orden, y calcula el sitio de cada uno; los tests comparan cada casilla con los diseños de registro de la AEAT de 2026 y de 2027 (`tests/datos/disenos_aeat.json`). Cada fichero se vuelve a leer nada más escribirlo, y si no dice lo calculado no se guarda. `src/controlsii/leer_pdf.py` saca el texto de un PDF y su sitio en la página, sin librerías, y `src/controlsii/presentados.py` busca el número de casilla que cada importe tiene a su izquierda, así que no depende del formulario de cada año. `src/controlsii/presentar.py` lo junta: qué falta para cada fichero, qué se presentó y en qué se diferencia. La AEAT deja escribir el tipo de IVA al lado de la base, y por eso las ventas se comparan por su tipo y no por la fila. Una complementaria es el mismo fichero con lo ya declarado y el justificante anterior; cuándo se rellenan la [69] del 322 y la [04] del 353 lo dicen las instrucciones de cada modelo. `src/controlsii/presentar303.py` hace lo mismo con el 303 y lleva las cuotas a compensar de un mes a otro. Su rectificativa resta en la [70] lo que ya se declaró a ingresar y, si el resultado baja, pone en la [111] lo que se pagó de más.
+- **El 349**: `src/controlsii/m349.py`. Parte de las mismas facturas y el mismo reparto que el IVA. El índice del SII guarda el país de la contraparte y si una venta va como entrega de bienes exenta o como servicio no sujeto: de ahí salen las letras que le falten a un NIF y la clave de las ventas. El fichero (`modelos.fichero_349`) es una línea de 500 posiciones por registro, según el anexo de la Orden EHA/769/2010; los tests comparan cada campo con él y el fichero se vuelve a leer nada más escribirlo. El PDF se da por leído solo si sus operadores suman lo que dice su hoja resumen. Lo que se dice a mano (de qué es un código, la clave de un operador, qué período corrige un abono) se guarda en `<carpeta de datos>\.control-sii\349.json`.
 - **Respuestas del 347**: `src/controlsii/m347.py`. Lo que suma cada tercero sale del índice, por el periodo en que se declaró cada factura, que es el de su anotación en los libros. Para explicar una diferencia prueba, por este orden, si los importes van sin IVA, qué facturas pueden estar en otro trimestre (en las compras, por su fecha de expedición; en las ventas, las de los últimos 45 días del trimestre) y si lo que queda es justo una factura o dos. La carta en PDF la escribe `src/controlsii/pdf.py`, sin librerías.
 - **Muchas facturas**: los CSV del consolidado son los datos de verdad, lo que se comparte y lo que abre Excel.
   - Las pantallas consultan un índice SQLite local (`src/controlsii/indice.py`, en `%LOCALAPPDATA%\ControlSII\indice`) que se rehace cuando cambian los CSV: al abrir la ventana y al terminar una descarga, en segundo plano.

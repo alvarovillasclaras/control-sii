@@ -172,8 +172,8 @@ def test_cada_operador_con_su_clave_y_sus_facturas(tmp_path, monkeypatch):
     fs = M.facturas_de(cfg, cons, SOC, T4, 'FR40123456789', 'E', HOY)
     assert [(f['numero'], f['base'], f['codigo']) for f in fs] == [('UE26-0002', D('500.50'), 'VAT_ES:CE VENTA BIENES'), ('UE26-0001', D(3000), 'VAT_ES:CE VENTA BIENES')]
     r = M.pantalla(cfg, cons, None, HOY)
-    assert r['trimestre'] == T4 and r['faltan'] == ['diciembre de 2026'] and not r['terminado'] and r['plazo'] == date(2027, 2, 1) and r['quedan'] == 43 and r['sin_nada'] == []
-    assert {k: (v['base'], v['operadores']) for k, v in r['sumas'].items()} == {'E': (D('3500.50'), 1), 'S': (D(1200), 1), 'A': (D(5000), 1), 'I': (D(100), 1)}
+    assert r['trimestre'] == T4 and r['faltan'] == ['diciembre'] and not r['terminado'] and r['plazo'] == date(2027, 2, 1) and r['quedan'] == 43 and r['sin_nada'] == []
+    assert {k: (v['base'], v['operadores']) for k, v in r['sumas'].items()} == {'E': (D('3500.50'), 1), 'S': (D(1200), 1), 'A': (D(5000), 1), 'I': (D(100), 1), 'E?': (0, 0), 'R?': (0, 0)}
     assert [(c['codigo'][7:], c['objeto'], c['dicho']) for c in r['codigos']] == [('CE VENTA BIENES', 'bienes', False), ('CE VENTA SERVICIOS', 'servicios', False),
                                                                                   ('UE COMPRA SERVICIOS', 'servicios', False), ('UE COMPRA BIENES', 'bienes', False)]
     with pytest.raises(ValueError, match='no tiene operaciones'):
@@ -186,7 +186,13 @@ def test_si_el_codigo_no_lo_dice_en_las_ventas_lo_dice_el_sii(tmp_path, monkeypa
     x = una(cfg, cons)
     assert [(c, op) for c, op, _ in filas(x)] == [('E', 'FR40123456789'), ('S', 'NL123456789B01'), ('', 'DE123456789')]
     assert (x['fichero'], x['motivo']) == ('no', 'Falta decir si lo de Kessler Fördertechnik GmbH son bienes o servicios.')
-    codigo = next(c['clave'] for c in M.pantalla(cfg, cons, None, HOY)['codigos'] if c['libro'] == 'R')
+    r = M.pantalla(cfg, cons, None, HOY)
+    assert r['sumas']['R?'] == {'base': D(5000), 'operadores': 1} and r['declaraciones'][0]['compras'] == 5000
+    assert [(c['libro'], c['objeto'], c['de_las_dos']) for c in r['codigos']] == [('E', 'bienes', True), ('R', '', False)]
+    M.poner_objeto(cfg, r['codigos'][0]['clave'], 'servicios')  # si se dice, vale para todas
+    assert [c for c, _, _ in filas(una(cfg, cons))] == ['S', 'S', ''] and M.pantalla(cfg, cons, None, HOY)['codigos'][0]['dicho']
+    M.poner_objeto(cfg, r['codigos'][0]['clave'], '')
+    codigo = next(c['clave'] for c in r['codigos'] if c['libro'] == 'R')
     M.poner_objeto(cfg, codigo, 'servicios')
     assert filas(una(cfg, cons))[2][:2] == ('I', 'DE123456789')
     M.poner_objeto(cfg, codigo, 'bienes')

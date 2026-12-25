@@ -51,8 +51,8 @@ E.quien = lambda: {'pc': 'PC-FISCAL', 'usuario': 'Ana'}  # quien descarga, inven
 E.documentos = lambda: os.path.join(DEMO, 'luis', 'Documentos')
 CARPETA_LUIS = r'C:\Users\luis\Arbea\Fiscal - Documentos\Control SII'  # la que se ve en pantalla
 SALIDA = os.path.join(RAIZ, 'docs', 'capturas')
-PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'sanciones', 'sanciones-ficha', 'intragrupo', 'iva', 'iva-casillas', 'iva-ficheros', 'iva-353', 'iva-303', 'equivalencias',
-             'cartas-ficha', 'sociedades', 'ayuda-sii', 'equipo', 'unirse']
+PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'sanciones', 'sanciones-ficha', 'intragrupo', 'iva', 'iva-casillas', 'iva-ficheros', 'iva-353', 'iva-303', 'm349', 'm349-ficha',
+             'equivalencias', 'cartas-ficha', 'sociedades', 'ayuda-sii', 'equipo', 'unirse']
 # solo si se piden (para revisar avisos, no van al README): el de consulta mientras descarga el otro ordenador, el
 # que descargaba antes cuando otro ha tomado el relevo, qué sociedades descargar, la descarga esperando los
 # certificados, creando el Excel consolidado del final, terminada o vista desde el Inicio, el resto del Inicio, el
@@ -521,6 +521,49 @@ def tarde_al_sii(cfg):
     return GRUPO[1][1], Z.trimestre(llego)
 
 
+def operaciones_ue(cfg):
+    """Para «El 349»: más ventas y compras con otros países de la UE, también de servicios, y lo que se presentó en el último trimestre entero, con uno de los
+    servicios como si fueran bienes. Va lo último de todo: las demás pantallas no las llevan. Devuelve la sociedad y el trimestre de la captura."""
+    from controlsii import iva as V
+    from controlsii import m349 as M
+    azar, cons, q = random.Random(349), os.path.join(cfg['rutas']['descargas_aeat'], C.CONSOLIDADO), max(1, len(MESES) // 3)
+    van_dijk, nordisk = ('Van Ejemplo Logistics B.V.', 'NL123456789B01', 'NL'), ('Nordisk Exempel AB', 'SE123456789001', 'SE')
+    olio, nube = ('Olio Ejemplo S.r.l.', 'IT12345678901', 'IT'), ('Nube Ficticia Ltd.', 'IE1234567AB', 'IE')
+    nuevas = defaultdict(list)
+    for mes in range(3 * q - 2, 3 * q + 1):
+        for i, libro, contra, clase, num, desde, hasta in [
+                (1, 'E', van_dijk, 'servicio', 'L-%d-8%03d' % (ANIO, mes), 1300, 2600), (4, 'E', nordisk, 'servicio', 'ING%02d-8%03d' % (ANIO % 100, mes), 5000, 9000),
+                (5, 'E', olio, 'exenta', 'AG-%02d-8%03d' % (ANIO % 100, mes), 4000, 9000), (6, 'E', nordisk, 'servicio', 'SD%d-8%03d' % (ANIO, mes), 1500, 3000),
+                (6, 'R', nube, 'intracomunitaria', 'NF-%05d' % (41200 + 17 * mes), 90, 260)]:
+            base, d = round(azar.uniform(desde, hasta), 2), date(ANIO, mes, azar.randint(13, 26))
+            nuevas[i].append(LE.factura('U%d-%d' % (i, len(nuevas[i])), libro, '', num, d, contra, [(21 if libro == 'R' else 0, base, round(base * 0.21, 2) if libro == 'R' else 0.0)],
+                                        fcont=d if libro == 'R' else None, clase=clase))
+    for i, fs in nuevas.items():
+        nom, nif, _ = GRUPO[i]
+        for fichero, cab, filas in zip(('Emitidas', 'Recibidas'), (CAB_EMI, CAB_REC), LE.filas_sii({'nif': nif, 'nombre': nom}, fs)):
+            ruta = os.path.join(cons, 'SII_%s_Facturas.csv' % fichero)
+            with open(ruta, encoding='utf-8-sig', newline='') as f:
+                _, *hay = list(csv.reader(f, delimiter=';'))
+            escribir_csv(ruta, cab, hay + filas)
+        aparte = tempfile.mkdtemp(dir=DEMO)
+        LE.volcar(dict(NETSUITE_EXCLUYE if FORMATO_LIBRO[i] == 'netsuite' else FORMATOS[FORMATO_LIBRO[i]], _sociedad={'nif': nif, 'nombre': nom}, _compras=[f for f in fs if f['libro'] == 'R']), aparte, fs)
+        for f in os.listdir(aparte):
+            shutil.copy(os.path.join(aparte, f), os.path.join(cfg['rutas']['libros_contables'], cfg['sociedades'][i]['carpeta'], 'UE ' + f))
+    V.confirmar(cfg, [{k: x[k] for k in ('clave', 'codigo', 'concepto', 'tipo')} for x in V.lista_reparto(cfg, cons)['filas'] if x['concepto'] != 'isp'])
+    t, digitales = '%d/%dT' % (ANIO, q), GRUPO[6][1]
+    for x in M.pantalla(cfg, cons, t)['codigos']:
+        if not x['objeto']:
+            M.poner_objeto(cfg, x['clave'], 'bienes')
+    M.poner_clave(cfg, digitales, 'R', next(y['de'] for y in M.ficha(cfg, cons, digitales, t)['filas'] if y['nombre'] == nube[0]), 'I')
+    hechos = []
+    for n, x in enumerate(M.Trimestre(cfg, cons, t).declaraciones()):
+        ops = [(y['pais'], y['num'], y['nombre'].upper(), 'A' if y['nombre'] == nube[0] else y['clave'], y['base']) for y in x['filas']]
+        hechos.append(Q.modelo_349(os.path.join(DEMO, '349 %d.pdf' % n), t, x['nif'], x['nombre'].upper(), ops, justificante='349%d%09d' % (ANIO % 10, 204060800 + 7919 * n),
+                                   cuando='%02d-%02d-%d a las 11:%02d:00' % (14 + n, 3 * q % 12 + 1, ANIO + (q == 4), 12 + 9 * n)))
+    M.anadir(cfg, hechos)
+    return digitales, t
+
+
 def certificados():
     """Certificados inventados: uno a punto de caducar y Canarias sin el suyo en este ordenador."""
     out = []
@@ -658,6 +701,8 @@ def grabar(cfg):
     s = a.sanciones()
     grabado['sanciones'] = {'todo': s, 'celda': celda, 'fichas': {'%s %s' % (x['nif'], t): a.sancion_facturas(x['nif'], t) for x in s['sociedades'] for t in x['celdas']},
                             'plazos': a.sancion_plazos('resolucion', (HOY - timedelta(days=6)).isoformat(), '564,70'), 'dia': (HOY - timedelta(days=6)).isoformat()}
+    nif, t = operaciones_ue(cfg)
+    grabado['m349'] = {'todo': a.trimestre349(t), 'ficha': a.sociedad349(nif, t)}
     return grabado
 
 
@@ -701,6 +746,7 @@ window.pywebview = { api: {
   estadisticas: () => copia(DEMO.estadisticas),
   iva_mes: () => copia(DEMO.iva.mes), iva_sociedad: () => copia(PANTALLA === 'iva-303' ? DEMO.iva.el303 : DEMO.iva.ficha), iva_presentar: () => copia(PANTALLA === 'iva-353' ? DEMO.iva.el353 : DEMO.iva.presentar), equivalencias: () => copia(DEMO.equivalencias),
   respuestas347: () => copia(DEMO.r347.lista), ficha347: (k) => copia(DEMO.r347.fichas[k]),
+  trimestre349: () => copia(DEMO.m349.todo), sociedad349: () => copia(DEMO.m349.ficha),
   sanciones: () => copia(DEMO.sanciones.todo), sancion_facturas: (nif, t) => copia(DEMO.sanciones.fichas[nif + ' ' + t]), sancion_plazos: () => copia(DEMO.sanciones.plazos),
   marcar_revisadas: (claves, si, nota) => {  // como revisadas.py, sobre los datos de la captura
     const c = DEMO.comparacion;
@@ -801,6 +847,12 @@ setTimeout(async () => {
       estado.iva.pres.abierta = DEMO.iva.presentar.sociedades.find((s) => s.comparacion && s.comparacion.diferencia).nif;
       pintar();
     }
+    return;
+  }
+  if (PANTALLA.startsWith('m349')) {  // el trimestre, o el 349 de la que presentó un servicio con otra clave
+    await ir('m349', 'vista');
+    await new Promise((r) => setTimeout(r, 50));
+    if (PANTALLA === 'm349-ficha') await sociedad349(DEMO.m349.ficha.nif, DEMO.m349.ficha.periodo);
     return;
   }
   if (PANTALLA.startsWith('equivalencias')) {  // la ficha del programa que tiene un código por confirmar, o la lista

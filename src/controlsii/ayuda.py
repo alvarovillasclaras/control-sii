@@ -60,6 +60,8 @@ def guia(cfg):
                             'qué facturas no se han enviado, cuáles llegaron fuera de plazo y cuáles tienen otro importe.'),
                       ('p', 'Con ese mismo libro calcula el **IVA del mes**, casilla a casilla, comprueba que cuadra con el '
                             'SII y prepara los ficheros del 322 y del 353 para que los importes en la web de la AEAT. Está en beta.'),
+                      ('p', 'También prepara el **349**, el de las ventas y las compras con otros países de la UE, que las sociedades '
+                            'del SII siguen presentando.'),
                       ('p', 'Y cuando un cliente o un proveedor te pide confirmar los importes del **347**, los compara con '
                             'los del SII y te deja escrita la respuesta.'),
                       ('p', 'De lo que llegó tarde al SII dice cuánto te podrían **sancionar**, por qué facturas y qué puedes '
@@ -368,6 +370,46 @@ def guia(cfg):
                       'cambia el modelo, no hay que volver a decirlo.'),
                 ('p', '**En equipo**, las equivalencias están en el ordenador que descarga y compara.')],
                 ir=['equivalencias', 'vista']),
+            _tema('m349', 'El 349', 'Las ventas y las compras con otros países de la UE, y su fichero', [
+                ('p', 'El 349 dice, operador a operador, lo que cada sociedad ha vendido y comprado a empresas de otros países de la UE. '
+                      'Estar en el SII no libra de presentarlo. Aquí sale de tu libro de IVA, ya sumado por trimestres. Lo importas y '
+                      'lo presentas tú en la web de la AEAT: desde aquí no se envía nada.'),
+                ('nota', '**Beta**: la primera vez, empieza por una sociedad y comprueba en la web que dice lo mismo que aquí antes de '
+                         'presentar.'),
+                ('pasos', ['**Mira «Por revisar»**: lo que falta por decir y lo que no cuadra.',
+                           '**Di si cada código de IVA es de bienes o de servicios**, si no lo dice su nombre. Se hace una vez.',
+                           '**Prepara los ficheros.** Se guardan en «3. Informes», en la carpeta del 349 del trimestre. En la web, con el '
+                           'certificado de cada sociedad: elige el período, «Importar», «Validar», repasa y presenta.',
+                           '**Añade los PDF que da la AEAT.** Sirven para comprobar, operador a operador, que se presentó lo calculado. '
+                           'De ellos sale también la persona de contacto, que va en el fichero.']),
+                ('h', 'Las claves'),
+                _tabla(['Clave', 'Qué es'], ['E', 'ventas de bienes'], ['S', 'servicios que prestas'], ['A', 'compras de bienes'],
+                       ['I', 'servicios que recibes']),
+                ('p', 'El 322 y el 303 suman juntos los bienes y los servicios, así que tus códigos de IVA pueden no distinguirlos. En las '
+                      'ventas se mira cómo está cada factura en el SII y, en las compras, el nombre del código. Si un operador no es lo '
+                      'que dice su código, cambia su clave en la pantalla de la sociedad: vale para todos los trimestres.'),
+                ('h', 'El NIF de cada operador'),
+                ('p', 'Lleva delante las letras de su país, y detrás, las cifras que usa ese país. Si tu libro no trae las letras, las pone '
+                      'el SII. Si un NIF no vale, se corrige en su fila. Aquí solo se mira la forma: si está dado de alta para operar en la '
+                      'UE lo dice el censo VIES, que se consulta en la web de la AEAT.'),
+                ('p', 'También se avisa de lo que **se queda fuera**: compras con un código que no es de la UE a quien tiene un NIF de la '
+                      'UE. Suele ser un código mal puesto.'),
+                ('h', 'Cada cuánto se presenta'),
+                ('p', 'Cada trimestre, hasta el día 20 del mes siguiente; el cuarto, hasta el 30 de enero. Si las ventas a la UE pasan de '
+                      '50.000 € en el trimestre o en uno de los cuatro anteriores, toca cada mes, y el de julio se puede presentar hasta el '
+                      '20 de septiembre. Las compras no cuentan para ese límite (art. 81 del Reglamento del IVA). Control SII lo mira y, '
+                      'cuando toca, separa los meses.'),
+                ('h', 'Los abonos'),
+                ('p', 'Restan en el período en que los registras. Si corrigen una factura que se declaró en otro, dilo en la pantalla de '
+                      'la sociedad: van aparte, en las rectificaciones, con lo que se declaró entonces y lo que tenía que ser.'),
+                ('h', 'Si lo presentado no coincide'),
+                ('p', 'En la web de la AEAT, el 349 no tiene complementaria: se presenta otra vez entero, y el nuevo da de baja el '
+                      'anterior. «Preparar el fichero corregido» lo hace con todo lo que sale ahora.'),
+                ('h', 'Lo que se añade en la web'),
+                ('lista', ['las operaciones triangulares (clave T);', 'las ventas en consigna (claves R, D y C);',
+                           'las ventas de bienes que acabas de importar sin pagar el IVA (claves M y H).']),
+                ('p', '**En equipo**, el 349 solo lo prepara el ordenador que descarga y compara.')],
+                ir=['m349', 'vista']),
             _tema('cartas', 'Respuestas del 347', 'Contestar a los clientes y proveedores que te piden confirmar importes', [
                 ('p', 'Las sociedades que están en el SII no presentan el 347, pero sus clientes y proveedores puede que sí. Antes '
                       'de presentarlo, en febrero, preguntan si los importes coinciden. Aquí ves si coinciden, qué lo explica si '
@@ -557,7 +599,7 @@ def guia(cfg):
                        ['Índice de las facturas', '`%s`' % r['indice']]),
                 ('p', 'En las descargas, cada sociedad tiene su carpeta con dos CSV (emitidas y recibidas) y un Excel con el '
                       'análisis. En «00. CONSOLIDADO» están todas juntas. En los informes, las cartas del 347 van en una '
-                      'carpeta por año y los Excel del IVA, en una por mes.'),
+                      'carpeta por año; los Excel del IVA, en una por mes, y los ficheros del 349, en una por trimestre.'),
                 ('p', 'El índice es solo de este ordenador: si lo borras, se rehace la próxima vez que abras «Datos '
                       'descargados», «Estadísticas» o el cruce intragrupo.')], ir=['carpeta', 'accion']),
             _tema('teclado', 'Teclado', 'Para hacerlo todo sin ratón', [

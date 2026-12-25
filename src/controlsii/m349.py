@@ -2,7 +2,7 @@
 para la web de la AEAT. Estar en el SII no libra de presentarlo.
 
 - **Las operaciones** salen de los códigos de IVA que en «Equivalencias» van a la UE. El 349 pide además si son de bienes o de servicios, que llevan
-  otra clave (E o S en las ventas, A o I en las compras): lo dice la persona para cada código (objetos) y, mientras no lo diga, el SII en las ventas
+  otra clave (E o S en las ventas, A o I en las compras): lo dice la persona para cada código (objetos) y, mientras no lo diga, el SII en cada venta
   y el nombre del código en las demás.
 - **El operador** es el NIF-IVA de la otra parte, con las letras de su país. Si el libro no las trae, las pone el SII. Cada país tiene las suyas
   (PAISES): lo que no encaja no va en el fichero hasta que se corrige.
@@ -18,7 +18,7 @@ No prepara las operaciones triangulares ni las ventas en consigna (claves T, M, 
 import json
 import os
 import re
-from collections import OrderedDict, defaultdict
+from collections import Counter, OrderedDict, defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -81,6 +81,11 @@ def _mover(trimestre, n):
     """El trimestre que hay n después (o antes, con n negativo)."""
     k = int(trimestre[:4]) * 4 + int(trimestre[5]) - 1 + n
     return '%d/%dT' % (k // 4, k % 4 + 1)
+
+
+def _mes(mes):
+    """Solo el nombre: el año ya lo dice el trimestre."""
+    return V.MESES[int(mes[5:7]) - 1]
 
 
 def texto_periodo(periodo):
@@ -314,21 +319,18 @@ class Trimestre:
                    'clave': self.guardado['claves'].get('|'.join((nif, lb, suyo, sale)), sale), 'base': V._cent(z['base']), 'codigos': list(z['codigos']),
                    'abono': bool(f['abono']) or z['base'] < 0}
 
-    def _propuesto(self, clave, concepto=None):
-        """Si un código es de bienes o de servicios, por su nombre o, si es de ventas, por lo que son en el SII casi todas las suyas."""
-        x = self.cods[clave]
-        dice = objeto_por_nombre(x['codigo'])
-        if dice or x['libro'] == 'R':
-            return dice or ('bienes' if concepto == 'ue_inv' else '')
+    def _en_el_sii(self, x):
+        """Cuántas facturas de un código son de bienes y cuántas de servicios. El SII solo lo dice de las ventas."""
         if 'objetos' not in x:
-            x['objetos'] = defaultdict(int)
-            for fs in self.por.values():
-                for f in fs:
-                    if f['id'] in x['ids']:
-                        y = self.sii.busca(f)
-                        x['objetos'][y[8] if y else ''] += 1
-            x['objetos'].pop('', None)
-        return max(x['objetos'], key=x['objetos'].get, default='')
+            suyas = (self.sii.busca(f) for fs in self.por.values() for f in fs if f['id'] in x['ids']) if x['libro'] == 'E' else ()
+            x['objetos'] = Counter(y[8] for y in suyas if y and y[8])
+        return x['objetos']
+
+    def _propuesto(self, clave, concepto=None):
+        """Si un código es de bienes o de servicios: en las ventas, lo que son en el SII casi todas las suyas; si no se sabe, lo que diga su nombre."""
+        x = self.cods[clave]
+        hay = self._en_el_sii(x).most_common(1)
+        return hay[0][0] if hay else objeto_por_nombre(x['codigo']) or ('bienes' if concepto == 'ue_inv' else '')
 
     def codigos(self):
         """Los códigos de IVA que van a la UE, para decir de cada uno si es de bienes o de servicios."""
@@ -337,7 +339,7 @@ class Trimestre:
             if x['concepto'] in ('ue', 'ue_inv') or x['concepto'] == 'sii' and set(x['clases']) & {'ue', 'ue_inv'}:
                 dicho = self.guardado['objetos'].get(k, '')
                 out.append({'clave': k, 'codigo': x['codigo'], 'libro': x['libro'], 'facturas': len(x['ids']), 'dicho': bool(dicho),
-                            'objeto': dicho or self._propuesto(k, x['concepto'])})
+                            'objeto': dicho or self._propuesto(k, x['concepto']), 'de_las_dos': len(self._en_el_sii(x)) > 1})  # cada una, como esté en el SII
         return sorted(out, key=lambda x: (x['libro'], -x['facturas']))
 
     # ---- cada declaración
@@ -405,7 +407,7 @@ class Trimestre:
         x = {'nif': nif, 'nombre': self.nombres[nif], 'periodo': periodo, 'texto_periodo': texto_periodo(periodo), 'meses': meses, 'truncado': truncado, 'filas': filas,
              'fuera': list(fuera.values()), 'abonos': abonos, 'rectificaciones': rec, 'sobran': sobran, 'total': sum((y['base'] for y in van), CERO), 'operadores': len(van),
              'total_rectificado': sum((r['base'] or CERO for r in rec), CERO),
-             'ventas': sum((y['base'] for y in van if y['clave'] in ('E', 'S')), CERO), 'compras': sum((y['base'] for y in van if y['clave'] in ('A', 'I')), CERO), 'presentado': p}
+             'ventas': sum((y['base'] for y in van if y['libro'] == 'E'), CERO), 'compras': sum((y['base'] for y in van if y['libro'] == 'R'), CERO), 'presentado': p}
         x['coincide'] = None if not p else not sobran and all(y['es'] == 'igual' or not y['base'] for y in filas) and self._mismas(rec, p['rectificaciones'])
         x['fichero'], x['motivo'] = self.fichero(x)
         return x
@@ -529,15 +531,16 @@ def pantalla(cfg, dir_cons, trimestre=None, hoy=None):
         return {'trimestres': []}
     xs, limite = t.declaraciones(), plazo(t.trimestre, festivos_nacionales({int(t.trimestre[:4]), int(t.trimestre[:4]) + 1}))
     con_algo = {x['nif'] for x in xs if x['filas'] or x['rectificaciones'] or x['presentado']}
-    sumas = OrderedDict((c, {'texto': dice, 'base': CERO, 'operadores': 0}) for c, dice in CLAVES.items())
-    for y in (y for x in xs for y in x['filas'] if y['clave'] in sumas and y['base']):
-        sumas[y['clave']]['base'] += y['base']
-        sumas[y['clave']]['operadores'] += 1
+    sumas = {c: {'base': CERO, 'operadores': 0} for c in (*CLAVES, 'E?', 'R?')}  # por clave y, en las dos últimas, las ventas y las compras que aún no la tienen
+    for y in (y for x in xs for y in x['filas'] if y['base']):
+        suma = sumas[y['clave'] or y['libro'] + '?']
+        suma['base'] += y['base']
+        suma['operadores'] += 1
     return {'trimestres': t.trimestres, 'trimestre': t.trimestre, 'texto': texto_periodo(t.trimestre), 'declaraciones': [_en_lista(t, x) for x in xs if x['nif'] in con_algo],
             'fuera': [_en_lista(t, x) for x in xs if x['nif'] not in con_algo], 'sin_nada': [n for k, n in t.nombres.items() if k not in con_algo], 'sumas': sumas, 'plazo': limite,
-            'quedan': (limite - t.hoy).days, 'terminado': t.meses[-1] < '%04d/%02d' % (t.hoy.year, t.hoy.month), 'faltan': [V.texto_mes(m) for m in t.meses if m not in t.ms],
+            'quedan': (limite - t.hoy).days, 'terminado': t.meses[-1] < '%04d/%02d' % (t.hoy.year, t.hoy.month), 'faltan': [_mes(m) for m in t.meses if m not in t.ms],
             'codigos': t.codigos(), 'contacto': t.contacto(''),
-            'sin_cuadrar': [{'nif': n, 'nombre': t.nombres[n], 'meses': [V.texto_mes(m) for m in ms]} for n in t.nombres if n in con_algo for ms in [t.sin_cuadrar(n)] if ms]}
+            'sin_cuadrar': [{'nif': n, 'nombre': t.nombres[n], 'meses': [_mes(m) for m in ms]} for n in t.nombres if n in con_algo for ms in [t.sin_cuadrar(n)] if ms]}
 
 
 def _una(cfg, dir_cons, nif, periodo, hoy=None):

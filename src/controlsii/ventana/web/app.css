@@ -318,6 +318,36 @@ button.celda-san:focus-visible { outline: 2px solid var(--tinta); outline-offset
 .bajo-punto { padding-left: 16px; }
 .fila-datos { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 24px; }
 .fila-datos .casilla-texto { min-height: 36px; }
+/* el 349: cada sociedad en un trimestre y, de una, sus operadores */
+.elegir-mes.de-trimestre > span { min-width: 176px; }
+.tabla-349 { table-layout: fixed; min-width: 824px; }
+.tabla-349 > thead > tr > th:nth-child(1) { width: 27%; }
+.tabla-349 > thead > tr > th:nth-child(2) { width: 88px; }
+.tabla-349 > thead > tr > th:nth-child(3), .tabla-349 > thead > tr > th:nth-child(4) { width: 124px; }
+.tabla-349 :is(th, td):nth-child(5) { padding-left: 24px; }
+.tabla-hoja.del-349 { min-width: 780px; }
+.tabla-hoja.del-349 > thead > tr > th { padding: 0 8px; }
+.tabla-hoja.del-349 > thead > tr > th:nth-child(-n + 3) { text-align: left; }
+.tabla-hoja.del-349 > thead > tr > th:nth-child(2) { width: 208px; }
+.tabla-hoja.del-349 > thead > tr > th:nth-child(3) { width: 224px; }
+.tabla-hoja.del-349 > thead > tr > th:nth-child(4) { width: 176px; }
+.tabla-hoja.del-349 > tbody > tr > td { padding: 6px 8px; }
+.tabla-hoja.del-349 select.campo { width: 100%; }
+}
+.codigos-349 { width: auto; min-width: 560px; }
+.codigos-349 td, .abonos-349 td, .fuera-349 td { vertical-align: middle; }
+.codigos-349 :is(th, td):nth-child(2) { padding-right: 32px; }
+.abonos-349 select.campo { width: 220px; }
+.fuera-349 { min-width: 720px; }
+.fuera-349 select.campo { width: 208px; }
+@media (max-width: 1200px) {  /* que la base se vea sin mover la tabla */
+  .tabla-hoja.del-349 { min-width: 640px; }
+  .tabla-hoja.del-349 > thead > tr > th:nth-child(2) { width: 168px; }
+  .tabla-hoja.del-349 > thead > tr > th:nth-child(3) { width: 176px; }
+  .tabla-hoja.del-349 > thead > tr > th:nth-child(4) { width: 132px; }
+  .tabla-hoja.del-349 > tbody > tr > td { padding: 6px 4px 6px 8px; }
+  .fuera-349 { min-width: 600px; }
+  .fuera-349 select.campo { width: 168px; }
 .tabla-actividad { min-width: 760px; }
 .tabla-actividad td { vertical-align: middle; }
 .tabla-actividad td:nth-child(2) .campo, .tabla-actividad td:last-child .campo { width: 96px; }
