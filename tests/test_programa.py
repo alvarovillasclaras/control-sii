@@ -1,5 +1,6 @@
 """Instalador, actualizaciones, tarea programada, certificados e informe."""
 import os
+import re
 import shutil
 import subprocess
 import xml.dom.minidom
@@ -53,6 +54,15 @@ def test_instalador_textos_con_tilde_y_sin_ventana_fuera_de_la_actualizacion():
     # instalado a mano (sin CONTROLSII_SIN_ASISTENTE) no se abre ninguna ventana: todo sigue en la consola
     r = _funciones_del_instalador('Start-Ventana')
     assert r.stdout.strip().splitlines()[-1] == 'False', r.stdout + r.stderr
+
+
+def test_el_zip_de_cada_version_trae_lo_que_hace_falta_para_instalarlo():
+    """GitHub deja fuera del ZIP lo que diga .gitattributes: nunca el programa, su instalador ni lo que lee pyproject.toml."""
+    texto = open(os.path.join(RAIZ, '.gitattributes'), encoding='utf-8').read()
+    fuera = re.findall(r'^(\S+) export-ignore$', texto, re.M)
+    assert fuera == ['/docs/capturas', '/tests', '/herramientas', '/.github'] and all(os.path.isdir(RAIZ + x) for x in fuera)
+    for f in ('src/controlsii/__init__.py', 'pyproject.toml', 'README.md', 'LICENSE', 'instalar.ps1', 'instalar.bat'):
+        assert os.path.isfile(os.path.join(RAIZ, f)) and not any(('/' + f).startswith(x + '/') for x in fuera), f
 
 
 def test_versiones_coinciden():

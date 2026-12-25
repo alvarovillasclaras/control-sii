@@ -2,3 +2,9 @@
 *.ps1 text eol=crlf
 *.bat text eol=crlf
 *.xls binary
+
+# Lo que no hace falta para instalarlo no va en el ZIP de cada versión, que es lo que se baja al instalar y al actualizar
+/docs/capturas export-ignore
+/tests export-ignore
+/herramientas export-ignore
+/.github export-ignore
