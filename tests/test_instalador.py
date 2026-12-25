@@ -141,6 +141,7 @@ def test_antes_de_llamar_a_uv_se_comprueba_que_esta_cerrado():
     instala = PS1[PS1.index('function Install-ControlSII'):PS1.index('function Start-Ventana')]
     espera, mira, uv = (instala.index(x) for x in ('Wait-Cerrado $uv', 'Test-EnUso (Get-Sitio $uv)', "@('tool', 'install'"))
     assert espera < mira < uv and 'if ($habia -and -not $script:Ventana) { Wait-Cerrado $uv }' in instala  # también a mano
+    assert "'--link-mode', 'copy')" in instala[uv:instala.index('\n', uv)]  # sin depender de lo que tenga enlazado la caché de uv
     # el programa se abre siempre sin las variables de la actualización
     assert re.findall(r'Start-Process -FilePath (\S+)', PS1) == ['$ruta']
     abre = PS1[PS1.index('function Open-ControlSII'):]
