@@ -90,12 +90,11 @@ def modelo_322(ruta, mes, nif, nombre, casillas, grupo='IVA0123/26', dominante='
     return escribir(ruta, paginas)
 
 
-def modelo_303(ruta, mes, nif, nombre, casillas, justificante='3030000000001', cuando='20-01-2027 a las 10:15:30', anterior='', actividad=None, sin_actividad=False, redeme=False,
-               voluntario=False):
+def modelo_303(ruta, mes, nif, nombre, casillas, justificante='3030000000001', cuando='20-01-2027 a las 10:15:30', anterior='', actividad=None, sin_actividad=False, redeme=False):
     """El PDF de un 303 presentado, con su página de la compensación o la devolución. casillas: {número: importe}; con la 72 o la 73, a compensar o a devolver."""
     una = [(506, 750, '303'), (416, 710, 'Ejercicio'), (452, 709.6, mes[:4]), (505, 710, 'Período'), (534, 709.6, mes[5:7]), (40, 691.6, 'NIF'), (146, 691.6, 'Apellidos y nombre o Razón social'),
            (39.7, 680.7, nif), (145, 680.2, nombre), (378, 658, 'Número justificante: ' + justificante), (35, 625.6, 'Sujeto pasivo inscrito en el Registro de devolución mensual (art. 30 RIVA)'),
-           (306, 624, 'Sujeto pasivo acogido voluntariamente al SII')] + ([(287, 624.5, 'X')] if redeme else []) + ([(549, 623, 'X')] if voluntario else [])
+           (306, 624, 'Sujeto pasivo acogido voluntariamente al SII')] + ([(287, 624.5, 'X')] if redeme else [])
     y, c = 399, {**_TIPOS_303, **casillas}
     for fila, xs in [(f, (296, 396, 460)) for f in _DEVENGADO_303] + [(f, (361, 461)) for f in _DEDUCIBLE_303]:
         for n, x in zip(fila.split(), xs):

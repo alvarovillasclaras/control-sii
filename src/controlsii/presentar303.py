@@ -8,8 +8,10 @@ lo presentado es lo que se había calculado. Lo común con el 322 está en prese
 **Si después cambia algo**, una rectificativa: la del 303 vale para subir el resultado y para bajarlo (art. 74 bis del Reglamento del IVA). Lleva todas
 las casillas bien, el justificante de la que corrige y lo que ya se declaró a ingresar.
 
-Se guarda en iva.json, en «presentacion», «303»: de cada sociedad, si está en el registro de devolución mensual, si lleva el SII porque quiere y su
-actividad, y de cada mes, las cuotas a compensar y si pide la devolución. Es lo que se escribe a mano: si no, sale de su último PDF.
+Solo se hacen los mensuales. Quien lleva el SII porque quiere, sin estar obligado, sigue presentando el 303 cada trimestre.
+
+Se guarda en iva.json, en «presentacion», «303»: de cada sociedad, si está en el registro de devolución mensual, la cuenta de las devoluciones y su
+actividad, y de cada mes, las cuotas a compensar y si pide la devolución. Es lo que se escribe a mano: si no, sale de su último PDF, menos la cuenta.
 """
 from decimal import Decimal
 
@@ -34,12 +36,12 @@ def _escrito(g, nif):
 
 
 def datos_de(g, nif):
-    """{'redeme', 'voluntario', 'actividad': [código, epígrafe], 'sabido'}: lo escrito a mano y, si no, lo que dice su último PDF."""
+    """{'redeme', 'cuenta', 'actividad': [código, epígrafe], 'sabido'}: lo escrito a mano y, si no, lo que dice su último PDF."""
     suyos = sorted(((p.get('cuando') or '', k, p) for k, p in g['presentados'].items() if k.split('|')[1] == nif and not p.get('a_mano')), reverse=True, key=lambda x: x[:2])
     ultimo, x = next((p for _, k, p in suyos if k.startswith('303|')), {}), _escrito(g, nif)
-    out = {'redeme': bool(ultimo.get('redeme')), 'voluntario': bool(ultimo.get('voluntario')),
-           'actividad': next((p['actividad'] for *_, p in suyos if p.get('actividad')), []), 'sabido': bool(ultimo) or 'redeme' in x}
-    return dict(out, **{k: x[k] for k in ('redeme', 'voluntario', 'actividad') if k in x})
+    out = {'redeme': bool(ultimo.get('redeme')), 'cuenta': '', 'actividad': next((p['actividad'] for *_, p in suyos if p.get('actividad')), []),
+           'sabido': bool(ultimo) or 'redeme' in x}
+    return dict(out, **{k: x[k] for k in ('redeme', 'cuenta', 'actividad') if k in x})
 
 
 def poner_datos(cfg, datos):
@@ -50,10 +52,9 @@ def poner_datos(cfg, datos):
         d = datos.get(nif)
         if not isinstance(d, dict):
             continue
-        actividad = P.la_actividad(nombres[nif], d.get('actividad'))
+        nuevo = {'redeme': bool(d.get('redeme')), 'cuenta': P.la_cuenta('de ' + nombres[nif], d.get('cuenta')), 'actividad': P.la_actividad(nombres[nif], d.get('actividad'))}
         ya = datos_de(dict(g, presentacion={}), nif)
-        nuevo = {'redeme': bool(d.get('redeme')), 'voluntario': bool(d.get('voluntario')), 'actividad': actividad}
-        nuevo = {k: v for k, v in nuevo.items() if v != ya[k] or k != 'actividad' and not ya['sabido']}
+        nuevo = {k: v for k, v in nuevo.items() if v != ya[k] or k == 'redeme' and not ya['sabido']}
         suyos[nif] = dict({k: v for k, v in _escrito(g, nif).items() if k == 'meses'}, **nuevo)
     g['presentacion'] = dict(g['presentacion'], **{'303': {n: x for n, x in suyos.items() if x}})
     V._escribir(cfg, g)
@@ -111,9 +112,9 @@ class Mes(P.Presentar):
         return [n for n in self.nifs if n not in self.sin_nada]
 
     def saldo(self, nif):
-        """Sus cuotas a compensar (saldo) y si hay algo a favor con lo que elegir entre guardarlo o pedir la devolución («elige»)."""
+        """Sus cuotas a compensar (saldo), si hay algo a favor con lo que elegir entre guardarlo o pedir la devolución («elige») y en qué cuenta."""
         s, c = saldo(self.g, nif, self.mes), self.casillas(nif)
-        return dict(s, elige=s['puede_devolver'] and (c.get(71, CERO) < 0 or c.get(87, CERO) > 0))
+        return dict(s, elige=s['puede_devolver'] and (c.get(71, CERO) < 0 or c.get(87, CERO) > 0), cuenta=self.datos[nif]['cuenta'])
 
     def texto(self, modelo, nif, comp=False):
         """El fichero de una sociedad, o el de su rectificativa. ValueError si no se puede hacer, con el motivo."""
@@ -122,10 +123,10 @@ class Mes(P.Presentar):
             raise ValueError('Faltan sus datos.')
         if comp:  # con lo que se dijo en la que corrige: estar en el registro de devolución mensual puede haber cambiado desde entonces
             ya, anterior = self._la_que_corrige(nif)
-            d = dict(d, **{k: self.presentado(nif)[k] for k in ('redeme', 'voluntario')})
+            d = dict(d, redeme=self.presentado(nif)['redeme'])
             c, tipo = M.liquidar_303(c, s['pendientes'], s['devolver'], ya)
         vacia, anual = self.lo_demas(nif, c, d['actividad'])
-        return M.fichero_303({'mes': self.mes, 'nif': nif, 'nombre': self.nombres[nif], 'redeme': d['redeme'], 'voluntario': d['voluntario'], 'tipo': tipo, 'casillas': c,
+        return M.fichero_303({'mes': self.mes, 'nif': nif, 'nombre': self.nombres[nif], 'redeme': d['redeme'], 'cuenta': d['cuenta'], 'tipo': tipo, 'casillas': c,
                               'anual': anual, 'sin_actividad': vacia, 'anterior': anterior})
 
     def _la_que_corrige(self, nif):

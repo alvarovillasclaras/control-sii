@@ -1176,7 +1176,7 @@ class Api:
         return self._presentar(hacer)
 
     def iva_datos_grupo(self, datos):
-        """El número del grupo, el REDEME, la participación de cada dependiente y su actividad."""
+        """El número del grupo, el REDEME, la cuenta de las devoluciones, la participación de cada dependiente y su actividad."""
         return self._presentar(lambda P, cfg, cons: P.poner_datos(cfg, datos if isinstance(datos, dict) else {}), escribe=True)
 
     def iva_datos_353(self, mes, pendientes, devolver=False):
@@ -1191,7 +1191,7 @@ class Api:
         return self._303(lambda T, cfg, cons: dict(T.pantalla(cfg, cons, mes), puede=not _no_puede(cfg, en_curso=False)))
 
     def iva_datos_303(self, datos):
-        """De cada sociedad, si está en el REDEME, si lleva el SII porque quiere y su actividad: {nif: {…}}."""
+        """De cada sociedad, si está en el REDEME, la cuenta de las devoluciones y su actividad: {nif: {…}}."""
         return self._303(lambda T, cfg, cons: T.poner_datos(cfg, datos if isinstance(datos, dict) else {}), escribe=True)
 
     def iva_saldo_303(self, nif, mes, pendientes, devolver=False):

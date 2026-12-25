@@ -321,6 +321,8 @@ button.celda-san:focus-visible { outline: 2px solid var(--tinta); outline-offset
 .tabla-actividad { min-width: 760px; }
 .tabla-actividad td { vertical-align: middle; }
 .tabla-actividad td:nth-child(2) .campo, .tabla-actividad td:last-child .campo { width: 96px; }
+.tabla-actividad.del-303 td:nth-child(3) .campo { width: 232px; }
+.tabla-actividad.del-303 select.campo { width: 100%; min-width: 148px; max-width: 280px; }
 .lista-grupo { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px 24px; }
 .tabla-reparto td:nth-child(3) { width: 56%; }
 /* las equivalencias de cada programa contable */

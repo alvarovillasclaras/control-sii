@@ -15,7 +15,8 @@ El 303 de las sociedades que no están en el grupo lo prepara presentar303.py, q
 calculado y escribir los ficheros (Presentar).
 
 Se guarda en iva.json: en «presentados», lo que dice cada PDF, y en «presentacion», lo que piden los ficheros y el libro no dice (el número del grupo,
-la participación de cada dependiente, su actividad y las cuotas a compensar), si se escribe a mano. Si no, sale de los últimos PDF.
+la participación de cada dependiente, su actividad, la cuenta de las devoluciones y las cuotas a compensar), si se escribe a mano. Si no, sale de los
+últimos PDF, menos la cuenta, que no se lee de ellos.
 """
 import os
 import re
@@ -87,8 +88,8 @@ def _grupo(cfg, g):
 
 # ------------------------------------------------------------------ lo que piden los ficheros y el libro no dice
 def datos_del_grupo(g):
-    """{'numero', 'redeme', 'participacion': {nif: %}, 'actividad': {nif: [código, epígrafe]}}: lo que se haya escrito a mano y, si no, lo que dicen los
-    últimos PDF."""
+    """{'numero', 'redeme', 'cuenta', 'participacion': {nif: %}, 'actividad': {nif: [código, epígrafe]}}: lo que se haya escrito a mano y, si no, lo que
+    dicen los últimos PDF."""
     out = {'numero': '', 'redeme': False, 'participacion': {}, 'actividad': {}}
     for k, p in sorted(g['presentados'].items(), key=lambda x: x[1].get('cuando') or ''):
         if p.get('numero'):
@@ -99,7 +100,7 @@ def datos_del_grupo(g):
     x = g['presentacion']
     for k in ('participacion', 'actividad'):
         out[k].update(x.get(k) or {})
-    return dict(out, numero=x.get('numero') or out['numero'], redeme=x['redeme'] if 'redeme' in x else out['redeme'])
+    return dict(out, numero=x.get('numero') or out['numero'], redeme=x['redeme'] if 'redeme' in x else out['redeme'], cuenta=x.get('cuenta') or '')
 
 
 def poner_datos(cfg, datos):
@@ -119,7 +120,8 @@ def poner_datos(cfg, datos):
         x = la_actividad(nombres[nif], (datos.get('actividad') or {}).get(nif))
         if x:
             actividad[nif] = x
-    nuevo = {'numero': numero, 'redeme': bool(datos.get('redeme')), 'participacion': {n: v for n, v in participacion.items() if v != ya['participacion'].get(n, 100)},
+    nuevo = {'numero': numero, 'redeme': bool(datos.get('redeme')), 'cuenta': la_cuenta('del grupo', datos.get('cuenta')),
+             'participacion': {n: v for n, v in participacion.items() if v != ya['participacion'].get(n, 100)},
              'actividad': {n: v for n, v in actividad.items() if v != ya['actividad'].get(n)}}
     d['presentacion'] = dict({k: v for k, v in d['presentacion'].items() if k in ('meses', '303')}, **{k: v for k, v in nuevo.items() if v != ya[k] and v != {}})
     V._escribir(cfg, d)
@@ -134,6 +136,17 @@ def la_actividad(nombre, escrita):
     if codigo not in ACTIVIDADES or not re.fullmatch(r'\d{0,4}', iae):
         raise ValueError('Elige la actividad de %s y escribe su epígrafe del IAE, de cuatro cifras como mucho.' % nombre)
     return [codigo, iae]
+
+
+def la_cuenta(de_quien, escrita):
+    """La cuenta en la que la AEAT devuelve el dinero, tal como va en el fichero: ES y 22 cifras. '' si no se ha escrito."""
+    s = re.sub(r'[\s.-]', '', str(escrita or '')).upper()
+    s = s[4:] if s.startswith('IBAN') else s
+    if re.fullmatch('(?!ES)[A-Z]{2}[0-9]{2}[A-Z0-9]+', s):
+        raise ValueError('La cuenta %s tiene que ser española, de las que empiezan por ES. Con una de otro país, el modelo se rellena en la web de la AEAT.' % de_quien)
+    if s and (not re.fullmatch('ES[0-9]{22}', s) or int(s[4:] + '1428' + s[2:4]) % 97 != 1):  # sus dígitos de control: la E vale 14 y la S, 28
+        raise ValueError('La cuenta %s no está bien escrita: es ES y 22 cifras. Repásala.' % de_quien)
+    return s
 
 
 def escritas(pendientes, mes):
@@ -184,7 +197,7 @@ def anadir(cfg, rutas):
         d['presentados'][k] = _el_ultimo(d['presentados'].get(k), {
             'justificante': x['justificante'], 'cuando': x['cuando'].isoformat() if x['cuando'] else '', 'anterior': x['anterior'], 'fichero': x['fichero'],
             'casillas': {str(n): int(v * 100) for n, v in x['casillas'].items()}, 'numero': x['grupo'] if x['modelo'] == '322' else '', 'redeme': x['redeme'],
-            'voluntario': x['voluntario'], 'actividad': list(x['actividad']) if x['actividad'][0] else [],
+            'actividad': list(x['actividad']) if x['actividad'][0] else [],
             'entidades': [{'nif': e['nif'], 'resultado': int(e['resultado'] * 100), 'justificante': e['justificante'],
                            'participacion': float(e['participacion'] or 0)} for e in x['entidades']]})
     if leidos:
@@ -469,7 +482,7 @@ class Mes(Presentar):
         if sin:
             raise ValueError('Falta el justificante del 322 de %s.' % (sin[0] if len(sin) == 1 else '%d sociedades' % len(sin)))
         return M.fichero_353({'mes': self.mes, 'nif': self.nifs[0], 'nombre': self.nombres[self.nifs[0]], 'grupo': self.datos['numero'], 'redeme': self.datos['redeme'], 'tipo': tipo,
-                              'casillas': c, 'entidades': entidades, 'anterior': self.presentado(self.nifs[0], '353')['justificante'] if comp else ''})
+                              'casillas': c, 'entidades': entidades, 'anterior': self.presentado(self.nifs[0], '353')['justificante'] if comp else '', 'cuenta': self.datos['cuenta']})
 
     def repaso_353(self, calculadas):
         """Lo que no coincide entre el 353 presentado y los 322 de cada sociedad: ([texto], el de lo que solo cambia en céntimos). (None, '') si no se ha

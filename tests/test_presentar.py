@@ -8,6 +8,7 @@ import pytest
 
 import libros_erp as B
 import pdf_aeat as Q
+from conftest import cuenta
 from controlsii import equipo as E
 from controlsii import extraer as X
 from controlsii import indice as I
@@ -112,7 +113,7 @@ def test_lo_que_ya_dicen_los_pdf_no_hay_que_escribirlo(tmp_path, monkeypatch):
     P.anadir(cfg, [pdf322(tmp_path, mes='2026/10', cuando='18-11-2026 a las 09:00:00'), pdf322(tmp_path, agro, {}, '2025/12', cuando='20-01-2026 a las 09:00:00', grupo='IVA0009/20', actividad=('A03', '6512')),
                    pdf353(tmp_path, {}, [(SOC, 0, None, '3220000000001'), (agro, 0, 90, '3220000000002')], '2026/10')])
     datos = P.pantalla(cfg, cons, MES)['datos']
-    assert datos == {'numero': 'IVA0123/26', 'redeme': True, 'participacion': {agro: 90}, 'actividad': {agro: ['A03', '6512']}}
+    assert datos == {'numero': 'IVA0123/26', 'redeme': True, 'cuenta': '', 'participacion': {agro: 90}, 'actividad': {agro: ['A03', '6512']}}
     assert V.guardado(cfg)['presentacion'] == {} and de(P.pantalla(cfg, cons, MES))['fichero'] == 'falta'
     # guardar sin cambiar nada no deja nada escrito a mano: si el próximo PDF dice otra cosa, vale lo último
     P.poner_datos(cfg, dict(datos, participacion={agro: '90'}))
@@ -122,7 +123,7 @@ def test_lo_que_ya_dicen_los_pdf_no_hay_que_escribirlo(tmp_path, monkeypatch):
     # y lo que se escribe, manda
     P.poner_datos(cfg, dict(datos, redeme=False, participacion={agro: '70'}, actividad={agro: ['A01', '861.2']}))
     assert V.guardado(cfg)['presentacion'] == {'redeme': False, 'participacion': {agro: 70}, 'actividad': {agro: ['A01', '8612']}}
-    assert P.pantalla(cfg, cons, MES)['datos'] == {'numero': 'IVA0123/26', 'redeme': False, 'participacion': {agro: 70}, 'actividad': {agro: ['A01', '8612']}}
+    assert P.pantalla(cfg, cons, MES)['datos'] == {'numero': 'IVA0123/26', 'redeme': False, 'cuenta': '', 'participacion': {agro: 70}, 'actividad': {agro: ['A01', '8612']}}
 
 
 @pytest.mark.parametrize('datos, dice', [
@@ -279,7 +280,17 @@ def test_las_cuotas_a_compensar_y_la_devolucion(tmp_path, monkeypatch):
     P.poner_mes(cfg, MES, '1000,50', True)  # al pedir la devolución se piden también
     a = P.pantalla(cfg, cons, MES)['agregado']
     assert (a['tipo'], a['devolver'], a['casillas']['5']) == ('D', True, D('-1083.9'))
+    # y su fichero lleva la cuenta: sin ella, la web de la AEAT no lo admite
+    P.anadir(cfg, [pdf322(tmp_path), pdf322(tmp_path, AGRO['nif'], {}, sin_actividad=True)])
+    p = P.pantalla(cfg, cons, MES)
+    assert (p['datos']['cuenta'], p['agregado']['fichero'], p['agregado']['motivo']) == ('', 'no', 'Falta la cuenta (IBAN) para la devolución. Escríbela en los datos del grupo.')
+    P.poner_datos(cfg, {'numero': 'IVA0123/26', 'redeme': True, 'cuenta': cuenta()})
+    assert P.pantalla(cfg, cons, MES)['datos']['cuenta'] == V.guardado(cfg)['presentacion']['cuenta'] == cuenta()
+    P.generar_353(cfg, cons, MES)
+    x = fichero(cfg, '353 2026-11 - Arbea Logística, S.L.353')
+    assert (x['datos']['tipo'], x['datos']['iban'], x['casillas'][5]) == ('D', cuenta(), D('-1083.9'))
     P.poner_datos(cfg, {'numero': 'IVA0123/26', 'redeme': False})  # fuera del REDEME solo se puede en diciembre
+    assert 'cuenta' not in V.guardado(cfg)['presentacion']  # se ha borrado
     a = P.pantalla(cfg, cons, MES)['agregado']
     assert (a['puede_devolver'], a['devolver'], a['tipo']) == (False, False, 'C')
     P.poner_mes(cfg, MES, '')
@@ -287,6 +298,24 @@ def test_las_cuotas_a_compensar_y_la_devolucion(tmp_path, monkeypatch):
     for malo in ('-5', 'hola'):
         with pytest.raises(ValueError, match='Escribe las cuotas a compensar en positivo'):
             P.poner_mes(cfg, MES, malo)
+
+
+# la ES91…, la DE89… y la PT50… son los ejemplos del registro internacional de IBAN, no cuentas de nadie
+@pytest.mark.parametrize('escrita, sale', [
+    ('', ''), (None, ''), ('  ', ''), (cuenta(), cuenta()), ('es91 2100 0418-4502.0005 1332', 'ES9121000418450200051332'), ('IBAN ES9121000418450200051332', 'ES9121000418450200051332')])
+def test_como_se_escribe_una_cuenta(escrita, sale):
+    assert P.la_cuenta('del grupo', escrita) == sale
+
+
+@pytest.mark.parametrize('escrita, dice', [
+    ('ES9121000418450200051333', 'no está bien escrita'), ('ES92' + cuenta()[4:], 'no está bien escrita'), ('ES912100041845020005133', 'no está bien escrita'),
+    ('21000418450200051332', 'no está bien escrita'), ('hola', 'no está bien escrita'), ('ES٩١21000418450200051332', 'no está bien escrita'),
+    ('DE89370400440532013000', 'tiene que ser española'), ('PT50 0002 0123 1234 5678 9015 4', 'tiene que ser española')])
+def test_una_cuenta_que_no_vale(escrita, dice):
+    """Con una cifra cambiada, el dinero iría a otro sitio: los dígitos de control lo dicen. Y no se repite la cuenta en el aviso."""
+    with pytest.raises(ValueError, match='La cuenta de Arbea, S.L. ' + dice) as e:
+        P.la_cuenta('de Arbea, S.L.', escrita)
+    assert escrita not in str(e.value)
 
 
 def test_las_casillas_del_322_que_no_se_pueden_rellenar(tmp_path, monkeypatch):
