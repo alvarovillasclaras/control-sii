@@ -542,9 +542,14 @@ def guia(cfg):
                 ('p', 'Al abrirse, y luego cada 4 horas si la dejas abierta, Control SII mira si hay una versión nueva. Si la '
                       'hay, te la ofrece arriba con lo que trae. '
                       '**Actualizar ahora** abre una ventanita con el progreso, cierra esta y vuelve a abrir Control SII con '
-                      'la versión nueva. Tu configuración y tus datos no cambian.'),
-                ('p', 'Si hay una descarga en marcha, espera a que termine. Con **Más tarde** te lo vuelve a ofrecer la '
-                      'próxima vez que abras el programa.')]),
+                      'la versión nueva. Tu configuración y tus datos no cambian. Si hay una descarga en marcha, espera a que '
+                      'termine.'),
+                ('p', 'Con **Más tarde** el aviso se quita, pero la versión nueva sigue en **Actualizar**, en los ajustes del '
+                      'menú. Ahí puedes comprobarlo cuando quieras y ver qué trajo la que tienes. En la consola, '
+                      '`control-sii actualizar`.'),
+                ('h', 'Si algo falla'),
+                ('p', 'La ventanita dice qué ha pasado y te deja reintentarlo. No toca nada mientras Control SII siga abierto '
+                      'o lo esté usando otro programa.')], ir=['actualizar', 'vista']),
         ]},
         {'grupo': 'Problemas', 'temas': [
             _tema('problemas', 'Problemas frecuentes', 'Lo que suele pasar y qué hacer', [

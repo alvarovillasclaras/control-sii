@@ -527,15 +527,23 @@ class Api:
             self._ventana.destroy()
 
     # ---- actualizaciones
-    def actualizacion(self):
-        """Si hay una versión nueva en GitHub: cuál y qué trae (como el aviso de la consola al abrir)."""
+    def actualizacion(self, a_mano=False):
+        """Si hay una versión nueva en GitHub: cuál y qué trae. La ventana lo mira sola al abrirse y cada 4 horas; a mano
+        (Ajustes > Actualizar) se espera más a que conteste. Si no se ha podido mirar, el motivo. Con la última ya
+        instalada, las notas son las suyas."""
         from controlsii import actualizar as ACT
-        u = ACT.hay_nueva(timeout=3)
+        r = {'hay': False, 'actual': __version__, 'motivo': '', 'notas': []}
+        if os.environ.get('CONTROLSII_SIN_ACTUALIZAR'):
+            return dict(r, motivo='desactivado')
+        u = ACT.ultima(timeout=10 if a_mano else 3)
         if not u:
-            return {'hay': False}
-        self._nueva = u
-        notas = [l.strip().lstrip('-* ').replace('**', '') for l in u[1].splitlines() if l.strip().startswith(('-', '*'))]
-        return {'hay': True, 'version': u[0], 'actual': __version__, 'notas': notas[:6]}
+            return dict(r, motivo='sin respuesta')
+        if ACT._tupla(u[0]) > ACT._tupla(__version__):
+            self._nueva = u
+            r.update(hay=True, version=u[0])
+        if r['hay'] or u[0] == __version__:
+            r['notas'] = [l.strip().lstrip('-* ').replace('**', '') for l in u[1].splitlines() if l.strip().startswith(('-', '*'))][:6]
+        return r
 
     def _se_puede_actualizar(self):
         if self._descargando:
