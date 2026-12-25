@@ -10,6 +10,7 @@ from controlsii import libros as L
 from controlsii import revisadas as R
 from controlsii import ui
 from controlsii.notificar import _plural
+from controlsii.sistema import abrir
 from controlsii.ui import escape as _e
 
 ETIQ_LIBRO = {'E': 'Emitidas', 'R': 'Recibidas', 'columna': 'Las dos (según una columna)'}
@@ -289,7 +290,7 @@ def ejecutar(cfg, programada=False, hoy=None, revisar=False):
         ui.texto('  [bold]%s[/]' % os.path.join(raiz_libros, sociedades[0]['carpeta'] if sociedades else '01. SOCIEDAD',
                                                'Emitidas 2026.xlsx'))
         if interactivo and os.path.isdir(raiz_libros) and ui.si_no('¿Abro la carpeta?', True):
-            os.startfile(raiz_libros)
+            abrir(raiz_libros)
         return 0
     sii = _Sii(rutas['descargas_aeat'])
     ui.info('Leyendo las facturas descargadas de Hacienda…')
@@ -435,7 +436,7 @@ def ejecutar(cfg, programada=False, hoy=None, revisar=False):
     ultimo = R.aplicar(d, marcas)
     resumen(ultimo, excel)
     if interactivo and ui.si_no('¿Abro el informe?', True):
-        os.startfile(excel)
+        abrir(excel)
     return 0
 
 

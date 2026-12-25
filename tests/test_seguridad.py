@@ -320,6 +320,37 @@ def test_la_actualizacion_baja_actualizar_ps1(monkeypatch):
     assert 'irm %sactualizar.ps1 | iex' % base in lanzado[-1][-1]
 
 
+# ------------------------------------------------------------------ lo que se abre en pantalla
+def test_todo_lo_que_se_abre_pasa_por_un_solo_sitio(monkeypatch):
+    """Con CONTROLSII_SIN_VENTANAS no se abre nada, venga de donde venga: por eso solo sistema.py abre carpetas, ficheros y páginas."""
+    raiz = os.path.join(RAIZ, 'src', 'controlsii')
+    for f in glob.glob(os.path.join(raiz, '**', '*.py'), recursive=True):
+        if os.path.relpath(f, raiz) != 'sistema.py':
+            assert not re.search(r'startfile|webbrowser|explorer\b', open(f, encoding='utf-8').read()), f
+    abiertos, lanzados = [], []
+    monkeypatch.setattr(sistema.os, 'startfile', lambda x: abiertos.append(x), raising=False)
+    monkeypatch.setattr(sistema.webbrowser, 'open', lambda x: abiertos.append('web ' + x))
+    monkeypatch.setattr(sistema.subprocess, 'Popen', lambda args, **k: lanzados.append(args))
+    monkeypatch.setenv('CONTROLSII_SIN_VENTANAS', '1')
+    sistema.mostrar('C:\\Datos\\a.zip')
+    assert not sistema.abrir('C:\\Datos') and not sistema.abrir('https://ejemplo.invalid') and abiertos == lanzados == []
+    monkeypatch.delenv('CONTROLSII_SIN_VENTANAS')
+    assert sistema.abrir('C:\\Datos') and sistema.abrir('https://ejemplo.invalid') and abiertos == ['C:\\Datos', 'web https://ejemplo.invalid']
+    sistema.mostrar('C:\\Datos\\a.zip')
+    assert lanzados == [[sistema.EXPLORADOR, '/select,', 'C:\\Datos\\a.zip']] and os.path.isabs(sistema.EXPLORADOR)
+
+    def falla(x):
+        raise OSError('sin programa para eso')
+    monkeypatch.setattr(sistema.os, 'startfile', falla, raising=False)
+    assert not sistema.abrir('C:\\Datos\\a.raro')  # lo dice, sin parar el programa
+
+
+def test_las_capturas_no_abren_nada_en_pantalla():
+    """Usan la API de verdad, en varios procesos a la vez: sin el interruptor, cada uno abría la carpeta de los ficheros del 322."""
+    texto = open(os.path.join(RAIZ, 'herramientas', 'capturas.py'), encoding='utf-8').read()
+    assert texto.index("os.environ['CONTROLSII_SIN_VENTANAS'] = '1'") < texto.index('from controlsii import')
+
+
 # ------------------------------------------------------------------ texto con corchetes
 def test_corchetes_en_los_datos_no_paran_el_programa():
     with ui.capturar(100) as buf:

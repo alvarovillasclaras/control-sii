@@ -8,7 +8,6 @@ pequeñas ('tabla'), preguntas con su respuesta ('preguntas') y páginas de la A
 """
 import os
 import re
-import webbrowser
 
 from rich.padding import Padding
 from rich.table import Table
@@ -17,6 +16,7 @@ from rich.text import Text
 from controlsii import __version__
 from controlsii import config as C
 from controlsii import faq_sii, sanciones, ui
+from controlsii.sistema import abrir
 
 GUIA = 'https://github.com/alvarovillasclaras/control-sii#readme'
 
@@ -705,7 +705,7 @@ def mostrar(cfg=None):
             return 0
         titulo, cuerpo = lista[int(r) - 1]
         if cuerpo is None:
-            webbrowser.open(GUIA)
+            abrir(GUIA)
             ui.ok(f'Abierta en el navegador: {GUIA}')
         else:
             ui.titulo(titulo)

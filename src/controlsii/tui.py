@@ -11,7 +11,6 @@ import io
 import os
 import queue
 import time
-import webbrowser
 
 from rich.errors import MarkupError
 from rich.markup import escape
@@ -32,6 +31,7 @@ from controlsii import descarga as D
 from controlsii import libros as L
 from controlsii import programar as P
 from controlsii import ui
+from controlsii.sistema import abrir
 
 # (id, texto); id None = título de grupo, '-' = separador
 MENU = [
@@ -602,7 +602,7 @@ class ControlSII(App):
         elif clave == 'carpeta':
             cfg = C.cargar()
             if cfg and os.path.isdir(cfg['carpeta_datos']):
-                os.startfile(cfg['carpeta_datos'])
+                abrir(cfg['carpeta_datos'])
                 self.notify('Abierta en el Explorador de Windows', timeout=3)
             else:
                 self.notify('La carpeta aún no existe: configura Control SII primero', severity='warning')
@@ -993,7 +993,7 @@ class ControlSII(App):
     def _tema_elegido(self, ev):
         from controlsii import ayuda
         if self._temas[int(ev.option.id)][1] is None:
-            webbrowser.open(ayuda.GUIA)
+            abrir(ayuda.GUIA)
             self.notify('Abierta en el navegador', timeout=3)
 
     def on_resize(self, _):

@@ -8,6 +8,7 @@ from controlsii import certificados as CERT
 from controlsii import config as C
 from controlsii import programar as P
 from controlsii import ui
+from controlsii.sistema import abrir
 
 
 def _cfg_o_asistente():
@@ -301,7 +302,7 @@ def _ultima_descarga(cfg):
 def cmd_abrir(a):
     cfg = C.cargar()
     if cfg and os.path.isdir(cfg['carpeta_datos']):
-        os.startfile(cfg['carpeta_datos'])
+        abrir(cfg['carpeta_datos'])
     return 0
 
 

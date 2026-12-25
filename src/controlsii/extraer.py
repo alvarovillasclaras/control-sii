@@ -19,6 +19,7 @@ from controlsii import __version__
 from controlsii import config as C
 from controlsii import informe as INF
 from controlsii import ui
+from controlsii.sistema import abrir  # noqa: F401 (la consola y la ventana abren con él lo que se exporta)
 
 FICHEROS = {'emitidas': ('SII_Emitidas_Facturas.csv', 'SII_Emitidas_Lineas_IVA.csv'),
             'recibidas': ('SII_Recibidas_Facturas.csv', 'SII_Recibidas_Lineas_IVA.csv')}
@@ -528,12 +529,3 @@ def preguntar(cfg):
     return {'nifs': None if len(elegidas) == len(socs) else [socs[i]['nif'] for i in elegidas],
             'libros': libros, 'por': por, 'desde': d, 'hasta': h, 'texto_desde': td, 'texto_hasta': th,
             'contraparte': contra.strip(), 'desglose': desglose}
-
-
-def abrir(ruta):
-    if os.environ.get('CONTROLSII_SIN_VENTANAS'):
-        return
-    try:
-        os.startfile(ruta)
-    except OSError:
-        pass

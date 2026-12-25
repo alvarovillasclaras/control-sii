@@ -25,6 +25,7 @@ from datetime import date, timedelta
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEMO = tempfile.mkdtemp(prefix='control-sii-demo-')
 os.environ['SII_CONFIG'] = os.path.join(DEMO, 'config.json')  # nada del Control SII del ordenador
+os.environ['CONTROLSII_SIN_VENTANAS'] = '1'  # ni abre en pantalla las carpetas de lo que prepara (sistema.abrir)
 sys.path.insert(0, os.path.join(RAIZ, 'src'))
 sys.path.insert(0, os.path.join(RAIZ, 'src', 'controlsii', 'motor'))
 

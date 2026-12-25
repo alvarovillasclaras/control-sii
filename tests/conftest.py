@@ -1,11 +1,15 @@
 """Los tests no tocan la configuración real: APPDATA, LOCALAPPDATA y SII_CONFIG apuntan a una carpeta temporal
 antes de importar el programa. Todos los datos son inventados."""
+import atexit
 import json
 import os
+import shutil
 import sys
 import tempfile
+import webbrowser
 
 _TMP = tempfile.mkdtemp(prefix='controlsii-tests-')
+atexit.register(shutil.rmtree, _TMP, ignore_errors=True)
 os.environ['APPDATA'] = os.path.join(_TMP, 'appdata')
 os.environ['LOCALAPPDATA'] = os.path.join(_TMP, 'local')
 os.environ['SII_CONFIG'] = os.path.join(_TMP, 'appdata', 'ControlSII', 'config.json')
@@ -35,6 +39,17 @@ def cif(letra, siete):
 def cuenta(n=1):
     """Cuenta inventada, de un banco que no existe (el 0000), con sus dígitos de control correctos."""
     return 'ES%02d%020d' % (98 - int('%020d142800' % n) % 97, n)
+
+
+@pytest.fixture(autouse=True)
+def nada_en_pantalla(monkeypatch):
+    """Ninguna prueba abre nada en la pantalla de quien las pasa, ni carpetas, ni ficheros, ni el navegador: la que lo intenta, falla.
+    Se mira al terminar para que cuente también lo que se abre desde otro hilo."""
+    intentos = []
+    monkeypatch.setattr(os, 'startfile', lambda *a, **k: intentos.append(a[0]), raising=False)
+    monkeypatch.setattr(webbrowser, 'open', lambda *a, **k: intentos.append(a[0]) or True)
+    yield
+    assert not intentos, 'ha intentado abrir en pantalla: %s' % ', '.join(map(str, intentos))
 
 
 @pytest.fixture(autouse=True)
