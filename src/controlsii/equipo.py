@@ -10,6 +10,8 @@ pisan un fichero. Al guardar la configuración, al terminar cada descarga y cada
     ultimo_cruce.json      la última comparación con la contabilidad, con la ruta del informe relativa a la carpeta
     revisadas.json         las facturas de la comparación que ya se han mirado y no cuentan (revisadas.py)
     respuestas_347.json    quién ha pedido confirmar importes del 347 y qué se le ha contestado (m347.py)
+    iva.json               a qué va cada código de IVA, los ajustes y lo que dicen los modelos presentados (iva.py y presentar.py)
+    349.json               lo que falta por decir del 349 y lo que dicen los presentados (m349.py)
     descarga_en_curso.json el candado: mientras descarga, quién y desde cuándo (se renueva cada minuto)
 
 Solo descarga (y compara, que escribe el informe) el ordenador que figura en equipo.json: el que guardó la

@@ -68,6 +68,7 @@ const ICONOS = {
   configurar: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4',
   iva: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
   equivalencias: 'M4 9.5c2.7-2.7 5.3-2.7 8 0s5.3 2.7 8 0M4 15.5c2.7-2.7 5.3-2.7 8 0s5.3 2.7 8 0',
+  m349: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM3 12h18M12 3c3.2 3 3.2 15 0 18M12 3c-3.2 3-3.2 15 0 18',
   cartas: 'M4 5h16v14H4zM4 6l8 7 8-7',
   ayuda: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h.01',
   problema: 'M4 5h16v11H8l-4 4zM12 8v3M12 13.5h.01',
@@ -79,7 +80,7 @@ const ICONOS = {
 const MENU = [
   ['Trabajo', [['inicio', 'Inicio', 'vista'], ['descargar', 'Descargar de Hacienda', 'vista'],
                ['comparar', 'Comparar con mi contabilidad', 'vista'], ['intragrupo', 'Cruce intragrupo', 'vista']]],
-  ['Impuestos', [['iva', 'IVA del mes', 'vista'], ['cartas', 'Respuestas del 347', 'vista']]],
+  ['Impuestos', [['iva', 'IVA del mes', 'vista'], ['m349', 'El 349', 'vista'], ['cartas', 'Respuestas del 347', 'vista']]],
   ['Consultar', [['datos', 'Datos descargados', 'vista'], ['estadisticas', 'Estadísticas', 'vista'],
                  ['sanciones', 'Sanciones', 'vista'], ['sociedades', 'Sociedades y certificados', 'vista'],
                  ['carpeta', 'Abrir la carpeta', 'accion']]],
@@ -95,6 +96,7 @@ const TITULOS = {
   estadisticas: ['Estadísticas', 'Según el SII: el IVA de cada mes, los plazos de envío, clientes y proveedores, y el estado en la AEAT'],
   sanciones: ['Sanciones', 'Lo que puede costar enviar tarde al SII: cuánto, por qué facturas y qué puedes hacer'],
   iva: ['IVA del mes', 'El IVA de cada sociedad según tu libro, casilla a casilla y comprobado con el SII'],
+  m349: ['El 349', 'Las ventas y las compras con otros países de la UE en cada trimestre, desde tu libro de IVA. Estar en el SII no libra de presentarlo'],
   equivalencias: ['Equivalencias', 'Cómo llama tu programa contable a cada cosa y qué es para Control SII. Se dice una vez y vale para todos los meses'],
   cartas: ['Respuestas del 347', 'Los clientes y proveedores que presentan el 347 te piden confirmar importes. Aquí se comparan con lo que tienes en el SII y sale escrita la respuesta'],
   sociedades: ['Sociedades y certificados', 'Qué certificado usa cada sociedad, hasta cuándo vale y cómo fue su última descarga'],
@@ -133,6 +135,8 @@ const estado = {
   compNota: null, compConfirma: null,  // la factura cuya nota se escribe; al marcar toda la lista, la nota para todas
   // el IVA: el mes, qué pantalla (mes, sociedad o presentar), lo que lleva cada una y la fila con las facturas a la vista
   iva: { mes: null, n: 0, r: null, que: 'mes', nif: null, ficha: null, abierta: null, facturas: null, ajuste: null, pend: null, grupo: null, difs: false, pres: null, atras: [], hoja: 'presentado', todas: false },
+  // el 349: el trimestre, la sociedad que se ve con su 349, la fila con las facturas a la vista, lo que se escribe y lo que se acaba de leer
+  ue: { trimestre: null, n: 0, r: null, que: 'trimestre', nif: null, periodo: null, ficha: null, abierta: null, facturas: null, escribe: null, contacto: null, lectura: null, ocupado: '' },
   // las equivalencias: qué programa y qué parte se ven, desde dónde se ha llegado y lo que se está cambiando (v: lo elegido y sin guardar)
   eq: { n: 0, r: null, id: null, firma: null, que: null, desde: '', pide: null, editar: null, v: {}, cambia: null, elegidos: {}, nombre: null, todos: false, guardando: false },
   // respuestas del 347: el año, sus peticiones, cuáles se ven, qué pantalla (lista, nueva o ficha) y lo que lleva cada una
@@ -156,9 +160,9 @@ cs.aviso = (texto) => {
 };
 
 // ------------------------------------------------------------------ menú
-const EN_BETA = new Set(['iva', 'cartas', 'equivalencias']);  // pantallas en desarrollo: lo dicen en el menú y en su título
+const EN_BETA = new Set(['iva', 'm349', 'cartas', 'equivalencias']);  // pantallas en desarrollo: lo dicen en el menú y en su título
 const beta = (texto = 'Beta') => el('span', { class: 'beta', title: 'En desarrollo: revisa lo que salga antes de usarlo', text: texto });
-const SOLO_DESCARGA = new Set(['descargar', 'programar', 'iva', 'equivalencias']);  // lo que no hace un ordenador de consulta
+const SOLO_DESCARGA = new Set(['descargar', 'programar', 'iva', 'm349', 'equivalencias']);  // lo que no hace un ordenador de consulta
 const consulta = () => !!(estado.datos && estado.datos.modo === 'consulta');
 
 function pintarMenu() {
@@ -243,6 +247,7 @@ async function ir(clave, tipo) {
     if (clave === 'intragrupo') prepararIntra();
     if (clave === 'comparar') cargarComparacion();
     if (clave === 'iva') { Object.assign(estado.iva, { que: 'mes', ficha: null, grupo: null, atras: [] }); cargarIva(); }
+    if (clave === 'm349') { Object.assign(estado.ue, VACIO_349(), { contacto: null, lectura: null }); cargar349(); }
     if (clave === 'equivalencias') { limpiaEq(); Object.assign(estado.eq, { r: null, id: null, que: null, desde: '' }, estado.eq.pide, { pide: null }); cargarEq(); }
     if (clave === 'cartas') { Object.assign(estado.r347, { que: 'lista', nueva: null, ficha: null }); cargar347(); }
     if (clave === 'sociedades' && !estado.socs) cargarSociedades();
@@ -268,6 +273,7 @@ function pintar() {
   if (estado.nueva && !estado.nuevaOculta) c.append(avisoVersion());
   if (v === 'flujo') c.append(cabecera(estado.flujo.clave), vistaFlujo());
   else if (v === 'iva') c.append(...vistaIva());  // cada una de sus pantallas lleva su propio título
+  else if (v === 'm349') c.append(...vista349());
   else if (v === 'equivalencias') c.append(...vistaEquivalencias().filter(Boolean));
   else if (v === 'cartas') c.append(...vista347());
   else if (vistas[v]) c.append(cabecera(v, v === 'inicio' ? accionInicio() : v === 'sanciones' ? accionSan() : null), vistas[v]());
@@ -1492,7 +1498,8 @@ function tablaIva(xs, total) {
 
 // lo que hay por revisar: cada cosa lleva a donde se arregla
 function avisosIva(avisos) {
-  const va = { sociedad: (a) => verSociedad(a.nif), equivalencias: verEquivalencias, mes: () => mostrarIva('mes'), el353: () => verPres('el353') };
+  const va = { sociedad: (a) => verSociedad(a.nif), equivalencias: verEquivalencias, mes: () => mostrarIva('mes'), el353: () => verPres('el353'), iva: () => ir('iva', 'vista'), ue: (a) => sociedad349(a.x.nif, a.x.periodo),
+    codigo: (a) => document.querySelector('[data-codigo="' + CSS.escape(a.codigo) + '"]').focus(), contacto: () => abrirContacto349({}) };
   return el('ul', { class: 'lista-revisar' }, ...avisos.map((a) => {
     const dentro = [punto(a.clase), el('span', { class: 'revisar-texto' }, el('span', { text: a.titulo }), a.detalle ? el('span', { class: 'nota', text: junto(a.detalle) }) : null), va[a.va] ? svg(FLECHA) : null];
     return el('li', {}, va[a.va] ? el('button', { class: 'revisar', onclick: () => va[a.va](a) }, ...dentro) : el('div', { class: 'revisar' }, ...dentro));
@@ -1951,6 +1958,246 @@ function ajustesIva() {
       rot('Motivo', campo({ value: A.motivo, maxlength: '200', placeholder: 'De dónde sale', oninput: (ev) => { A.motivo = ev.target.value; }, onkeydown: (ev) => { if (ev.key === 'Enter') guardar(); } })),
       el('div', { class: 'botones' }, el('button', { class: 'btn', onclick: guardar }, 'Guardar el ajuste'), el('button', { class: 'btn2', onclick: () => { I.ajuste = null; pintar(); } }, 'Cancelar')))
       : el('div', {}, el('button', { class: 'btn2', onclick: () => { I.ajuste = { casilla: f.ajustables[0][0], importe: '', motivo: '' }; pintar(); $('#iva-ajustes select').focus(); } }, 'Añadir un ajuste')));
+}
+
+// ------------------------------------------------------------------ el 349
+// lo que se vende y se compra a otros países de la UE, por operador y clave (m349.py). Dos pantallas en una: el trimestre, con cada sociedad, y el 349 de una
+const VACIO_349 = () => ({ que: 'trimestre', nif: null, periodo: null, ficha: null, abierta: null, facturas: null, escribe: null });
+const LIBRO_349 = { E: ['E', 'S'], R: ['A', 'I'] };
+
+async function cargar349(trimestre, foco) {
+  const U = estado.ue, n = ++U.n, r = await api().trimestre349(trimestre || U.trimestre);
+  if (n !== U.n) return;
+  U.r = r;
+  if (r.ok && r.trimestre) U.trimestre = r.trimestre;
+  if (estado.vista !== 'm349' || U.que !== 'trimestre') return;
+  pintar();
+  const b = foco && $('#' + foco);
+  if (b && !b.disabled) b.focus();
+}
+const volver349 = () => { Object.assign(estado.ue, VACIO_349()); pintar(); cargar349(); };
+const cabecera349 = (titulo, sub, accion) => cabeceraBeta('m349', volver349, titulo, sub, accion);
+
+async function sociedad349(nif, periodo, sigue) {
+  const U = estado.ue;
+  if (!sigue) { Object.assign(U, VACIO_349(), { que: 'sociedad', nif, periodo }); pintar(); }
+  const f = await api().sociedad349(nif, periodo);
+  if (estado.vista !== 'm349' || U.que !== 'sociedad' || U.nif !== nif || U.periodo !== periodo) return;
+  if (!f.ok) { cs.aviso(f.mensaje); volver349(); return; }
+  U.ficha = f; pintar();
+}
+
+// algo que tarda o cambia lo guardado: mientras, los botones no responden; al volver, la pantalla se pone al día y el foco, donde estaba
+async function hacer349(que, pide, alSalir, foco) {
+  const U = estado.ue;
+  if (U.ocupado) return;
+  U.ocupado = que; pintar();
+  const r = await pide().catch(() => ({ ok: false, mensaje: 'Algo ha fallado y no se ha hecho. Cuéntamelo con «Enviar un problema»' }));
+  U.ocupado = '';
+  if (!r.ok) { cs.aviso(r.mensaje); pintar(); return; }
+  if (alSalir) alSalir(r);
+  await (U.que === 'sociedad' ? sociedad349(U.nif, U.periodo, true) : cargar349());
+  const b = foco && document.querySelector(foco);
+  if (b) b.focus();
+}
+const pdf349 = () => hacer349('pdf', () => api().pdf349(), (r) => { if (r.leidos.length || r.mal.length) estado.ue.lectura = r; });
+
+function vista349() {
+  const U = estado.ue;
+  if (U.que === 'sociedad') return U.ficha ? vistaFicha349() : [cabecera349(' '), cargando('Sumando sus operaciones…')];
+  const r = U.r;
+  if (!r) return [cabecera349(), cargando('Buscando las operaciones con la UE…')];
+  if (!r.ok) return [cabecera349(), el('div', { class: 'tarjeta', text: r.mensaje })];
+  if (!r.trimestres.length) return [cabecera349(), sinLibrosIva({ avisos: [] })];
+  const xs = r.declaraciones, S = r.sumas, dice = (k, t) => (S[k].operadores ? t + ' (' + k + '), ' + eur(S[k].base) : null), avisos = avisos349(r);
+  const excel = xs.length || r.fuera.length ? el('button', { class: 'btn2', disabled: !!U.ocupado, onclick: () => hacer349('excel', () => api().excel349(r.trimestre), () => cs.aviso('Guardado en «3. Informes» y abierto')) }, U.ocupado === 'excel' ? 'Un momento…' : 'Ver en Excel') : null;
+  const suma = (titulo, a, b, sin) => kpi(titulo, eur(S[a].base + S[b].base + S[sin].base), dice(a, 'Bienes'), dice(b, 'Servicios'), S[sin].operadores ? 'Por decir, ' + eur(S[sin].base) : S[a].operadores + S[b].operadores ? null : 'Ninguna en el trimestre');
+  return [cabecera349(null, null, el('div', { class: 'botones' }, moverTrimestre(r), excel)),
+    el('div', { class: 'pila', style: 'gap: 24px' }, el('div', { class: 'kpis' }, suma('Ventas a la UE', 'E', 'S', 'E?'), suma('Compras a la UE', 'A', 'I', 'R?'), ...(xs.length ? pasos349(r) : [])),
+      U.lectura ? lectura349() : null, U.contacto ? contacto349() : null, avisos.length ? el('section', { class: 'tarjeta pila', 'aria-label': 'Por revisar' }, el('h2', { text: 'Por revisar' }), avisosIva(avisos)) : null,
+      xs.length ? el('section', { class: 'pila-8' }, el('div', { class: 'cab-tarjeta' }, el('h2', { text: xs.length === 1 && r.sin_nada.length === 0 ? 'El 349 de tu sociedad' : 'El 349 de cada sociedad' }),
+        r.contacto.nombre && !U.contacto ? el('div', { class: 'nota' }, 'Contacto: ' + r.contacto.nombre + ', ' + r.contacto.telefono + '. ', r.puede ? el('button', { class: 'enlace', onclick: () => abrirContacto349(r.contacto) }, 'Cambiarlo') : null) : null), tabla349(xs))
+        : el('div', { class: 'tarjeta', text: 'En el ' + r.texto + ' no hay ninguna venta ni compra a otros países de la UE: no hay que presentar el 349.' }),
+      r.codigos.length ? codigos349(r) : null,
+      el('div', { class: 'nota' }, xs.length && r.sin_nada.length ? el('div', { text: 'No tienen que presentarlo, porque no han tenido operaciones con la UE en el trimestre: ' + (lista349(r.sin_nada) + '.').replace('..', '.') }) : null,
+        el('div', { text: 'No prepara las operaciones triangulares ni las ventas en consigna: añádelas en la web de la AEAT. Los ficheros se guardan en «3. Informes», y desde aquí no se envía nada.' })))];
+}
+
+function moverTrimestre(r) {
+  const i = r.trimestres.indexOf(r.trimestre), mover = (d, id, nombre) => el('button', { id, class: 'mes-boton', 'aria-label': nombre, title: nombre, disabled: !r.trimestres[i + d], onclick: () => cargar349(r.trimestres[i + d], id) }, svg(d < 0 ? ICONOS.volver : FLECHA));
+  return el('div', { class: 'elegir-mes de-trimestre', role: 'group', 'aria-label': 'Trimestre' }, mover(-1, 'ue-antes', 'Trimestre anterior'), el('span', { text: r.texto }), mover(1, 'ue-despues', 'Trimestre siguiente'));
+}
+
+// los dos pasos: el fichero de cada sociedad y el PDF de lo presentado
+function pasos349(r) {
+  const U = estado.ue, xs = r.declaraciones, n = (f) => ent(xs.filter(f).length) + ' de ' + ent(xs.length), sin = xs.filter((x) => !x.presentado), porHacer = sin.some((x) => ['falta', 'viejo'].includes(x.fichero));
+  const boton = (que, texto, hacer, fuerte, quieto) => (r.puede ? el('div', { class: 'boton-paso' }, el('button', { class: fuerte ? 'btn' : 'btn2', disabled: !!U.ocupado || quieto, onclick: hacer }, U.ocupado === que ? 'Un momento…' : texto)) : null);
+  const quedan = !sin.length ? 'Presentados todos' : 'Hasta el ' + r.plazo + (r.quedan > 1 ? ': quedan ' + ent(r.quedan) + ' días' : r.quedan === 1 ? ': termina mañana' : r.quedan === 0 ? ': termina hoy' : ', que ya ha pasado');
+  return [kpi('Ficheros preparados', n((x) => x.presentado || x.fichero === 'hecho'), quedan, enlaceAeat('modelo349', 'Abrir el 349 en la AEAT'), !sin.length ? null : boton('ficheros', porHacer || !sin.some((x) => x.fichero === 'hecho') ? 'Preparar los ficheros' : 'Prepararlos otra vez',
+    () => hacer349('ficheros', () => api().ficheros349(r.trimestre), (x) => cs.aviso(varios(x.hechos, 'fichero guardado', 'ficheros guardados') + (x.mal.length ? ' y ' + ent(x.mal.length) + ' sin hacer' : '') + ': se ha abierto su carpeta')), porHacer, !porHacer && !sin.some((x) => x.fichero === 'hecho'))),
+  kpi('PDF que da la AEAT', n((x) => x.presentado), 'Sirve para comprobar que se presentó lo calculado. Solo se lee', boton('pdf', 'Añadir los PDF', pdf349, !porHacer && sin.some((x) => x.fichero === 'hecho'), false))];
+}
+
+const lista349 = (xs) => (xs.length > 1 ? xs.slice(0, -1).join(', ') + ' y ' + xs[xs.length - 1] : xs[0]);
+function avisos349(r) {
+  const xs = r.declaraciones, claves = xs.filter((x) => x.claves), n = claves.reduce((a, x) => a + x.claves, 0), fuera = [...xs.filter((x) => x.fuera.length), ...r.fuera], sinDecir = r.codigos.filter((c) => !c.objeto);
+  return [
+    claves.length ? { clase: 'p-mal', titulo: (n === 1 ? 'Un operador se presentó' : ent(n) + ' operadores se presentaron') + ' con otra clave' + (claves.length === 1 ? ' en ' + claves[0].nombre : ' en ' + ent(claves.length) + ' sociedades'),
+      detalle: 'Los bienes van con la E o la A, y los servicios, con la S o la I. Se corrige presentando otra vez el 349 entero', va: claves.length === 1 ? 'ue' : '', x: claves[0] } : null,
+    r.faltan.length && r.puede ? { clase: 'p-aviso', titulo: 'Faltan las facturas de ' + lista349(r.faltan), detalle: 'No están en tus libros de IVA. Cuando las añadas, los importes cambiarán', va: '' } : null,
+    ...sinDecir.map((c) => ({ clase: 'p-aviso', titulo: '¿«' + c.codigo + '» es de bienes o de servicios?', detalle: 'En el 349 llevan otra clave. Se dice una vez', va: 'codigo', codigo: c.clave })),
+    ...fuera.map((x) => ({ clase: 'p-aviso', titulo: x.nombre + ': ' + (x.fuera.length === 1 ? 'un proveedor de la UE se queda fuera' : ent(x.fuera.length) + ' operadores de la UE se quedan fuera'),
+      detalle: lista349(x.fuera.map((y) => y.nombre + ' (' + eur(y.base) + ')')) + '. Su código de IVA no es de la UE, pero su NIF sí', va: 'ue', x })),
+    !r.sin_cuadrar.length ? null : { clase: 'p-aviso', titulo: r.sin_cuadrar.length === 1 ? r.sin_cuadrar[0].nombre + ': su IVA está por revisar' : 'El IVA de ' + ent(r.sin_cuadrar.length) + ' sociedades está por revisar',
+      detalle: r.sin_cuadrar.length === 1 ? 'En ' + lista349(r.sin_cuadrar[0].meses) + ' no cuadra con el SII o tiene códigos sin confirmar' : 'No cuadra con el SII o tiene códigos sin confirmar: ' + lista349(r.sin_cuadrar.map((x) => x.nombre)), va: 'iva' },
+    !r.contacto.nombre && xs.length && !estado.ue.contacto ? { clase: 'p-aviso', titulo: 'Falta la persona de contacto', detalle: 'Su nombre y su teléfono van en el fichero. Salen del último PDF que añadas, o escríbelos', va: r.puede ? 'contacto' : '' } : null].filter(Boolean);
+}
+
+function tabla349(xs) {
+  return el('div', { class: 'desliza' }, el('table', { class: 'tabla tabla-datos tabla-349' }, el('thead', {}, el('tr', {}, ...['Sociedad', 'Operadores', 'Ventas', 'Compras', 'Estado', 'Lo presentado'].map((h, i) => el('th', { text: h, style: i > 0 && i < 4 ? 'text-align: right' : null })))),
+    el('tbody', {}, ...xs.map((x) => {
+      const p = x.presentado, [t, c] = p ? ['Presentado', 'p-ok'] : FICHERO_IVA[x.fichero];
+      return el('tr', {}, el('td', {}, el('button', { class: 'enlace', onclick: () => sociedad349(x.nif, x.periodo) }, x.nombre), x.periodo.endsWith('T') ? null : el('div', { class: 'nota', text: mayuscula(x.texto_periodo) + (x.truncado ? ', con el mes anterior' : '') })),
+        el('td', { class: 'num', text: ent(x.operadores) }), el('td', { class: 'num', text: x.ventas ? eur(x.ventas) : '' }), el('td', { class: 'num', text: x.compras ? eur(x.compras) : '' }),
+        el('td', {}, el('span', { class: 'estado estado-largo' }, punto(c), x.fichero === 'no' && !p ? x.motivo.replace(/\.$/, '') : t), p && p.cuando ? el('div', { class: 'nota bajo-punto', text: 'El ' + p.cuando }) : null,
+          p && !x.coincide && x.fichero === 'hecho' ? el('div', { class: 'nota bajo-punto', text: 'El corregido está preparado' }) : null),
+        el('td', {}, !p ? '' : el('span', { class: 'estado estado-largo' }, punto(x.coincide ? 'p-ok' : 'p-mal'), x.coincide ? 'Igual que lo calculado' : x.distintas ? varios(x.distintas, 'operador distinto', 'operadores distintos') : 'Otras rectificaciones')));
+    }))));
+}
+
+// de cada código de IVA de la UE, si es de bienes o de servicios
+function codigos349(r) {
+  return el('section', { class: 'tarjeta pila-8', id: 'ue-codigos' }, el('h2', { text: 'Bienes o servicios' }),
+    el('div', { class: 'nota', style: 'max-width: 760px', text: 'El 322 y el 303 los suman juntos; el 349 los separa, y cada uno lleva su clave. En las ventas se propone lo que consta en el SII y, en las compras, lo que dice el nombre del código. Si alguno no es así, cámbialo: vale para todos los trimestres.' }),
+    el('table', { class: 'tabla llana codigos-349' }, el('thead', {}, el('tr', {}, ...['Código de IVA', 'Facturas', 'Es de'].map((h, i) => el('th', { text: h, style: i === 1 ? 'text-align: right' : null })))),
+      el('tbody', {}, ...r.codigos.map((c) => el('tr', {}, el('td', {}, el('span', { text: c.codigo }), el('span', { class: 'nota', text: c.libro === 'E' ? ' · Ventas' : ' · Compras' })), el('td', { class: 'num', text: ent(c.facturas) }),
+        el('td', {}, r.puede ? el('select', { class: 'campo', 'data-codigo': c.clave, disabled: !!estado.ue.ocupado, 'aria-label': 'De qué es ' + c.codigo, onchange: (ev) => hacer349('codigo', () => api().objeto349(c.clave, ev.target.value), null, '[data-codigo="' + CSS.escape(c.clave) + '"]') },
+          c.de_las_dos ? el('option', { value: '', text: 'Como esté cada una en el SII', selected: !c.dicho }) : c.objeto ? null : el('option', { value: '', text: 'Elige', selected: true }),
+          ...['bienes', 'servicios'].map((k) => el('option', { value: k, selected: c.objeto === k && (c.dicho || !c.de_las_dos), text: mayuscula(k) + ' (' + LIBRO_349[c.libro][k === 'bienes' ? 0 : 1] + ')' })))
+          : el('span', { text: c.objeto ? mayuscula(c.objeto) : 'Sin decir' })))))));
+}
+
+function abrirContacto349(c) { estado.ue.contacto = { nombre: c.nombre || '', telefono: c.telefono || '' }; pintar(); $('#ue-contacto input').focus(); }
+function contacto349() {
+  const U = estado.ue, D = U.contacto, guardar = () => hacer349('contacto', () => api().contacto349(D.telefono, D.nombre), () => { U.contacto = null; });
+  const dato = (t, k, mas) => el('label', { class: 'campo-r', style: 'flex: 0 1 ' + (k === 'nombre' ? 320 : 160) + 'px' }, el('span', { class: 'etiqueta', text: t }), campo(Object.assign({ value: D[k], oninput: (ev) => { D[k] = ev.target.value; }, onkeydown: (ev) => { if (ev.key === 'Enter') guardar(); } }, mas)));
+  return el('section', { class: 'tarjeta pila', id: 'ue-contacto' }, el('div', { class: 'pila-8' }, el('h2', { text: 'Persona de contacto' }), el('div', { class: 'nota', text: 'Con quién puede hablar la AEAT. Va en todos los ficheros. En blanco, la del último PDF que hayas añadido.' })),
+    el('div', { class: 'fila-datos' }, dato('Apellidos y nombre', 'nombre', { maxlength: '40' }), dato('Teléfono', 'telefono', { inputmode: 'tel', maxlength: '16', class: 'campo m' })),
+    el('div', { class: 'botones' }, el('button', { class: 'btn', disabled: !!U.ocupado, onclick: guardar }, 'Guardar'), el('button', { class: 'btn2', onclick: () => { U.contacto = null; pintar(); } }, 'Cancelar')));
+}
+
+function lectura349() {
+  const U = estado.ue, l = U.lectura, ps = [...new Set(l.leidos.map((x) => x.periodo))].sort(), texto = (p) => (p.endsWith('T') ? p[5] + '.º trimestre de ' + p.slice(0, 4) : mayuscula(mesLargo(p)));
+  return el('section', { class: 'tarjeta pila-8', 'aria-live': 'polite' }, el('div', { class: 'cab-tarjeta' }, el('h2', { text: l.leidos.length ? varios(l.leidos.length, 'PDF leído', 'PDF leídos') : 'No se ha podido leer ningún PDF' }),
+    el('button', { class: 'enlace', onclick: () => { U.lectura = null; pintar(); } }, 'Cerrar')),
+    ...ps.map((p) => el('div', { class: 'explica' }, punto('p-ok'), el('div', { text: texto(p) + ': ' + varios(l.leidos.filter((x) => x.periodo === p).length, 'modelo 349', 'modelos 349') }))),
+    ...l.mal.map((x) => el('div', { class: 'explica' }, punto('p-mal'), el('div', { class: 'explica-texto' }, el('div', { text: x.fichero }), el('div', { class: 'nota', text: x.motivo })))));
+}
+
+// ---- el 349 de una sociedad: sus operadores como en el modelo, con lo que se presentó si no es lo mismo; lo que se queda fuera y los abonos
+function vistaFicha349() {
+  const U = estado.ue, f = U.ficha, p = f.presentado, van = f.filas.length || f.rectificaciones.length, c = f.contacto;
+  const boton = !f.puede || f.coincide || !van ? null : el('button', { class: f.fichero === 'hecho' ? 'btn2' : 'btn', disabled: !!U.ocupado || f.fichero === 'no', onclick: () => hacer349('fichero', () => api().ficheros349('', f.nif, f.periodo), () => cs.aviso('Fichero guardado: se ha abierto su carpeta')) },
+    U.ocupado === 'fichero' ? 'Un momento…' : f.fichero === 'hecho' ? 'Prepararlo otra vez' : p ? 'Preparar el fichero corregido' : 'Preparar el fichero');
+  const [punt, dice] = p ? (f.coincide ? ['p-ok', 'Igual que lo calculado'] : ['p-mal', 'No es lo que sale ahora']) : [FICHERO_IVA[f.fichero][1], f.fichero === 'no' ? f.motivo.replace(/\.$/, '') : FICHERO_IVA[f.fichero][0]];
+  return [cabecera349(f.nombre, 'El 349 ' + (f.periodo.endsWith('T') ? 'del ' : 'de ') + f.texto_periodo + (f.truncado ? ', que lleva también el mes anterior' : '') + '. Pulsa el número de facturas para ver de cuáles sale cada importe', boton),
+    el('div', { class: 'pila', style: 'gap: 20px' }, cabeceraModelo('349', [['Ejercicio', f.periodo.slice(0, 4)], ['Período', f.periodo.slice(5)], ['NIF', f.nif], ['Contacto', c.nombre && c.nombre + ', ' + c.telefono, true], ['Justificante', p && p.justificante], ['Presentado', p && p.cuando]],
+      'Importe de las operaciones', f.total, el('span', { class: 'estado estado-largo' }, punto(punt), dice)),
+    p && !f.coincide ? corregir349(f) : null, van || f.sobran.length ? operadores349(f) : null, f.rectificaciones.length ? rectificaciones349(f) : null, f.abonos.length ? abonos349(f) : null, f.fuera.length ? fuera349(f) : null)];
+}
+
+function corregir349(f) {
+  const n = (es) => f.filas.filter((y) => y.es === es && y.base).length, xs = [n('clave') ? varios(n('clave'), 'con otra clave', 'con otra clave') : '', n('importe') ? ent(n('importe')) + ' con otro importe' : '', n('falta') ? varios(n('falta'), 'que no se presentó', 'que no se presentaron') : '',
+    f.sobran.length ? varios(f.sobran.length, 'que ahora no sale', 'que ahora no salen') : ''].filter(Boolean);
+  return el('section', { class: 'tarjeta pila-8' }, el('h2', { text: 'Lo presentado no es lo que sale ahora' }), el('div', { text: (xs.length ? 'Operadores: ' + lista349(xs) + '.' : 'Cambian las rectificaciones de otros períodos.') + (f.rectificadas_sin_leer ? ' Las rectificaciones de ese PDF no se han podido leer.' : '') }),
+    el('div', { style: 'max-width: 820px', text: f.fichero === 'hecho' ? 'El fichero corregido está en su carpeta. Impórtalo en la web de la AEAT, repásalo, preséntalo y añade su PDF.' : 'Si tus libros están bien, se corrige presentando otra vez el 349 entero de ese período: al presentarlo, la AEAT da de baja el anterior.' }),
+    f.fichero === 'no' ? el('div', { class: 'explica' }, punto('p-aviso'), el('div', { text: 'El fichero todavía no se puede preparar. ' + f.motivo })) : null, el('div', {}, enlaceAeat('modelo349', 'Abrir el 349 en la AEAT')));
+}
+
+const pide349 = (y) => y.op + '|' + y.clave;
+async function facturas349(y) {
+  const U = estado.ue, f = U.ficha, k = pide349(y), foco = () => { const b = document.querySelector('[data-fila="' + CSS.escape(k) + '"]'); if (b) b.focus(); };
+  U.facturas = null; U.abierta = U.abierta === k ? null : k; pintar(); foco();
+  if (!U.abierta) return;
+  const r = await api().facturas349(f.nif, f.periodo, y.op, y.clave);
+  if (U.abierta !== k || U.ficha !== f) return;
+  if (!r.ok) { cs.aviso(r.mensaje); U.abierta = null; } else U.facturas = r;
+  pintar(); foco();
+}
+const cuantas349 = (y) => el('button', { class: 'enlace', 'data-fila': pide349(y), 'aria-expanded': estado.ue.abierta === pide349(y) ? 'true' : 'false', 'aria-label': 'Ver ' + varios(y.facturas, 'factura', 'facturas') + ' de ' + y.nombre, onclick: () => facturas349(y) }, ent(y.facturas));
+function detalle349(y, columnas) {
+  const r = estado.ue.facturas;
+  if (estado.ue.abierta !== pide349(y)) return null;
+  return el('tr', { class: 'abierta' }, el('td', { colspan: String(columnas) }, !r ? el('div', { class: 'nota', text: 'Buscando las facturas…' }) : el('div', { class: 'pila-8' }, el('div', { class: 'facturas-iva' }, el('table', { class: 'tabla llana' },
+    el('thead', {}, el('tr', {}, ...['Factura', 'Fecha', 'Código de IVA', 'Base'].map((h, i) => el('th', { text: h, style: derecha(i, 3) })))),
+    el('tbody', {}, ...r.facturas.map((x) => el('tr', {}, el('td', { class: 'm', text: x.numero }), el('td', { class: 'm', text: x.fecha }), el('td', { text: x.codigo }), el('td', { class: 'num', text: eur(x.base) })))))),
+    r.n > r.facturas.length ? el('div', { class: 'nota', text: 'Se ven las ' + ent(r.facturas.length) + ' primeras de ' + ent(r.n) + '. El Excel las lleva todas.' }) : null)));
+}
+
+// la clave de un operador: la que sale de su código o la que se elija
+function clave349(f, y) {
+  const foco = '[data-operador="' + CSS.escape(y.libro + y.de[0].join('')) + '"]';
+  if (!f.puede) return el('div', {}, el('span', { class: 'm', text: y.clave }), el('div', { class: 'nota', text: f.claves[y.clave] || 'No va en el 349' }));
+  return el('select', { class: 'campo', 'data-operador': y.libro + y.de[0].join(''), disabled: !!estado.ue.ocupado, 'aria-label': 'Clave de ' + y.nombre, onchange: (ev) => hacer349('clave', () => api().clave349(f.nif, y.libro, y.de, ev.target.value), null, foco) },
+    y.clave ? null : el('option', { value: '', text: 'Elige una', selected: true }), ...LIBRO_349[y.libro].map((k) => el('option', { value: k, text: k + ' · ' + f.claves[k], selected: y.clave === k })), el('option', { value: '-', text: 'No va en el 349', selected: y.clave === '-' }));
+}
+// su NIF, con las letras del país delante; si el del libro no vale, se escribe
+function nif349(f, y) {
+  const U = estado.ue, k = y.de[0][0];
+  if (U.escribe && U.escribe.k === k) {
+    const guardar = () => hacer349('nif', () => api().operador349(y.de.map((x) => x[0]), U.escribe.v), () => { U.escribe = null; });
+    return el('div', { class: 'pila-8' }, campo({ id: 'ue-nif', class: 'campo m', value: U.escribe.v, maxlength: '20', placeholder: 'FR40123456789', 'aria-label': 'NIF-IVA de ' + y.nombre, oninput: (ev) => { U.escribe.v = ev.target.value; },
+      onkeydown: (ev) => { if (ev.key === 'Enter') guardar(); if (ev.key === 'Escape') { U.escribe = null; pintar(); } } }), el('div', { class: 'botones' }, el('button', { class: 'enlace', onclick: guardar }, 'Guardar'), el('button', { class: 'enlace', onclick: () => { U.escribe = null; pintar(); } }, 'Cancelar')));
+  }
+  const escribir = (v) => () => { U.escribe = { k, v }; pintar(); $('#ue-nif').focus(); };
+  if (!y.pais) return el('div', {}, el('span', { class: 'estado' }, punto('p-aviso'), el('span', { class: 'm', text: y.del_libro || 'Sin NIF' })), f.puede ? el('div', { class: 'nota bajo-punto' }, 'No es un NIF-IVA válido. ', el('button', { class: 'enlace', onclick: escribir('') }, 'Corregirlo')) : null);
+  return el('div', {}, el('span', { class: 'm', text: y.pais + ' ' + y.num }), y.op !== k && !k.startsWith(y.pais) ? el('div', { class: 'nota' }, 'En tu libro, ' + (y.del_libro || 'sin NIF') + '. ', f.puede ? el('button', { class: 'enlace', onclick: escribir(y.op) }, 'Cambiarlo') : null) : null);
+}
+
+function operadores349(f) {
+  const p = f.presentado, caja = (v, otro) => cajaHoja(null, v, { otro, que: 'Presentado ', cero: true });
+  const filas = f.filas.flatMap((y) => [el('tr', {}, el('td', {}, el('div', { text: y.nombre }), el('div', { class: 'nota', text: y.donde })), el('td', {}, nif349(f, y)),
+    el('td', {}, clave349(f, y), p && y.es === 'clave' ? el('div', { class: 'nota texto-mal', text: 'Se presentó con la ' + y.otra }) : null),
+    el('td', {}, caja(y.base, !p || y.es === 'igual' || y.es === 'clave' ? null : y.presentado || 0)), el('td', { class: 'num' }, cuantas349(y))), detalle349(y, 5)]);
+  const sobran = f.sobran.map((y) => el('tr', {}, el('td', {}, el('div', { text: y.nombre }), el('div', { class: 'nota', text: y.donde })), el('td', { class: 'm', text: y.pais + ' ' + y.num }),
+    el('td', {}, el('span', { class: 'm', text: y.clave }), el('span', { text: ' · ' + (y.que || 'Otra') }), el('div', { class: 'nota texto-mal', text: 'Se presentó y ahora no sale' })), el('td', {}, caja(0, y.base)), el('td')));
+  return el('section', { class: 'apartado' }, el('h2', { text: 'Operaciones intracomunitarias' }), el('div', { class: 'desliza' }, el('table', { class: 'tabla-hoja del-349' },
+    el('thead', {}, el('tr', {}, ...['Operador', 'NIF comunitario', 'Clave', 'Base imponible', 'Fact.'].map((t) => el('th', { text: t })))),
+    el('tbody', {}, ...filas, ...sobran, el('tr', { class: 'total' }, el('td', { text: varios(f.operadores, 'operador', 'operadores') }), el('td'), el('td'), el('td', {}, caja(f.total, null)), el('td'))))));
+}
+
+const DE_DONDE_349 = { pdf: 'Lo dice su PDF', libro: 'Según tu libro: no has añadido su PDF', a_mano: 'Escrito a mano' };
+function rectificaciones349(f) {
+  const U = estado.ue;
+  return el('section', { class: 'apartado' }, el('h2', { text: 'Rectificaciones de otros períodos' }), el('div', { class: 'desliza' }, el('table', { class: 'tabla-hoja del-349' },
+    el('thead', {}, el('tr', {}, ...['Operador', 'Período', 'Declarado entonces', 'Base rectificada', 'Fact.'].map((t) => el('th', { text: t })))),
+    el('tbody', {}, ...f.rectificaciones.map((y) => {
+      const k = 'r' + y.factura, escribe = U.escribe && U.escribe.k === k, guardar = () => hacer349('abono', () => api().abono349(y.factura, y.periodo, U.escribe.v), () => { U.escribe = null; });
+      const abrir = () => { U.escribe = { k, v: y.declarada === null ? '' : fmt.format(y.declarada) }; pintar(); $('#ue-declarada').focus(); };
+      return el('tr', {}, el('td', {}, el('div', { text: y.nombre }), el('div', { class: 'nota' }, el('span', { class: 'm', text: y.pais + ' ' + y.num }), ' · ' + y.clave)), el('td', { text: mayuscula(y.texto_periodo) }),
+        el('td', {}, escribe ? el('div', { class: 'pila-8' }, campo({ id: 'ue-declarada', class: 'campo importe', inputmode: 'decimal', value: U.escribe.v, placeholder: '0,00', 'aria-label': 'Lo que se declaró de ' + y.nombre, oninput: (ev) => { U.escribe.v = ev.target.value; },
+          onkeydown: (ev) => { if (ev.key === 'Enter') guardar(); if (ev.key === 'Escape') { U.escribe = null; pintar(); } } }), el('div', { class: 'botones' }, el('button', { class: 'enlace', onclick: guardar }, 'Guardar'), el('button', { class: 'enlace', onclick: () => { U.escribe = null; pintar(); } }, 'Cancelar')))
+          : [y.declarada === null ? el('span', { class: 'estado' }, punto('p-aviso'), 'No se sabe') : cajaHoja(null, y.declarada, { cero: true }), el('div', { class: 'nota' }, y.origen ? DE_DONDE_349[y.origen] + '. ' : '', f.puede ? el('button', { class: 'enlace', onclick: abrir }, y.origen ? 'Cambiarlo' : 'Escribirlo') : null)]),
+        el('td', {}, y.base === null ? '' : cajaHoja(null, y.base, { cero: true }), el('div', { class: 'nota', text: 'Con ' + (y.facturas === 1 ? 'un abono' : ent(y.facturas) + ' abonos') + ' de ' + eur(Math.abs(y.abono)) })), el('td', { class: 'num', text: ent(y.facturas) }));
+    })))));
+}
+
+// un abono resta en su período, salvo que se diga que la factura que corrige es de otro
+function abonos349(f) {
+  return el('section', { class: 'tarjeta pila-8' }, el('h2', { text: f.abonos.length === 1 ? 'Un abono' : 'Los abonos' }), el('div', { class: 'nota', style: 'max-width: 820px', text: f.abonos.length === 1 ? 'Resta en este período. Si la factura que corrige se declaró en otro, dilo: va aparte, como rectificación, con lo que se declaró entonces.'
+    : 'Restan en este período. Si la factura que corrige alguno se declaró en otro, dilo: va aparte, como rectificación, con lo que se declaró entonces.' }),
+    el('table', { class: 'tabla llana abonos-349' }, el('thead', {}, el('tr', {}, ...['Abono', 'Operador', 'Importe', 'La factura que corrige es de'].map((h, i) => el('th', { text: h, style: i === 2 ? 'text-align: right' : null })))),
+      el('tbody', {}, ...f.abonos.map((y) => el('tr', {}, el('td', {}, el('span', { class: 'm', text: y.numero }), el('div', { class: 'nota m', text: y.fecha })), el('td', { text: y.nombre }), el('td', { class: 'num', text: eur(y.base) }),
+        el('td', {}, f.puede ? el('select', { class: 'campo', 'data-abono': y.factura, disabled: !!estado.ue.ocupado, 'aria-label': 'De cuándo es la factura que corrige ' + y.numero, onchange: (ev) => hacer349('abono', () => api().abono349(y.factura, ev.target.value), null, '[data-abono="' + CSS.escape(y.factura) + '"]') },
+          el('option', { value: '', text: 'Este período', selected: !y.corrige }), ...f.anteriores.map(([k, t]) => el('option', { value: k, text: mayuscula(t), selected: y.corrige === k })))
+          : el('span', { text: y.corrige ? mayuscula((f.anteriores.find(([k]) => k === y.corrige) || [])[1] || y.corrige) : 'Este período' })))))));
+}
+
+function fuera349(f) {
+  return el('section', { class: 'tarjeta pila-8' }, el('h2', { text: 'Se quedan fuera' }), el('div', { class: 'nota', style: 'max-width: 820px', text: 'Su NIF es de otro país de la UE, pero su código de IVA no. Si son servicios de una empresa de la UE, van con la I: elígelo aquí, o cambia su código en tu programa contable. También están los que hayas quitado tú.' }),
+    el('div', { class: 'desliza' }, el('table', { class: 'tabla llana fuera-349' }, el('thead', {}, el('tr', {}, ...['Operador', 'NIF-IVA', 'Base', 'Fact.', 'Clave'].map((h, i) => el('th', { text: h, style: i === 2 || i === 3 ? 'text-align: right' : null })))),
+      el('tbody', {}, ...f.fuera.flatMap((y) => [el('tr', {}, el('td', {}, el('div', { text: y.nombre }), el('div', { class: 'nota', text: y.codigos.join(', ') })), el('td', { class: 'm', text: y.pais ? y.pais + ' ' + y.num : y.del_libro }), el('td', { class: 'num', text: eur(y.base) }),
+        el('td', { class: 'num' }, cuantas349(y)), el('td', {}, clave349(f, y))), detalle349(y, 5)])))));
 }
 
 // ------------------------------------------------------------------ sanciones
