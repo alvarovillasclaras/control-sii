@@ -244,32 +244,6 @@ def nuevas_filas(nif, sociedad, cab_r, filas_r, cab_e, filas_e):
     return nuevos
 
 
-def actualizar_csvs(dir_cons, nif, sociedad, cab_r, filas_r, cab_e, filas_e, dir_out):
-    """Sustituye en los 4 CSV consolidados las filas del NIF por las regeneradas y los escribe en dir_out.
-    (La descarga ya no lo hace sociedad a sociedad: deja las filas pendientes y las fusiona al final, ver fusionar.)"""
-    nuevos = nuevas_filas(nif, sociedad, cab_r, filas_r, cab_e, filas_e)
-    res = {}
-    for k, fn in FICHEROS.items():
-        cab_base, filas = leer_csv(os.path.join(dir_cons, fn))
-        cab = CABECERAS[k]
-        filas = list(map(_ajustar(cab_base or cab, cab), filas))
-        i_nif = cab.index('NIF_Titular')
-        resto = [f for f in filas if f[i_nif] != nif]
-        todas = resto + nuevos[k]
-        # orden: por NIF según aparición previa, luego ID
-        orden_nif = []
-        for f in filas:
-            if f[i_nif] not in orden_nif:
-                orden_nif.append(f[i_nif])
-        if nif not in orden_nif:
-            orden_nif.append(nif)
-        pos = {n: i for i, n in enumerate(orden_nif)}
-        todas.sort(key=lambda f: (pos.get(f[i_nif], 999), f[0]))
-        escribir_csv(os.path.join(dir_out, fn), cab, todas)
-        res[k] = (len(filas), len(todas), len([f for f in filas if f[i_nif] == nif]), len(nuevos[k]))
-    return res
-
-
 # ------------------------------------------------------------------ una sola reescritura al final de la descarga
 PENDIENTE = 'consolidado_pendiente'  # en la carpeta de salida: las filas nuevas de cada sociedad, hasta fusionarlas
 
@@ -309,9 +283,8 @@ class _Desordenado(Exception):
 
 def fusionar(dir_cons, pend, dir_out):
     """Escribe en dir_out los 4 CSV consolidados con las filas de las sociedades de pend ({NIF: carpeta de
-    guardar_pendiente}) en lugar de las que tenían, en una sola pasada y sin cargar los ficheros en memoria. Deja el
-    orden de actualizar_csvs: las sociedades según aparecen (las nuevas al final, por orden de llegada) y cada una por
-    ID. Si el consolidado no tiene las filas de cada sociedad seguidas, lo hace en memoria. Devuelve
+    guardar_pendiente}) en lugar de las que tenían, en una sola pasada y sin cargar los ficheros en memoria. En el
+    mismo orden: las sociedades según aparecen (las nuevas al final, por orden de llegada) y cada una por ID. Si el consolidado no tiene las filas de cada sociedad seguidas, lo hace en memoria. Devuelve
     {clave: (filas antes, filas después)}."""
     res = {}
     for k, fn in FICHEROS.items():

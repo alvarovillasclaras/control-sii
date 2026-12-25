@@ -101,15 +101,16 @@ def test_el_consolidado_dice_quien_expide_cada_emitida():
     assert [f[i] for f in CONS.emitidas(A, NOMBRES[A], aeat[:-1], [f[:-1] for f in filas])[0]] == ['N'] * 3
 
 
-def test_actualizar_una_sociedad_en_un_consolidado_sin_la_columna_nueva(tmp_path):
+def test_poner_una_sociedad_en_un_consolidado_sin_la_columna_nueva(tmp_path):
     from sii_comun import leer_csv
-    base = str(tmp_path / 'base')
+    base, out = str(tmp_path / 'base'), str(tmp_path / 'out')
     antigua = [c for c in CONS.CAB_EMI if c != 'Emitida_Por_Tercero']
     for k, fn in CONS.FICHEROS.items():
         escribir_csv(os.path.join(base, fn), antigua if k == 'emi' else CONS.CABECERAS[k],
                      [_fila(antigua, ID=B + '-1', NIF_Titular=B, Num_Factura='F-9')] if k == 'emi' else [])
     aeat = ['Ejercicio', 'Periodo', 'Nº Serie + Nº Factura', 'NIF Destinatario', CONS.MARCA_TERCERO]
-    CONS.actualizar_csvs(base, A, NOMBRES[A], None, [], aeat, [['2026', '01', 'F-1', 'A10000022', 'S']], str(tmp_path / 'nuevo'))
+    CONS.guardar_pendiente(out, A, CONS.nuevas_filas(A, NOMBRES[A], None, [], aeat, [['2026', '01', 'F-1', 'A10000022', 'S']]))
+    CONS.fusionar(base, CONS.pendientes(out), str(tmp_path / 'nuevo'))
     cab, filas = leer_csv(str(tmp_path / 'nuevo' / CONS.FICHEROS['emi']))
     assert cab == CONS.CAB_EMI and all(len(f) == len(cab) for f in filas)
     assert {f[cab.index('Num_Factura')]: f[-1] for f in filas} == {'F-9': '', 'F-1': 'S'}
@@ -190,7 +191,7 @@ def test_consolidar_reescribe_los_csv_una_vez_y_hace_el_excel(tmp_path, monkeypa
                  [[LIBRO_R, A, NOMBRES[A], '2026', '01', 'Descargado', '1', '16/02/2026', '']])
     _pendiente(out, A, [1, 2])
     monkeypatch.setattr(SA, 'CD', SA.carpeta_consolidado(base))
-    SA.cmd_consolidar(Namespace(base=base, out=out, publicar=True, hoy='2026-12-18'))
+    SA.cmd_consolidar(Namespace(base=base, out=out, hoy='2026-12-18'))
     res = json.loads(capsys.readouterr().out)
     assert res['sociedades'] == [A] and res['no_copiados'] == [] and 'error_excel' not in res
     assert res['filas']['rec'] == {'antes': 2, 'despues': 3}

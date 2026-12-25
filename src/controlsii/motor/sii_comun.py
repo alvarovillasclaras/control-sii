@@ -312,12 +312,6 @@ def config():
     return _CFG
 
 
-def ruta_cfg(clave):
-    """Ruta de config['rutas'][clave]; las relativas se toman desde la carpeta de config.json."""
-    r = os.path.expandvars(os.path.expanduser(config()['rutas'][clave]))
-    return r if os.path.isabs(r) else os.path.normpath(os.path.join(os.path.dirname(ruta_config()), r))
-
-
 def periodo_desde():
     """(año, mes) del primer periodo que se descarga. El SII empezó en julio de 2017."""
     d = str(config().get('desde') or '%s-01' % config().get('anio_inicial', 2017))
