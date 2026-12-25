@@ -124,7 +124,7 @@ def filas_sii(soc=SOC, facturas=FACTURAS):
                      Num_Factura_Norm=num_factura_norm(f['num']), Fecha_Expedicion=f['fexp'].isoformat(),
                      Fecha_Presentacion=(f['fexp'] + timedelta(days=2)).isoformat(), Contraparte_ID=f['nif'],
                      Contraparte_Tipo_ID='' if f['pais'] == 'ES' else '02', Contraparte_Pais=f['pais'],
-                     Contraparte_Nombre=f['nombre'], Tipo_Factura='R1' if f['clase'] == 'abono' else 'F1',
+                     Contraparte_Nombre=f['nombre'], Descripcion=f.get('que', ''), Tipo_Factura='R1' if f['clase'] == 'abono' else 'F1',
                      Base_Total='%.2f' % f['base'], Cuota_Recargo='%.2f' % f['recargo'], Estado='Correcta')
         if f['libro'] == 'E':
             exenta, servicio = f['clase'] == 'exenta', f['clase'] == 'servicio'

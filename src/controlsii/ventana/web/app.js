@@ -1984,7 +1984,9 @@ async function sociedad349(nif, periodo, sigue) {
   const f = await api().sociedad349(nif, periodo);
   if (estado.vista !== 'm349' || U.que !== 'sociedad' || U.nif !== nif || U.periodo !== periodo) return;
   if (!f.ok) { cs.aviso(f.mensaje); volver349(); return; }
-  U.ficha = f; pintar();
+  const y = [...f.filas, ...f.fuera].find((y) => pide349(y) === U.abierta), r = y ? await api().facturas349(nif, periodo, fila349(y)) : null;  // la lista abierta, también al día
+  if (U.que !== 'sociedad' || U.nif !== nif || U.periodo !== periodo) return;
+  Object.assign(U, { ficha: f, abierta: r && r.ok ? pide349(y) : null, facturas: r }); pintar();
 }
 
 // algo que tarda o cambia lo guardado: mientras, los botones no responden; al volver, la pantalla se pone al día y el foco, donde estaba
@@ -2016,7 +2018,8 @@ function vista349() {
     el('div', { class: 'pila', style: 'gap: 24px' }, el('div', { class: 'kpis' }, suma('Ventas a la UE', 'E', 'S', 'E?'), suma('Compras a la UE', 'A', 'I', 'R?'), ...(xs.length ? pasos349(r) : [])),
       U.lectura ? lectura349() : null, U.contacto ? contacto349() : null, avisos.length ? el('section', { class: 'tarjeta pila', 'aria-label': 'Por revisar' }, el('h2', { text: 'Por revisar' }), avisosIva(avisos)) : null,
       xs.length ? el('section', { class: 'pila-8' }, el('div', { class: 'cab-tarjeta' }, el('h2', { text: xs.length === 1 && r.sin_nada.length === 0 ? 'El 349 de tu sociedad' : 'El 349 de cada sociedad' }),
-        r.contacto.nombre && !U.contacto ? el('div', { class: 'nota' }, 'Contacto: ' + r.contacto.nombre + ', ' + r.contacto.telefono + '. ', r.puede ? el('button', { class: 'enlace', onclick: () => abrirContacto349(r.contacto) }, 'Cambiarlo') : null) : null), tabla349(xs))
+        !(r.contacto.nombre || r.contacto.varias) || U.contacto ? null : el('div', { class: 'nota' }, 'Contacto: ' + (r.contacto.varias ? 'el del último PDF de cada sociedad. ' : r.contacto.nombre + ', ' + r.contacto.telefono + '. '),
+          r.puede ? el('button', { class: 'enlace', onclick: () => abrirContacto349(r.contacto) }, r.contacto.varias ? 'Poner el mismo en todas' : 'Cambiarlo') : null)), tabla349(xs))
         : el('div', { class: 'tarjeta', text: 'En el ' + r.texto + ' no hay ninguna venta ni compra a otros países de la UE: no hay que presentar el 349.' }),
       r.codigos.length ? codigos349(r) : null,
       el('div', { class: 'nota' }, xs.length && r.sin_nada.length ? el('div', { text: 'No tienen que presentarlo, porque no han tenido operaciones con la UE en el trimestre: ' + (lista349(r.sin_nada) + '.').replace('..', '.') }) : null,
@@ -2050,7 +2053,7 @@ function avisos349(r) {
       detalle: lista349(x.fuera.map((y) => y.nombre + ' (' + eur(y.base) + ')')) + '. Su código de IVA no es de la UE, pero su NIF sí', va: 'ue', x })),
     !r.sin_cuadrar.length ? null : { clase: 'p-aviso', titulo: r.sin_cuadrar.length === 1 ? r.sin_cuadrar[0].nombre + ': su IVA está por revisar' : 'El IVA de ' + ent(r.sin_cuadrar.length) + ' sociedades está por revisar',
       detalle: r.sin_cuadrar.length === 1 ? 'En ' + lista349(r.sin_cuadrar[0].meses) + ' no cuadra con el SII o tiene códigos sin confirmar' : 'No cuadra con el SII o tiene códigos sin confirmar: ' + lista349(r.sin_cuadrar.map((x) => x.nombre)), va: 'iva' },
-    !r.contacto.nombre && xs.length && !estado.ue.contacto ? { clase: 'p-aviso', titulo: 'Falta la persona de contacto', detalle: 'Su nombre y su teléfono van en el fichero. Salen del último PDF que añadas, o escríbelos', va: r.puede ? 'contacto' : '' } : null].filter(Boolean);
+    !r.contacto.nombre && !r.contacto.varias && xs.length && !estado.ue.contacto ? { clase: 'p-aviso', titulo: 'Falta la persona de contacto', detalle: 'Su nombre y su teléfono van en el fichero. Salen del último PDF que añadas, o escríbelos', va: r.puede ? 'contacto' : '' } : null].filter(Boolean);
 }
 
 function tabla349(xs) {
@@ -2100,7 +2103,7 @@ function vistaFicha349() {
   const boton = !f.puede || f.coincide || !van ? null : el('button', { class: f.fichero === 'hecho' ? 'btn2' : 'btn', disabled: !!U.ocupado || f.fichero === 'no', onclick: () => hacer349('fichero', () => api().ficheros349('', f.nif, f.periodo), () => cs.aviso('Fichero guardado: se ha abierto su carpeta')) },
     U.ocupado === 'fichero' ? 'Un momento…' : f.fichero === 'hecho' ? 'Prepararlo otra vez' : p ? 'Preparar el fichero corregido' : 'Preparar el fichero');
   const [punt, dice] = p ? (f.coincide ? ['p-ok', 'Igual que lo calculado'] : ['p-mal', 'No es lo que sale ahora']) : [FICHERO_IVA[f.fichero][1], f.fichero === 'no' ? f.motivo.replace(/\.$/, '') : FICHERO_IVA[f.fichero][0]];
-  return [cabecera349(f.nombre, 'El 349 ' + (f.periodo.endsWith('T') ? 'del ' : 'de ') + f.texto_periodo + (f.truncado ? ', que lleva también el mes anterior' : '') + '. Pulsa el número de facturas para ver de cuáles sale cada importe', boton),
+  return [cabecera349(f.nombre, 'El 349 ' + (f.periodo.endsWith('T') ? 'del ' : 'de ') + f.texto_periodo + (f.truncado ? ', que lleva también el mes anterior' : '') + '. Pulsa el número de facturas para ver cuáles son o cambiar la clave de una sola', boton),
     el('div', { class: 'pila', style: 'gap: 20px' }, cabeceraModelo('349', [['Ejercicio', f.periodo.slice(0, 4)], ['Período', f.periodo.slice(5)], ['NIF', f.nif], ['Contacto', c.nombre && c.nombre + ', ' + c.telefono, true], ['Justificante', p && p.justificante], ['Presentado', p && p.cuando]],
       'Importe de las operaciones', f.total, el('span', { class: 'estado estado-largo' }, punto(punt), dice)),
     p && !f.coincide ? corregir349(f) : null, van || f.sobran.length ? operadores349(f) : null, f.rectificaciones.length ? rectificaciones349(f) : null, f.abonos.length ? abonos349(f) : null, f.fuera.length ? fuera349(f) : null)];
@@ -2114,31 +2117,39 @@ function corregir349(f) {
     f.fichero === 'no' ? el('div', { class: 'explica' }, punto('p-aviso'), el('div', { text: 'El fichero todavía no se puede preparar. ' + f.motivo })) : null, el('div', {}, enlaceAeat('modelo349', 'Abrir el 349 en la AEAT')));
 }
 
-const pide349 = (y) => y.op + '|' + y.clave;
+const fila349 = (y) => [y.libro, y.op, y.clave], pide349 = (y) => fila349(y).join('|');
 async function facturas349(y) {
   const U = estado.ue, f = U.ficha, k = pide349(y), foco = () => { const b = document.querySelector('[data-fila="' + CSS.escape(k) + '"]'); if (b) b.focus(); };
   U.facturas = null; U.abierta = U.abierta === k ? null : k; pintar(); foco();
   if (!U.abierta) return;
-  const r = await api().facturas349(f.nif, f.periodo, y.op, y.clave);
+  const r = await api().facturas349(f.nif, f.periodo, fila349(y));
   if (U.abierta !== k || U.ficha !== f) return;
   if (!r.ok) { cs.aviso(r.mensaje); U.abierta = null; } else U.facturas = r;
   pintar(); foco();
 }
 const cuantas349 = (y) => el('button', { class: 'enlace', 'data-fila': pide349(y), 'aria-expanded': estado.ue.abierta === pide349(y) ? 'true' : 'false', 'aria-label': 'Ver ' + varios(y.facturas, 'factura', 'facturas') + ' de ' + y.nombre, onclick: () => facturas349(y) }, ent(y.facturas));
-function detalle349(y, columnas) {
+// cada una con lo que se facturó, según el SII, que es lo que dice si son bienes o servicios; si una no es como las demás, se cambia solo ella
+function detalle349(f, y) {
   const r = estado.ue.facturas;
   if (estado.ue.abierta !== pide349(y)) return null;
-  return el('tr', { class: 'abierta' }, el('td', { colspan: String(columnas) }, !r ? el('div', { class: 'nota', text: 'Buscando las facturas…' }) : el('div', { class: 'pila-8' }, el('div', { class: 'facturas-iva' }, el('table', { class: 'tabla llana' },
-    el('thead', {}, el('tr', {}, ...['Factura', 'Fecha', 'Código de IVA', 'Base'].map((h, i) => el('th', { text: h, style: derecha(i, 3) })))),
-    el('tbody', {}, ...r.facturas.map((x) => el('tr', {}, el('td', { class: 'm', text: x.numero }), el('td', { class: 'm', text: x.fecha }), el('td', { text: x.codigo }), el('td', { class: 'num', text: eur(x.base) })))))),
-    r.n > r.facturas.length ? el('div', { class: 'nota', text: 'Se ven las ' + ent(r.facturas.length) + ' primeras de ' + ent(r.n) + '. El Excel las lleva todas.' }) : null)));
+  return el('tr', { class: 'abierta' }, el('td', { colspan: '5' }, !r ? el('div', { class: 'nota', text: 'Buscando las facturas…' }) : el('div', { class: 'pila-8' }, el('div', { class: 'facturas-iva' }, el('table', { class: 'tabla llana facturas-349' },
+    el('thead', {}, el('tr', {}, ...['Factura', 'Qué es', 'Base', 'Clave'].map((h, i) => el('th', { text: h, style: i === 2 ? 'text-align: right' : null })))),
+    el('tbody', {}, ...r.facturas.map((x) => el('tr', {}, el('td', { class: 'm' }, x.numero, el('div', { class: 'nota', text: x.fecha })), el('td', {}, x.que || x.codigo, x.que ? el('div', { class: 'nota', text: x.codigo }) : null), el('td', { class: 'num', text: eur(x.base) }),
+      el('td', {}, clave349(f, y, x), x.aparte ? el('div', { class: 'nota', text: 'Solo en esta factura' }) : null)))))),
+    r.n > r.facturas.length ? el('div', { class: 'nota', text: 'Se ven las ' + ent(r.facturas.length) + ' primeras de ' + ent(r.n) + '. El Excel las lleva todas.' }) : null,
+    f.puede ? el('div', { class: 'nota', text: 'La clave del operador vale para todos los trimestres; la de una factura, solo para ella.' }) : null)));
 }
 
-// la clave de un operador: la que sale de su código o la que se elija
-function clave349(f, y) {
-  const foco = '[data-operador="' + CSS.escape(y.libro + y.de[0].join('')) + '"]';
-  if (!f.puede) return el('div', {}, el('span', { class: 'm', text: y.clave }), el('div', { class: 'nota', text: f.claves[y.clave] || 'No va en el 349' }));
-  return el('select', { class: 'campo', 'data-operador': y.libro + y.de[0].join(''), disabled: !!estado.ue.ocupado, 'aria-label': 'Clave de ' + y.nombre, onchange: (ev) => hacer349('clave', () => api().clave349(f.nif, y.libro, y.de, ev.target.value), null, foco) },
+// la clave de un operador, la que sale de su código o la que se elija, o la de una sola de sus facturas (x). La lista abierta sigue a lo que cambia de fila
+function clave349(f, y, x) {
+  if (!f.puede) return x ? el('span', { class: 'm', text: y.clave }) : el('div', {}, el('span', { class: 'm', text: y.clave }), el('div', { class: 'nota', text: f.claves[y.clave] || 'No va en el 349' }));
+  const U = estado.ue, dato = x ? 'data-factura' : 'data-operador', busca = (d, v) => '[' + d + '="' + CSS.escape(v) + '"]';
+  const cambia = (v) => {
+    const va = pide349({ ...y, clave: v }), todas = !x || y.facturas === 1;  // si era la única, su fila es ya la otra
+    hacer349('clave', () => api().clave349(f.nif, f.periodo, fila349(y), v, x ? x.id : ''), () => { if (todas && U.abierta === pide349(y)) U.abierta = va; },
+      !x ? busca(dato, va) : todas ? busca(dato, x.id) : busca('data-fila', pide349(y)));
+  };
+  return el('select', { class: 'campo', [dato]: x ? x.id : pide349(y), disabled: !!U.ocupado, 'aria-label': 'Clave de ' + (x ? 'la factura ' + x.numero : y.nombre), onchange: (ev) => cambia(ev.target.value) },
     y.clave ? null : el('option', { value: '', text: 'Elige una', selected: true }), ...LIBRO_349[y.libro].map((k) => el('option', { value: k, text: k + ' · ' + f.claves[k], selected: y.clave === k })), el('option', { value: '-', text: 'No va en el 349', selected: y.clave === '-' }));
 }
 // su NIF, con las letras del país delante; si el del libro no vale, se escribe
@@ -2158,7 +2169,7 @@ function operadores349(f) {
   const p = f.presentado, caja = (v, otro) => cajaHoja(null, v, { otro, que: 'Presentado ', cero: true });
   const filas = f.filas.flatMap((y) => [el('tr', {}, el('td', {}, el('div', { text: y.nombre }), el('div', { class: 'nota', text: y.donde })), el('td', {}, nif349(f, y)),
     el('td', {}, clave349(f, y), p && y.es === 'clave' ? el('div', { class: 'nota texto-mal', text: 'Se presentó con la ' + y.otra }) : null),
-    el('td', {}, caja(y.base, !p || y.es === 'igual' || y.es === 'clave' ? null : y.presentado || 0)), el('td', { class: 'num' }, cuantas349(y))), detalle349(y, 5)]);
+    el('td', {}, caja(y.base, !p || y.es === 'igual' || y.es === 'clave' ? null : y.presentado || 0)), el('td', { class: 'num' }, cuantas349(y))), detalle349(f, y)]);
   const sobran = f.sobran.map((y) => el('tr', {}, el('td', {}, el('div', { text: y.nombre }), el('div', { class: 'nota', text: y.donde })), el('td', { class: 'm', text: y.pais + ' ' + y.num }),
     el('td', {}, el('span', { class: 'm', text: y.clave }), el('span', { text: ' · ' + (y.que || 'Otra') }), el('div', { class: 'nota texto-mal', text: 'Se presentó y ahora no sale' })), el('td', {}, caja(0, y.base)), el('td')));
   return el('section', { class: 'apartado' }, el('h2', { text: 'Operaciones intracomunitarias' }), el('div', { class: 'desliza' }, el('table', { class: 'tabla-hoja del-349' },
@@ -2197,7 +2208,7 @@ function fuera349(f) {
   return el('section', { class: 'tarjeta pila-8' }, el('h2', { text: 'Se quedan fuera' }), el('div', { class: 'nota', style: 'max-width: 820px', text: 'Su NIF es de otro país de la UE, pero su código de IVA no. Si son servicios de una empresa de la UE, van con la I: elígelo aquí, o cambia su código en tu programa contable. También están los que hayas quitado tú.' }),
     el('div', { class: 'desliza' }, el('table', { class: 'tabla llana fuera-349' }, el('thead', {}, el('tr', {}, ...['Operador', 'NIF-IVA', 'Base', 'Fact.', 'Clave'].map((h, i) => el('th', { text: h, style: i === 2 || i === 3 ? 'text-align: right' : null })))),
       el('tbody', {}, ...f.fuera.flatMap((y) => [el('tr', {}, el('td', {}, el('div', { text: y.nombre }), el('div', { class: 'nota', text: y.codigos.join(', ') })), el('td', { class: 'm', text: y.pais ? y.pais + ' ' + y.num : y.del_libro }), el('td', { class: 'num', text: eur(y.base) }),
-        el('td', { class: 'num' }, cuantas349(y)), el('td', {}, clave349(f, y))), detalle349(y, 5)])))));
+        el('td', { class: 'num' }, cuantas349(y)), el('td', {}, clave349(f, y))), detalle349(f, y)])))));
 }
 
 // ------------------------------------------------------------------ sanciones

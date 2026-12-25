@@ -865,3 +865,17 @@ def test_abrir_el_registro_de_la_ultima_descarga(tmp_path):
     assert a.abrir_registro() == {'ok': True, 'ruta': str(logs / 'sii_2026-12-21_1753.log')}
     js = open(os.path.join(WEB, 'app.js'), encoding='utf-8').read()
     assert 'abrir_registro()' in js and "'Abrir el registro'" in js
+
+
+def test_ninguna_regla_de_estilo_se_queda_dentro_de_otra():
+    """Una llave de más o de menos no da ningún error: lo que va detrás deja de aplicarse, a veces solo en ventanas anchas. Las reglas sueltas empiezan al
+    principio de la línea, así que ahí no puede haber nada abierto."""
+    css = open(os.path.join(WEB, 'app.css'), encoding='utf-8').read()
+    css = re.sub(r'/\*.*?\*/', lambda m: re.sub(r'[^\n]', ' ', m.group()), css, flags=re.S)
+    abiertas = 0
+    for n, linea in enumerate(css.splitlines(), 1):
+        assert not abiertas or not re.match(r'[.#a-z:*@]', linea), 'línea %d: algo de antes se ha quedado abierto' % n
+        for c in linea:
+            abiertas += (c == '{') - (c == '}')
+            assert abiertas >= 0, 'línea %d: sobra una llave' % n
+    assert not abiertas

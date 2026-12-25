@@ -169,7 +169,7 @@ def test_cada_operador_con_su_clave_y_sus_facturas(tmp_path, monkeypatch):
     assert filas(x) == QUEDA and x['fuera'] == x['abonos'] == x['rectificaciones'] == x['sobran'] == []
     assert (x['operadores'], x['total'], x['ventas'], x['compras']) == (4, D('9800.50'), D('4700.50'), D(5100)) and x['periodo'] == T4 and x['coincide'] is None
     assert [(y['donde'], y['que'], y['nombre'], y['facturas']) for y in x['filas'][:2]] == [('Francia', 'Ventas de bienes', GIRONDE[0], 2), ('Países Bajos', 'Servicios prestados', DIJK[0], 1)]
-    fs = M.facturas_de(cfg, cons, SOC, T4, 'FR40123456789', 'E', HOY)
+    fs = M.facturas_de(cfg, cons, SOC, T4, ['E', 'FR40123456789', 'E'], HOY)
     assert [(f['numero'], f['base'], f['codigo']) for f in fs] == [('UE26-0002', D('500.50'), 'VAT_ES:CE VENTA BIENES'), ('UE26-0001', D(3000), 'VAT_ES:CE VENTA BIENES')]
     r = M.pantalla(cfg, cons, None, HOY)
     assert r['trimestre'] == T4 and r['faltan'] == ['diciembre'] and not r['terminado'] and r['plazo'] == date(2027, 2, 1) and r['quedan'] == 43 and r['sin_nada'] == []
@@ -205,18 +205,47 @@ def test_si_el_codigo_no_lo_dice_en_las_ventas_lo_dice_el_sii(tmp_path, monkeypa
 
 def test_la_clave_de_un_operador_se_puede_cambiar(tmp_path, monkeypatch):
     cfg, cons = con_ue(tmp_path, monkeypatch)
-    y = next(y for y in una(cfg, cons)['filas'] if y['clave'] == 'S')
-    M.poner_clave(cfg, SOC, 'E', y['de'], 'E')
+    pon = lambda clave, nueva, nif='NL123456789B01', libro='E': M.poner_clave(cfg, cons, SOC, T4, [libro, nif, clave], nueva, hoy=HOY)  # noqa: E731
+    pon('S', 'E')
     assert filas(una(cfg, cons))[1] == ('E', 'NL123456789B01', D(1200))
-    y = next(y for y in una(cfg, cons)['filas'] if y['op'] == 'NL123456789B01')
-    M.poner_clave(cfg, SOC, 'E', y['de'], M.FUERA)
+    pon('E', M.FUERA)
     x = una(cfg, cons)
     assert len(x['filas']) == 3 and filas(x, 'fuera') == [('-', 'NL123456789B01', D(1200))] and x['fuera'][0]['sale'] == 'S'
-    M.poner_clave(cfg, SOC, 'E', x['fuera'][0]['de'], '')
+    pon(M.FUERA, '')
     assert filas(una(cfg, cons)) == QUEDA and M.leer(cfg)['claves'] == {}
-    for mal in [('B00000000', 'E', y['de'], 'E'), (SOC, 'E', y['de'], 'A'), (SOC, 'X', y['de'], 'E'), (SOC, 'E', [], 'E')]:
+    for mal in [('S', 'A'), ('S', 'X'), ('E', 'S'), ('S', 'E', 'FR40123456789'), ('S', 'I', 'NL123456789B01', 'R')]:  # una clave de las compras, una que no es, y filas que no hay
         with pytest.raises(ValueError, match='clave de ese operador'):
-            M.poner_clave(cfg, *mal)
+            pon(*mal)
+    with pytest.raises(ValueError, match='no tiene operaciones'):
+        M.poner_clave(cfg, cons, 'B00000000', T4, ['E', 'NL123456789B01', 'S'], 'E', hoy=HOY)
+
+
+def test_la_clave_de_una_sola_factura(tmp_path, monkeypatch):
+    """A un mismo proveedor, y con el mismo código de IVA, se le compran unas veces bienes y otras servicios: la clave de una factura vale solo para ella."""
+    de = lambda i, que, base, dia: dict(compra(i, KESSLER, base, dia, codigo='UE COMPRA SERVICIOS'), que=que)  # noqa: E731
+    cfg, cons = con_ue(tmp_path, monkeypatch, [de(1, 'Filtros de manga', 700.0, date(2026, 11, 13)), de(2, 'Revisión anual', 200.0, date(2026, 11, 20)), de(3, 'Viaje del técnico', 90.0, date(2026, 8, 20)),
+                                               venta(1, GIRONDE, 10.0)])
+    T3, KE = '2026/3T', 'DE123456789'
+    ve = lambda clave, t=T4: M.facturas_de(cfg, cons, SOC, t, ['R', KE, clave], HOY)  # noqa: E731
+    pon = lambda clave, nueva, factura='', t=T4: M.poner_clave(cfg, cons, SOC, t, ['R', KE, clave], nueva, factura, HOY)  # noqa: E731
+    suyo = lambda t=T4: [(c, b) for c, op, b in filas(una(cfg, cons, t)) if op == KE]  # noqa: E731
+    assert [(f['que'], f['clave'], f['aparte']) for f in ve('I')] == [('Filtros de manga', 'I', False), ('Revisión anual', 'I', False)] and suyo(T3) == [('I', D(90))]
+    filtros = ve('I')[0]['id']
+    pon('I', 'A', filtros)
+    assert suyo() == [('A', D(700)), ('I', D(200))] and suyo(T3) == [('I', D(90))] and [(f['que'], f['aparte']) for f in ve('A')] == [('Filtros de manga', True)]
+    assert M.leer(cfg)['claves'] == {} and list(M.leer(cfg)['facturas'].values()) == ['A']
+    pon('A', M.FUERA)  # su fila solo tiene esa factura: cambia ella y nada más
+    assert suyo() == [('I', D(200))] and suyo(T3) == [('I', D(90))] and filas(una(cfg, cons), 'fuera') == [('-', KE, D(700))] and M.leer(cfg)['claves'] == {}
+    pon(M.FUERA, 'A')
+    pon('I', 'A')  # la del operador, en todos los trimestres: la que llevaba la suya se queda igual, y ya no hace falta
+    assert suyo() == [('A', D(900))] and suyo(T3) == [('A', D(90))]
+    pon('A', 'I')  # una fila con las dos cosas: cambian todas y nada se queda apuntado
+    assert suyo() == [('I', D(900))] and suyo(T3) == [('I', D(90))] and M.leer(cfg)['claves'] == M.leer(cfg)['facturas'] == {}
+    pon('I', 'A', filtros)
+    pon('A', 'I', filtros)
+    assert suyo() == [('I', D(900))] and M.leer(cfg)['facturas'] == {}
+    with pytest.raises(ValueError, match='clave de ese operador'):
+        pon('I', 'A', 'otra factura')
 
 
 def test_lo_de_la_ue_con_un_codigo_que_no_lo_es_se_queda_fuera_pero_se_dice(tmp_path, monkeypatch):
@@ -227,7 +256,7 @@ def test_lo_de_la_ue_con_un_codigo_que_no_lo_es_se_queda_fuera_pero_se_dice(tmp_
     x = una(cfg, cons)
     assert filas(x) == [('A', 'DE123456789', D(5000))] and filas(x, 'fuera') == [('-', 'IE1234567AB', D(40))]
     assert M.pantalla(cfg, cons, None, HOY)['declaraciones'][0]['fuera'] == [{'nombre': CLOUD[0], 'base': D(40)}]
-    M.poner_clave(cfg, SOC, 'R', x['fuera'][0]['de'], 'I')
+    M.poner_clave(cfg, cons, SOC, T4, ['R', 'IE1234567AB', '-'], 'I', hoy=HOY)
     x = una(cfg, cons)
     assert filas(x) == [('A', 'DE123456789', D(5000)), ('I', 'IE1234567AB', D(40))] and not x['fuera'] and not M.pantalla(cfg, cons, None, HOY)['declaraciones'][0]['fuera']
 
@@ -278,13 +307,19 @@ def test_un_abono_resta_en_su_trimestre_o_corrige_otro(tmp_path, monkeypatch):
     x = una(cfg, cons)
     assert filas(x) == [('E', 'FR40123456789', D(2500))] and len(x['abonos']) == 1 and x['abonos'][0]['corrige'] == '' and x['fichero'] == 'falta'
     assert [p for p, _ in x['anteriores']][:3] == ['2026/3T', '2026/2T', '2026/1T'] and x['anteriores'][1][1] == '2.º trimestre de 2026'
+    de_su_fila = lambda: [f['numero'] for f in M.facturas_de(cfg, cons, SOC, T4, ['E', 'FR40123456789', 'E'], HOY)]  # noqa: E731
+    assert de_su_fila() == ['UE26-0001', 'UE26-0009']
     M.poner_abono(cfg, x['abonos'][0]['factura'], '2026/2T')
+    assert de_su_fila() == ['UE26-0001']  # las que suman el importe de su fila: el abono ya va aparte
     x = una(cfg, cons)
     r = x['rectificaciones'][0]
     assert filas(x) == [('E', 'FR40123456789', D(3000))] and (r['periodo'], r['declarada'], r['origen'], r['base'], r['clave']) == ('2026/2T', D(800), 'libro', D(300), 'E') and x['total_rectificado'] == 300
     assert M.generar(cfg, cons, T4, HOY)['hechos'] == 1
     y = leido(cfg)
     assert [(z['base'], z['declarada'], z['periodo'], z['numero']) for z in y['rectificaciones']] == [(D(300), D(800), '2026/2T', '40123456789')] and y['importe'] == 3000 and y['importe_rectificado'] == 300
+    wb = openpyxl.load_workbook(M.escribir_excel(cfg, cons, T4, HOY))
+    assert wb.sheetnames == ['Operadores', 'Rectificaciones', 'Facturas'] and ('E', '2026-2T', 800, 300) in [f[-4:] for f in datos(wb['Rectificaciones'])]
+    assert [(f[2], f[-2], f[-1]) for f in datos(wb['Facturas'])] == [('UE26-0001', 3000, None), ('UE26-0009', -500, '2026-2T')]
     # si hay PDF, manda lo que se declaró
     M.anadir(cfg, [pdf(tmp_path, [('FR', '40123456789', 'GIRONDE', 'E', 790.0)], '2026/2T')])
     r = una(cfg, cons)['rectificaciones'][0]
@@ -332,7 +367,7 @@ def test_preparar_el_fichero(tmp_path, monkeypatch):
         SOC, T4, '900000000', 'RUIZ ARBEA ANA', 'E', 4, D('9800.50'))
     assert y['identificativo'].startswith('3492624') and len(y['identificativo']) == 13 and not y['truncado']
     assert una(cfg, cons)['fichero'] == 'hecho'
-    M.poner_clave(cfg, SOC, 'E', una(cfg, cons)['filas'][1]['de'], 'E')
+    M.poner_clave(cfg, cons, SOC, T4, ['E', 'NL123456789B01', 'S'], 'E', hoy=HOY)
     assert una(cfg, cons)['fichero'] == 'viejo'
     M.poner_contacto(cfg, '', '')
     assert M.leer(cfg)['contacto'] == {}
@@ -341,6 +376,19 @@ def test_preparar_el_fichero(tmp_path, monkeypatch):
     assert os.listdir(os.path.join(cfg['rutas']['informes'], '349 de 2026-4T')) == []
     with pytest.raises(ValueError, match='ya no hay nada de ese trimestre'):
         M.generar(cfg, cons, '2020/1T', HOY)
+
+
+def test_la_persona_de_contacto_de_cada_sociedad(tmp_path, monkeypatch):
+    otra = {'nif': B.cif('B', '0010003'), 'nombre': 'Arbea Distribución, S.L.', 'carpeta': '03. DISTRIBUCION'}
+    cfg, cons = con_ue(tmp_path, monkeypatch, contacto=False, sociedades=[dict(B.SOC), otra])
+    t = lambda: M.Trimestre(cfg, cons, T4, HOY)  # noqa: E731
+    assert t().contactos([SOC, otra['nif']]) == t().contactos([]) == {} and M.pantalla(cfg, cons, T4, HOY)['contacto'] == {}
+    M.anadir(cfg, [pdf(tmp_path, PRESENTADO, '2026/1T', just='3490000000001')])  # solo de una: vale también para la otra
+    assert t().contactos([SOC, otra['nif']]) == {'telefono': '900000000', 'nombre': 'RUIZ ARBEA ANA'}
+    M.anadir(cfg, [pdf(tmp_path, PRESENTADO, '2026/1T', just='3490000000002', nif=otra['nif'], telefono='911111111', contacto='OTRA PERSONA')])
+    assert t().contactos([SOC, otra['nif']]) == {'varias': True} and t().contacto(SOC)['nombre'] == 'RUIZ ARBEA ANA' and t().contacto(otra['nif'])['nombre'] == 'OTRA PERSONA'
+    M.poner_contacto(cfg, **DATOS)
+    assert t().contactos([SOC, otra['nif']]) == DATOS
 
 
 def test_quien_pasa_de_50000_lo_presenta_cada_mes(tmp_path, monkeypatch):
@@ -459,18 +507,25 @@ def test_un_fichero_que_no_se_lee_no_se_pisa(tmp_path, monkeypatch):
             assert f.read() == malo
 
 
+def datos(hoja):
+    """Las filas de una hoja del Excel que llevan una sociedad: ni el título ni la cabecera ni el total."""
+    return [f for f in hoja.iter_rows(values_only=True) if B.SOC['nombre'] in f]
+
+
 def test_el_excel_del_349(tmp_path, monkeypatch):
-    cfg, cons = con_ue(tmp_path, monkeypatch, [*UE, compra(9, KESSLER, 1.0, codigo='UE-C')])
-    M.anadir(cfg, [pdf(tmp_path, PRESENTADO)])
-    ruta = M.escribir_excel(cfg, cons, T4, HOY)
-    wb = openpyxl.load_workbook(ruta)
-    assert wb.sheetnames == ['Operadores', 'Facturas']
-    ops = [[c.value for c in f] for f in wb['Operadores'].iter_rows()]
-    assert [B.SOC['nombre'], '4T', GIRONDE[0], 'FR', '40123456789', 'E', 'Ventas de bienes', 3500.5, 3500.5] in [f[-10:-1] if f[0] is None else f[:9] for f in ops] or any(
-        3500.5 in f and 'Ventas de bienes' in f for f in ops)
-    assert any('Por decir' in f for f in ops) and sum(1 for f in wb['Facturas'].iter_rows(values_only=True) if CLOUD[0] in f) == 2
-    with pytest.raises(ValueError):
-        M.escribir_excel(cfg, cons, '2019/1T', HOY) if '2019/1T' in M.Trimestre(cfg, cons).trimestres else (_ for _ in ()).throw(ValueError)
+    cfg, cons = con_ue(tmp_path, monkeypatch, [*UE[:-1], dict(UE[-1], que='Alojamiento de la web'), compra(9, KESSLER, 1.0, codigo='UE-C')])
+    M.anadir(cfg, [pdf(tmp_path, [*PRESENTADO[:3], ('IE', '1234567AB', 'NUBE FICTICIA LTD', 'A', 100)])])
+    wb = openpyxl.load_workbook(M.escribir_excel(cfg, cons, T4, HOY))
+    assert wb.sheetnames == ['Operadores', 'Facturas']  # sin rectificaciones no lleva su hoja
+    assert [f[-9:] for f in datos(wb['Operadores'])] == [
+        ('4T', GIRONDE[0], 'FR', '40123456789', 'E', 'Ventas de bienes', 3500.5, 3500.5, None), ('4T', DIJK[0], 'NL', '123456789B01', 'S', 'Servicios prestados', 1200, 1200, None),
+        ('4T', KESSLER[0], 'DE', '123456789', 'A', 'Compras de bienes', 5000, 5000, None), ('4T', CLOUD[0], 'IE', '1234567AB', 'I', 'Servicios recibidos', 100, 100, 'A'),
+        ('4T', KESSLER[0], 'DE', '123456789', None, 'Por decir', 1, None, None)]
+    fs = datos(wb['Facturas'])
+    assert len(fs) == 7 and [(f[-5], f[-4], f[-2]) for f in fs if CLOUD[0] in f] == [('I', 'Alojamiento de la web', 0.01), ('I', None, 99.99)]
+    otro = montar(tmp_path / 'otro', monkeypatch, facturas=[f for f in B.FACTURAS if f['id'] in ('E1', 'R1')])
+    with pytest.raises(ValueError, match='no hay operaciones con la UE'):
+        M.escribir_excel(*otro, T4, HOY)
 
 
 def test_lo_que_pide_la_ventana(tmp_path, monkeypatch):
@@ -481,10 +536,12 @@ def test_lo_que_pide_la_ventana(tmp_path, monkeypatch):
     f = a.sociedad349(SOC, T4)
     assert f['ok'] and f['filas'][0]['base'] == 3500.5 and json.dumps(f) and a.sociedad349('X', T4) == {'ok': False, 'mensaje': 'Esa sociedad no tiene operaciones con la UE en ese período.'}
     assert a.sociedad349(SOC, 'ayer')['mensaje'] == 'Elige la sociedad y el período.'
-    assert a.facturas349(SOC, T4, 'FR40123456789', 'E')['n'] == 2
+    assert a.facturas349(SOC, T4, ['E', 'FR40123456789', 'E'])['n'] == 2
     assert a.ficheros349(T4) == {'ok': False, 'mensaje': 'Falta la persona de contacto.'} and a.contacto349('900000000', 'Ana')['ok']
     assert a.ficheros349(T4)['hechos'] == 1 and a.ficheros349('', SOC, T4)['ok'] and a.excel349(T4)['ruta'].endswith('.xlsx')
-    assert a.clave349(SOC, 'E', f['filas'][1]['de'], 'E')['ok'] and a.sociedad349(SOC, T4)['filas'][1]['clave'] == 'E'
+    assert a.clave349(SOC, T4, ['E', 'NL123456789B01', 'S'], 'E')['ok'] and a.sociedad349(SOC, T4)['filas'][1]['clave'] == 'E'
+    x = a.facturas349(SOC, T4, ['E', 'FR40123456789', 'E'])['facturas'][0]
+    assert a.clave349(SOC, T4, ['E', 'FR40123456789', 'E'], 'S', x['id'])['ok'] and a.facturas349(SOC, T4, ['E', 'FR40123456789', 'S'])['facturas'] == [dict(x, clave='S', aparte=True)]
     assert a.objeto349('x', 'bienes')['ok'] and a.operador349(['?X'], 'FR40123456789')['ok'] and not a.operador349(['?X'], 'FR4')['ok'] and a.abono349('f', '2026/3T')['ok']
     assert a.pdf349() == {'ok': True, 'leidos': [], 'mal': []}
     monkeypatch.setattr(a, '_elegir_pdf', lambda: [pdf(tmp_path, PRESENTADO)])
