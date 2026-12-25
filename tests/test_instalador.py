@@ -125,9 +125,14 @@ def test_no_se_toca_control_sii_mientras_algo_use_sus_ejecutables(tmp_path):
             assert en_uso(), f
         finally:
             p.communicate(b'exit\r\n', timeout=30)
-    with open(exe, 'rb'):  # o lo está leyendo otro programa
+    import _winapi
+    h = _winapi.CreateFile(str(exe), _winapi.GENERIC_READ, 0, 0, _winapi.OPEN_EXISTING, 0, 0)  # o cogido por otro para él solo
+    try:
         assert en_uso()
-    assert not en_uso()
+    finally:
+        _winapi.CloseHandle(h)
+    with open(exe, 'rb'):  # que otro lo lea sin más, como un antivirus, no lo para
+        assert not en_uso()
     r = _funciones_del_instalador("[string](Test-EnUso @{ Carpeta = $null; Lanzadores = @() })")  # sin saber dónde está, no estorba
     assert r.stdout.strip() == 'False', r.stdout + r.stderr
 

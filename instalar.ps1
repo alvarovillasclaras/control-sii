@@ -21,8 +21,8 @@
 # una consola. Este instalador se vuelve a lanzar sin consola (CONTROLSII_EN_VENTANA): esa copia ensena la ventana,
 # espera a que el programa se cierre, lo actualiza y abre la version nueva. El que la lanza termina en cuanto la
 # ventana se ve. CONTROLSII_SIN_VENTANA lo hace todo en la consola, como antes. CONTROLSII_SIN_ACCESOS no toca los
-# accesos directos (para probar el instalador sin cambiar los del ordenador). Esas variables valen para una sola
-# actualizacion ($Internas): el programa se abre sin ellas y las que lleguen de otra no cuentan (Clear-Heredado).
+# accesos directos (para probar el instalador sin cambiar los del ordenador). Las de $Internas valen para una sola
+# actualizacion: el programa se abre sin ellas, y las que lleguen de otra no cuentan (Test-Copia y Clear-Heredado).
 
 # 'Continue' y no 'Stop': en PowerShell 5.1, con 'Stop', cualquier aviso que un programa escriba en stderr
 # (uv lo hace) cortaria la instalacion. Los errores se comprueban uno a uno con $LASTEXITCODE.
@@ -301,12 +301,13 @@ function Get-Sitio([string]$uv) {
 function Test-EnUso($sitio) {
   # Si algun programa usa sus ejecutables. uv borra la version instalada antes de poner la nueva y, con uno solo en uso,
   # se para a medias y deja Control SII sin instalar: por eso se mira antes de llamarlo, sea quien sea quien lo use.
-  # Windows no deja abrir para escribir un ejecutable en marcha (no se escribe nada).
+  # Windows no deja abrir para escribir un ejecutable en marcha, ni lo que otro programa tiene cogido para el solo (no se
+  # escribe nada). Que el antivirus lo este leyendo sin mas no cuenta.
   $exes = @($sitio.Lanzadores)
   if ($sitio.Carpeta) { $exes += @(Get-ChildItem -LiteralPath ($sitio.Carpeta + 'Scripts') -Filter *.exe -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }) }
   foreach ($x in $exes) {
     if (-not $x -or -not (Test-Path -LiteralPath $x)) { continue }
-    try { [IO.File]::Open($x, 'Open', 'ReadWrite', 'None').Close() }
+    try { [IO.File]::Open($x, 'Open', 'ReadWrite', 'ReadWrite, Delete').Close() }
     catch { if (($_.Exception.GetBaseException().HResult -band 0xFFFF) -in 32, 33) { return $true } }  # en uso por otro
   }
   return $false
