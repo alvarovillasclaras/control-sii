@@ -32,6 +32,11 @@ def cif(letra, siete):
     return '%s%s%d' % (letra, d, (10 - (pares + impares) % 10) % 10)
 
 
+def cuenta(n=1):
+    """Cuenta inventada, de un banco que no existe (el 0000), con sus dígitos de control correctos."""
+    return 'ES%02d%020d' % (98 - int('%020d142800' % n) % 97, n)
+
+
 @pytest.fixture(autouse=True)
 def app_temporal(tmp_path, monkeypatch):
     """Cada test guarda perfiles y estado en su propia carpeta."""

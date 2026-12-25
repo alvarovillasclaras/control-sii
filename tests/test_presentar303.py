@@ -9,6 +9,7 @@ import pytest
 
 import libros_erp as B
 import pdf_aeat as Q
+from conftest import cuenta
 from controlsii import extraer as X
 from controlsii import hoja as H
 from controlsii import iva as V
@@ -26,6 +27,7 @@ DIC, FICHERO, RECT = '2026/12', '303 2026-11 - Arbea Logística, S.L.303', '303 
 CASILLAS = {7: 4000, 8: 21, 9: 840, 4: 300, 5: 10, 6: 30, 14: -200, 15: -42, 22: 400, 23: D('5.2'), 24: D('20.8'), 59: 3000, 10: 5000, 11: 1050, 12: 8000, 13: 1680,
             28: 12870, 29: D('2675.2'), 36: 5000, 37: 1050, 40: -300, 41: -63, 27: D('3578.8'), 45: D('3662.2'),
             **{n: D('-83.4') for n in (46, 64, 66, 69, 71)}, 65: 100}
+SIN_CUENTA = 'Falta la cuenta (IBAN) para la devolución. Escríbela en los datos de la sociedad.'
 IMPRESOS = {2: 4, 5: 10, 8: 21, 157: D('1.75'), 169: D('0.5'), 20: D('1.4'), 23: D('5.2')}
 
 
@@ -33,7 +35,7 @@ def sola(tmp_path, monkeypatch, datos=True, **mas):
     cfg, cons = montar(tmp_path, monkeypatch, **mas)
     confirmar_todo(cfg, cons)
     if datos:
-        T.poner_datos(cfg, {SOC: {'redeme': False, 'voluntario': False}})
+        T.poner_datos(cfg, {SOC: {'redeme': False}})
     return cfg, cons
 
 
@@ -87,13 +89,13 @@ def test_del_libro_al_303(tmp_path, monkeypatch):
     assert (s['fichero'], s['motivo'], s['tipo'], s['saldo']['origen']) == ('no', 'Faltan sus datos.', 'C', '')
     with pytest.raises(ValueError, match='Faltan sus datos'):
         T.generar(cfg, cons, MES)
-    T.poner_datos(cfg, {SOC: {'redeme': False, 'voluntario': True}})
+    T.poner_datos(cfg, {SOC: {'redeme': False}})
     assert una(cfg, cons)['fichero'] == 'falta'
     r = T.generar(cfg, cons, MES)
     assert (r['hechos'], r['por_revisar'], r['mal'], os.listdir(r['carpeta'])) == (1, ['Arbea Logística, S.L.'], [], [FICHERO])
     x = fichero(cfg)
     assert {k: v for k, v in x['casillas'].items() if v} == {**IMPRESOS, **CASILLAS}
-    assert (x['datos']['tipo'], x['datos']['marcas'], x['datos']['otras'], x['datos']['sin_actividad']) == ('C', '223222222', '1002', '')
+    assert (x['datos']['tipo'], x['datos']['marcas'], x['datos']['otras'], x['datos']['sin_actividad']) == ('C', '223222222', '2002', '')
     assert una(cfg, cons)['fichero'] == 'hecho'
 
     # presentado: su PDF dice lo mismo, y lo que quedó a compensar pasa solo al mes siguiente
@@ -172,7 +174,19 @@ def test_pedir_la_devolucion(tmp_path, monkeypatch):
     # o cualquier mes, si está en el registro de devolución mensual: ahí es lo normal, y se puede decir que no
     T.poner_datos(cfg, {SOC: {'redeme': True}})
     assert T.saldo(V.guardado(cfg), SOC, '2026/09')['devolver'] and una(cfg, cons)['tipo'] == 'D'  # las cuotas se escribieron antes, sin elegir nada
+    # el fichero dice en qué cuenta: sin ella, la web de la AEAT no lo admite
+    s = una(cfg, cons)
+    assert (s['fichero'], s['motivo'], s['saldo']['cuenta']) == ('no', SIN_CUENTA, '')
+    with pytest.raises(ValueError, match='La cuenta de Arbea Logística, S.L. no está bien escrita'):
+        T.poner_datos(cfg, {SOC: {'redeme': True, 'cuenta': cuenta()[:-1] + '0'}})
+    T.poner_datos(cfg, {SOC: {'redeme': True, 'cuenta': cuenta()}})
+    assert (una(cfg, cons)['fichero'], una(cfg, cons)['saldo']['cuenta'], H.ficha(cfg, cons, SOC, MES)['saldo']['cuenta']) == ('falta', cuenta(), cuenta())
+    T.generar(cfg, cons, MES)
+    x = fichero(cfg)
+    assert [x['datos'][k] for k in ('tipo', 'marcas', 'iban', 'sepa')] == ['D', '213222222', cuenta(), '1']
     T.poner_mes(cfg, SOC, MES, '1.000', False)
+    T.generar(cfg, cons, MES)
+    assert [fichero(cfg)['datos'][k] for k in ('tipo', 'iban', 'sepa')] == ['C', '', '0']  # si se guarda para otro mes, no se manda
     s = una(cfg, cons)
     assert (s['tipo'], s['resultado'], s['saldo']['elige']) == ('C', D('-83.4'), True) and T.pantalla(cfg, cons, MES)['total'] == {'ingresar': 0, 'compensar': D('83.4'), 'devolver': 0}
     # y una vez presentado, lo que se pidió: no es una diferencia
@@ -184,14 +198,14 @@ def test_pedir_la_devolucion(tmp_path, monkeypatch):
 # ------------------------------------------------------------------ lo que pide el fichero
 def test_lo_que_ya_dice_el_pdf_no_hay_que_escribirlo(tmp_path, monkeypatch):
     cfg, cons = sola(tmp_path, monkeypatch, datos=False)
-    P.anadir(cfg, [pdf303(tmp_path, {}, '2025/12', '3030000000011', cuando='20-01-2026 a las 09:00:00', actividad=('A03', '6512'), voluntario=True),
+    P.anadir(cfg, [pdf303(tmp_path, {}, '2025/12', '3030000000011', cuando='20-01-2026 a las 09:00:00', actividad=('A03', '6512')),
                    pdf303(tmp_path, {}, '2026/10', '3030000000012', cuando='20-11-2026 a las 09:00:00', redeme=True)])
     datos = T.pantalla(cfg, cons, MES)['datos'][SOC]
-    assert datos == {'redeme': True, 'voluntario': False, 'actividad': ['A03', '6512'], 'sabido': True} and V.guardado(cfg)['presentacion'] == {}
+    assert datos == {'redeme': True, 'cuenta': '', 'actividad': ['A03', '6512'], 'sabido': True} and V.guardado(cfg)['presentacion'] == {}
     T.poner_datos(cfg, {SOC: dict(datos)})  # guardar sin cambiar nada no deja nada escrito
-    assert V.guardado(cfg)['presentacion'] == {'303': {}} and una(cfg, cons)['fichero'] == 'falta'
-    T.poner_datos(cfg, {SOC: {'redeme': False, 'voluntario': False, 'actividad': ['A01', '861.2']}, 'X': {'redeme': True}})
-    assert V.guardado(cfg)['presentacion'] == {'303': {SOC: {'redeme': False, 'actividad': ['A01', '8612']}}}
+    assert V.guardado(cfg)['presentacion'] == {'303': {}} and una(cfg, cons)['motivo'] == SIN_CUENTA  # la cuenta no la dice: en el REDEME se da por pedida la devolución
+    T.poner_datos(cfg, {SOC: {'redeme': False, 'cuenta': cuenta(), 'actividad': ['A01', '861.2']}, 'X': {'redeme': True}})
+    assert V.guardado(cfg)['presentacion'] == {'303': {SOC: {'redeme': False, 'cuenta': cuenta(), 'actividad': ['A01', '8612']}}}
     T.poner_mes(cfg, SOC, MES, '5')
     T.poner_datos(cfg, {SOC: dict(datos)})  # y las cuotas de cada mes siguen
     assert V.guardado(cfg)['presentacion'] == {'303': {SOC: {'meses': {MES: {'pendientes': 500}}}}}
@@ -203,12 +217,12 @@ def test_un_grupo_y_una_sociedad_fuera(tmp_path, monkeypatch):
     """Lo del 353 y lo del 303 se guardan juntos y no se pisan, y un ajuste es de las casillas del modelo que se presentaba."""
     cfg, cons = sola(tmp_path, monkeypatch, datos=False, sociedades=[dict(B.SOC), dict(AGRO)])
     V.poner_grupo(cfg, [AGRO['nif']], AGRO['nif'])
-    T.poner_datos(cfg, {SOC: {'voluntario': True}})
+    T.poner_datos(cfg, {SOC: {'cuenta': cuenta()}})
     T.poner_mes(cfg, SOC, MES, '7')
-    P.poner_datos(cfg, {'numero': 'IVA0123/26', 'redeme': True})
+    P.poner_datos(cfg, {'numero': 'IVA0123/26', 'redeme': True, 'cuenta': cuenta(2)})
     P.poner_mes(cfg, MES, '9')
     x = V.guardado(cfg)['presentacion']
-    assert (x['numero'], x['meses'][MES]['pendientes'], x['303'][SOC]['meses'][MES]['pendientes'], x['303'][SOC]['voluntario']) == ('IVA0123/26', 900, 700, True)
+    assert (x['numero'], x['meses'][MES]['pendientes'], x['303'][SOC]['meses'][MES]['pendientes'], x['cuenta'], x['303'][SOC]['cuenta']) == ('IVA0123/26', 900, 700, cuenta(2), cuenta())
     assert [s['nif'] for s in P.pantalla(cfg, cons, MES)['sociedades']] == [AGRO['nif']] and una(cfg, cons)['nif'] == SOC
     V.ajustar(cfg, SOC, MES, 59, '100', 'Una entrega a la UE')  # la 59 del 322 son las compensaciones agrarias
     V.ajustar(cfg, SOC, MES, 60, '50', 'Una exportación')
@@ -231,6 +245,19 @@ def test_un_ajuste_de_antes_de_que_se_apuntara_el_modelo(tmp_path, monkeypatch):
     assert V.ajustes_de(V.guardado(cfg), SOC, MES) == []  # entonces solo los había del 322
     V.poner_grupo(cfg, [SOC], SOC)
     assert [a['casilla'] for a in V.ajustes_de(V.guardado(cfg), SOC, MES)] == [60]
+
+
+def test_lo_que_se_guardo_en_la_0_2_56(tmp_path, monkeypatch):
+    """Decía si la sociedad lleva el SII porque quiere. En un 303 mensual la AEAT no lo admite: no se hace caso, y al guardar se quita."""
+    cfg, cons = sola(tmp_path, monkeypatch, datos=False)
+    d = V.guardado(cfg)
+    d['presentacion'] = {'303': {SOC: {'redeme': False, 'voluntario': True}}}
+    V._escribir(cfg, d)
+    assert T.pantalla(cfg, cons, MES)['datos'][SOC] == {'redeme': False, 'cuenta': '', 'actividad': [], 'sabido': True}
+    T.generar(cfg, cons, MES)
+    assert fichero(cfg)['datos']['otras'] == '2002'
+    T.poner_datos(cfg, T.pantalla(cfg, cons, MES)['datos'])
+    assert V.guardado(cfg)['presentacion'] == {'303': {SOC: {'redeme': False}}}
 
 
 def test_diciembre_suma_el_anio(tmp_path, monkeypatch):
@@ -260,12 +287,13 @@ def test_una_rectificativa_que_sube_el_resultado(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match='hace falta el PDF de lo que se presentó'):
         T.generar_rectificativa(cfg, cons, SOC, MES)
     V.ajustar(cfg, SOC, MES, 29, '-1.000', 'No se deduce')  # a ingresar 916,60 €
-    P.anadir(cfg, [pdf303(tmp_path, con(CASILLAS, -900), voluntario=True)])  # y se declararon 816,60 €
+    P.anadir(cfg, [pdf303(tmp_path, con(CASILLAS, -900), redeme=True)])  # y se declararon 816,60 €
+    T.poner_datos(cfg, {SOC: {'redeme': False}})  # ya no está en el registro
     s = una(cfg, cons)
     assert s['comparacion']['diferencia'] == -100 and s['complementaria'] == {'fichero': 'falta', 'motivo': ''}
     assert T.generar_rectificativa(cfg, cons, SOC, MES)['carpeta'].endswith(P.CARPETA)
     x = fichero(cfg, RECT)
-    assert [x['datos'][k] for k in ('rectificativa', 'anterior', 'motivo', 'tipo', 'otras')] == ['X', '3030000000001', 'X', 'I', '1002']  # lo de la que corrige: el SII voluntario
+    assert [x['datos'][k] for k in ('rectificativa', 'anterior', 'motivo', 'tipo', 'marcas', 'iban')] == ['X', '3030000000001', 'X', 'I', '213222222', '']  # lo de la que corrige: el REDEME
     assert [x['casillas'][n] for n in (29, 69, 70, 71, 111)] == [D('1675.2'), D('916.6'), D('816.6'), 100, 0]
     assert una(cfg, cons)['complementaria']['fichero'] == 'hecho'
     # al presentarla queda igual que lo calculado, y otra más parte de ella
@@ -285,10 +313,13 @@ def test_una_rectificativa_que_lo_baja(tmp_path, monkeypatch):
     cfg, cons = sola(tmp_path, monkeypatch)
     P.anadir(cfg, [pdf303(tmp_path, con(CASILLAS, -1000))])  # se declararon 916,60 € y sale a compensar 83,40 €
     s = una(cfg, cons)
-    assert s['comparacion']['diferencia'] == 1000 and s['complementaria'] == {'fichero': 'falta', 'motivo': ''}
+    # no se pide la devolución, pero la AEAT tiene que devolver lo que se pagó de más: hace falta la cuenta
+    assert s['comparacion']['diferencia'] == 1000 and s['complementaria'] == {'fichero': 'no', 'motivo': SIN_CUENTA}
+    T.poner_datos(cfg, {SOC: {'cuenta': cuenta()}})
+    assert una(cfg, cons)['complementaria'] == {'fichero': 'falta', 'motivo': ''}
     T.generar_rectificativa(cfg, cons, SOC, MES)
     x = fichero(cfg, RECT)
-    assert x['datos']['tipo'] == 'C' and [x['casillas'][n] for n in (69, 70, 71, 111)] == [D('-83.4'), D('916.6'), -1000, D('916.6')]
+    assert [x['datos'][k] for k in ('tipo', 'iban', 'sepa')] == ['C', cuenta(), '1'] and [x['casillas'][n] for n in (69, 70, 71, 111)] == [D('-83.4'), D('916.6'), -1000, D('916.6')]
     # si aún hay que corregir otra vez, depende de si la AEAT ha aceptado la anterior
     P.anadir(cfg, [pdf303(tmp_path, {**CASILLAS, 70: D('916.6'), 71: D(-1000), 111: D('916.6'), 72: D('83.4'), 60: D(7)}, just='3030000000077', anterior='3030000000001', cuando='15-02-2027 a las 09:00:00')])
     s = una(cfg, cons)
@@ -351,7 +382,8 @@ def test_la_ventana(tmp_path, monkeypatch):
     assert p['ok'] and p['puede'] and p['mes'] == MES and p['total'] == {'ingresar': 0, 'compensar': 83.4, 'devolver': 0} and not v.iva_presentar()['ok']
     assert v.iva_ficheros('303', MES) == {'ok': False, 'mensaje': 'Faltan sus datos.'} and not abiertos
     assert v.iva_datos_303({SOC: {'redeme': True}}) == {'ok': True} == v.iva_datos_303('x') and v.iva_saldo_303(SOC, MES, '10', True) == {'ok': True}
-    assert v.iva_saldo_303(SOC, MES, 'hola')['mensaje'].startswith('Escribe las cuotas') and v.iva_ficheros('303', MES)['hechos'] == 1
+    assert v.iva_saldo_303(SOC, MES, 'hola')['mensaje'].startswith('Escribe las cuotas') and v.iva_ficheros('303', MES) == {'ok': False, 'mensaje': SIN_CUENTA}
+    assert v.iva_datos_303({SOC: {'redeme': True, 'cuenta': cuenta()}}) == {'ok': True} and v.iva_ficheros('303', MES)['hechos'] == 1
     assert abiertos == [os.path.join(cfg['rutas']['informes'], 'IVA de 2026-11', P.CARPETA)]
     f = v.iva_sociedad(SOC, MES)
     json.dumps([v.iva_303(MES), f])  # todo puede ir a la ventana

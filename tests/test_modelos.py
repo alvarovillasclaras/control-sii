@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from conftest import cif
+from conftest import cif, cuenta
 from controlsii import modelos as M
 
 D = Decimal
@@ -117,11 +117,24 @@ def test_el_353_lleva_cada_sociedad(mes):
         _353(_sociedades(22), mes)
 
 
+def test_un_353_a_devolver_lleva_la_cuenta():
+    a_favor = [dict(_sociedades(1)[0], resultado=D(-50))]
+    with pytest.raises(ValueError, match=r'Falta la cuenta \(IBAN\) para la devolución. Escríbela en los datos del grupo'):
+        _353(a_favor, tipo='D')
+    paginas = lambda t: [t[i:i + 11] for i in range(len(t)) if t.startswith('<T353', i)][1:]  # noqa: E731
+    con, sin = _353(a_favor, tipo='D', cuenta=cuenta()), _353(a_favor, cuenta=cuenta())
+    assert M.leer(con)['datos']['iban'] == cuenta() and paginas(con) == ['<T35301000>', '<T35302000>'] and len(con) == len(sin) + 400
+    assert 'iban' not in M.leer(sin)['datos'] and paginas(sin) == ['<T35301000>'] and cuenta() not in sin  # a compensar no se manda
+
+
 def test_el_fichero_se_comprueba_nada_mas_hacerlo(monkeypatch):
-    bueno = M.leer(_322())
+    bueno, leer = M.leer(_322()), M.leer
     monkeypatch.setattr(M, 'leer', lambda t: dict(bueno, casillas={**bueno['casillas'], 68: D(1)}))
     with pytest.raises(ValueError, match=r'no ha salido como se había calculado en la casilla \[68\]'):
         _322()
+    monkeypatch.setattr(M, 'leer', lambda t: leer(t.replace(cuenta(), cuenta(2))))
+    with pytest.raises(ValueError, match='no ha salido como se había calculado en la cuenta'):
+        _303(casillas={46: D(-80)}, saldo=(0, True), cuenta=cuenta())
 
 
 def test_lo_que_no_es_un_fichero_de_estos():
@@ -147,7 +160,8 @@ def test_el_303_que_se_escribe_es_el_que_se_lee(mes):
     x = M.leer(t)
     assert (x['modelo'], x['mes'], x['datos']['nif'], x['datos']['nombre'], x['datos']['tipo']) == ('303', mes, OTRA, 'COMPAÑIA AGRICOLA ARBEA S L', 'I')
     assert {k: v for k, v in x['casillas'].items() if v} == {**TIPOS, **C303, 64: D('178.38'), 65: 100, 66: D('178.38'), 110: 100, 78: 100, 69: D('78.38'), 71: D('78.38')}
-    # ni foral ni simplificado, ni conjunta, ni criterio de caja, ni cambios en la prorrata especial, ni concurso; ni el SII porque quiere, ni es diciembre
+    # ni foral ni simplificado, ni conjunta, ni criterio de caja, ni cambios en la prorrata especial, ni concurso; ni el SII porque quiere (la AEAT no lo admite
+    # en un 303 mensual), ni es diciembre
     assert x['datos']['marcas'] == '223222222' and x['datos']['otras'] == ('2000' if mes == '2026/01' else '2002')  # los carburantes, desde febrero de 2026
     assert len(t) == 2 * len('<T3030AAAAMM0000>') + 1 + len('<AUX></AUX>') + 300 + 1581 + 1017 + 823 and '\n' not in t
     assert [t[i:i + 11] for i in range(len(t)) if t.startswith('<T303', i)][1:] == ['<T30301000>', '<T30303000>', '<T303DID00>']
@@ -155,7 +169,7 @@ def test_el_303_que_se_escribe_es_el_que_se_lee(mes):
 
 def test_las_marcas_del_303():
     datos = lambda **mas: M.leer(_303(**mas))['datos']  # noqa: E731
-    assert datos(redeme=True, voluntario=True)['marcas'] == '213222222' and datos(voluntario=True)['otras'] == '1002'
+    assert datos(redeme=True)['marcas'] == '213222222'
     assert datos(casillas={**C303, 74: D(50), 75: D('10.5')})['marcas'] == '223221222'  # ha comprado a quien tiene el criterio de caja
     assert datos(casillas={**C303, 112: D(5)})['otras'] == '2001'
     x = M.leer(_303(casillas={46: D(0)}, sin_actividad=True))
@@ -200,9 +214,25 @@ def test_las_cuentas_del_303(sale, pendientes, mas, casillas, tipo):
 
 def test_una_rectificativa_del_303():
     c, tipo = M.liquidar_303(C303, 0, False, D(200))
-    x = M.leer(M.fichero_303({'mes': '2027/01', 'nif': OTRA, 'nombre': 'Arbea', 'tipo': tipo, 'casillas': c, 'anterior': '3030000000009'}))
-    assert (x['datos']['rectificativa'], x['datos']['anterior'], x['datos']['motivo'], x['datos']['tipo']) == ('X', '3030000000009', 'X', 'N')
+    d = {'mes': '2027/01', 'nif': OTRA, 'nombre': 'Arbea', 'tipo': tipo, 'casillas': c, 'anterior': '3030000000009'}
+    x = M.leer(M.fichero_303(dict(d, cuenta=cuenta())))
+    assert [x['datos'][k] for k in ('rectificativa', 'anterior', 'motivo', 'tipo', 'iban', 'sepa')] == ['X', '3030000000009', 'X', 'N', cuenta(), '1']
     assert [x['casillas'][n] for n in (69, 70, 71, 111)] == [D('178.38'), 200, D('-21.62'), D('21.62')]
+    with pytest.raises(ValueError, match='Falta la cuenta'):  # no se pide la devolución, pero la AEAT tiene que devolver 21,62 €
+        M.fichero_303(d)
+
+
+@pytest.mark.parametrize('mes', ['2026/11', '2027/02'])
+def test_la_cuenta_solo_va_si_la_aeat_tiene_que_devolver_algo(mes):
+    a_favor = {'mes': mes, 'casillas': {46: D(-80)}}
+    with pytest.raises(ValueError, match=r'Falta la cuenta \(IBAN\) para la devolución. Escríbela en los datos de la sociedad'):
+        _303(**a_favor, saldo=(0, True))
+    t = _303(**a_favor, saldo=(0, True), cuenta=cuenta())
+    did = t[t.index('<T303DID00>'):]
+    assert did[22:56] == cuenta().ljust(34) and did[193] == '1' and not (did[11:22] + did[56:193]).strip()  # y no dice nada más del banco
+    for saldo in ((0, False), (D(40),)):
+        x = M.leer(_303(**a_favor, saldo=saldo, cuenta=cuenta()))
+        assert (x['datos']['tipo'], x['datos']['iban'], x['datos']['sepa']) == ('C', '', '0')
 
 
 def test_un_fichero_con_una_pagina_que_no_es_suya():

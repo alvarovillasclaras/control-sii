@@ -214,7 +214,7 @@ El botón «Ficheros para la AEAT» prepara el 322 de cada sociedad del grupo y 
 2. **Añade los PDF que da la AEAT.** Traen el justificante de cada 322, que va en el 353, y sirven para comprobar casilla a casilla que se presentó lo calculado. Solo se leen, y en tu ordenador.
 3. **Prepara el fichero del 353**, con el resultado y el justificante de cada sociedad. Cuando lo presentes, añade también su PDF: se compara con los 322.
 
-El número del grupo, la participación en cada sociedad y las cuotas a compensar salen de los PDF del mes anterior, si los añades. El 322 de diciembre lleva el volumen de operaciones del año, sumado de tus libros.
+El número del grupo, la participación en cada sociedad y las cuotas a compensar salen de los PDF del mes anterior, si los añades. Si el 353 sale a devolver, lleva también la cuenta del grupo. El 322 de diciembre lleva el volumen de operaciones del año, sumado de tus libros.
 
 Si después cambia algo, la comprobación dice qué modelo está mal y prepara su **complementaria**, con lo que ya se declaró y el justificante de la que corrige. La del 353 va la última, cuando están corregidos los 322, y solo si falta algo por pagar. Para bajar un resultado no vale una complementaria: eso se pide a la AEAT como una rectificación. La prorrata y los sectores diferenciados se rellenan en su web.
 
@@ -222,14 +222,14 @@ Si después cambia algo, la comprobación dice qué modelo está mal y prepara s
 
 <p align="center"><img src="docs/capturas/iva-303.png" alt="El 303 de una sociedad con la forma del modelo: a ingresar, después de restar las cuotas a compensar que quedaban del mes anterior, con el número de cada casilla y las facturas de las que sale" width="100%"></p>
 
-Las sociedades que no están en un grupo de IVA presentan el 303. «Ficheros para la AEAT» prepara el de cada una, con el diseño de registro de 2026 o de 2027, y también lo importas y lo presentas tú.
+Las sociedades que no están en un grupo de IVA presentan el 303. «Ficheros para la AEAT» prepara el mensual de cada una, con el diseño de registro de 2026 o de 2027, y también lo importas y lo presentas tú.
 
 - **Las cuotas a compensar** pasan solas de un mes al siguiente: salen del PDF del 303 anterior o se escriben a mano. Se aplican hasta donde lleguen y lo que sobra se guarda.
-- **Si sale a tu favor**, eliges entre compensarlo en los meses siguientes y pedir la devolución: en diciembre o, si la sociedad está en el registro de devolución mensual, cualquier mes.
+- **Si sale a tu favor**, eliges entre compensarlo en los meses siguientes y pedir la devolución: en diciembre o, si la sociedad está en el registro de devolución mensual, cualquier mes. El fichero lleva la cuenta en la que la AEAT ingresa el dinero, que se escribe una vez.
 - **Si después cambia algo**, prepara la **rectificativa**, que en el 303 vale para subir el resultado y para bajarlo. Lleva el justificante de la que corrige y lo que ya se declaró.
 - **El de diciembre** lleva el volumen de operaciones del año.
 
-El régimen simplificado, el criterio de caja de tus ventas, la prorrata y los sectores diferenciados se rellenan en la web de la AEAT.
+El 303 trimestral de quien lleva el SII por decisión propia, el régimen simplificado, el criterio de caja de tus ventas, la prorrata y los sectores diferenciados se rellenan en la web de la AEAT.
 
 ### Equivalencias
 

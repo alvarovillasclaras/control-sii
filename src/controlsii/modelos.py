@@ -47,15 +47,16 @@ PAGINAS = {
                  % (_LIQUIDACION, _FINAL_353),
                  2027: '<T35301000> _1 tipo:1 nif:9 nombre:60 _20 ejercicio:4 periodo:2 grupo:10 marcas:2 _1 entidades:984 _3 %s 0x17 %s _412 </T35301000>'
                  % (_LIQUIDACION, _FINAL_353)},
+    ('353', 2): {2026: '<T35302000> _1 iban:34 _342 </T35302000>'},  # solo va si se pide la devolución
     ('303', 1): {2026: '<T30301000> _1 tipo:1 nif:9 nombre:80 ejercicio:4 periodo:2 marcas:9 _9 otras:4 %s _534 </T30301000>' % _LINEAS_303,
                  2027: '<T30301000> _1 tipo:1 nif:9 nombre:80 ejercicio:4 periodo:2 marcas:9 _9 otras:4 %s 0x1 _533 </T30301000>' % _LINEAS_303},
     ('303', 3): {2026: '<T30303000> %s 70 109 112 71± sin_actividad:1 rectificativa:1 anterior:13 _1 111 motivo:1 _1 _546 </T30303000>' % _INFORMACION_303,
                  2027: '<T30303000> %s 0x17 70 109 112 71± sin_actividad:1 0x84 rectificativa:1 anterior:13 _1 111 motivo:1 _1 0x51 _394 </T30303000>' % _INFORMACION_303},
     ('303', 4): {2026: '<T30304000> _1 actividad:3 iae:4 _36 %s _600 </T30304000>' % _VOLUMEN_303,
                  2027: '<T30304000> _1 actividad:3 iae:4 _36 %s 0x17 _583 </T30304000>' % _VOLUMEN_303},
-    ('303', 'DID'): {2026: '<T303DID00> _182 0x1 _617 </T303DID00>'}}  # la cuenta para la devolución o el pago: se escribe en la web, aquí va en blanco
+    ('303', 'DID'): {2026: '<T303DID00> _11 iban:34 _137 sepa:1 _617 </T303DID00>'}}  # va siempre: en blanco, si la AEAT no tiene que devolver nada
 _ENTIDAD = 'nif:9 resultado± participacion% justificante:13'  # y tres blancos entre una y otra
-LARGOS = {('322', 1): {2026: 1800}, ('322', 2): {2026: 2300, 2027: 2400}, ('322', 3): {2026: 1600}, ('353', 1): {2026: 1700},
+LARGOS = {('322', 1): {2026: 1800}, ('322', 2): {2026: 2300, 2027: 2400}, ('322', 3): {2026: 1600}, ('353', 1): {2026: 1700}, ('353', 2): {2026: 400},
           ('303', 1): {2026: 1581}, ('303', 3): {2026: 1017}, ('303', 4): {2026: 998}, ('303', 'DID'): {2026: 823}}
 
 
@@ -174,6 +175,10 @@ def leer(texto):
 
 
 # ------------------------------------------------------------------ los tres modelos
+# la web de la AEAT no deja importar un fichero que pide dinero y no dice en qué cuenta
+SIN_CUENTA = 'Falta la cuenta (IBAN) para la devolución. Escríbela en los datos %s.'
+
+
 def _se_puede(modelo, mes, casillas):
     """ValueError si es de un año de antes o si lleva algo en una fila que la AEAT pide a cero."""
     if int(mes[:4]) < PRIMER_ANIO:
@@ -214,18 +219,23 @@ def liquidar_353(resultados, pendientes=0, carburantes=0, anterior=0, devolver=F
 
 def fichero_353(d):
     """El texto del fichero del grupo. d: 'mes', 'nif' y 'nombre' de la dominante, 'grupo', 'redeme', 'tipo', 'casillas' (liquidar_353), 'entidades'
-    ([{'nif', 'resultado', 'participacion', 'justificante'}], la dominante la primera), 'anterior' y 'sin_actividad'."""
+    ([{'nif', 'resultado', 'participacion', 'justificante'}], la dominante la primera), 'anterior', 'sin_actividad' y, si se pide la devolución, 'cuenta'."""
     anio, entidades = int(d['mes'][:4]), d['entidades']
     if anio < PRIMER_ANIO:
         raise ValueError('Los ficheros se generan desde %d.' % PRIMER_ANIO)
     if len(entidades) > MAX_DEPENDIENTES + 1:
         raise ValueError('En la página del 353 caben %d sociedades y el grupo tiene %d: rellénalo en la web de la AEAT.' % (MAX_DEPENDIENTES + 1, len(entidades)))
+    if d['tipo'] == 'D' and not d.get('cuenta'):
+        raise ValueError(SIN_CUENTA % 'del grupo')
     vacia = {'nif': '', 'justificante': ''}
     bloques = [_pagina(_ENTIDAD, x, dict(x, participacion=None) if i == 0 else x) for i, x in enumerate(entidades + [vacia] * (MAX_DEPENDIENTES + 1 - len(entidades)))]
     datos = {'tipo': d['tipo'], 'nif': d['nif'], 'nombre': letras(d['nombre'], 60), 'ejercicio': d['mes'][:4], 'periodo': d['mes'][5:7], 'grupo': d['grupo'],
              'marcas': '2%d' % (1 if d.get('redeme') else 2), 'entidades': d['entidades'] and (' ' * 3).join(bloques), 'complementaria': 'X' if d.get('anterior') else '',
              'anterior': d.get('anterior'), 'sin_actividad': 'X' if d.get('sin_actividad') else ''}
-    return _comprobado(_sobre('353', d['mes'], _pagina(_del_anio(PAGINAS['353', 1], anio), datos, d['casillas'])), d['casillas'], entidades)
+    paginas = [_pagina(_del_anio(PAGINAS['353', 1], anio), datos, d['casillas'])]
+    if d['tipo'] == 'D':
+        paginas.append(_pagina(_del_anio(PAGINAS['353', 2], anio), {'iban': d['cuenta']}, {}))
+    return _comprobado(_sobre('353', d['mes'], ''.join(paginas)), d['casillas'], entidades, d['cuenta'] if d['tipo'] == 'D' else '')
 
 
 def liquidar_303(casillas, pendientes=0, devolver=False, anterior=0):
@@ -245,36 +255,41 @@ def liquidar_303(casillas, pendientes=0, devolver=False, anterior=0):
 
 
 def fichero_303(d):
-    """El texto del fichero de una sociedad que no está en un grupo. d: 'mes', 'nif', 'nombre', 'redeme', 'voluntario' (si lleva el SII porque quiere),
-    'tipo' y 'casillas' (liquidar_303), 'sin_actividad'; si es rectificativa, 'anterior' (el justificante); y en diciembre 'anual', como en el 322."""
+    """El texto del fichero de una sociedad que no está en un grupo. d: 'mes', 'nif', 'nombre', 'redeme', 'tipo' y 'casillas' (liquidar_303),
+    'sin_actividad'; si es rectificativa, 'anterior' (el justificante); si la AEAT tiene que devolver algo, 'cuenta'; y en diciembre 'anual', como en el 322."""
     anio, mes, c, anual = int(d['mes'][:4]), d['mes'][5:7], d['casillas'], d.get('anual') if d['mes'].endswith('/12') else None
     _se_puede('303', d['mes'], c)
     if d['tipo'] == 'C' and c.get(78):
         raise ValueError('La AEAT no admite un resultado a compensar si se han aplicado cuotas de meses anteriores, y con el pago a cuenta de carburantes '
                          'sale así. Rellénalo en su web.')
+    devuelve = d['tipo'] == 'D' or c.get(111)  # lo que se pide, o lo que se pagó de más en la que se corrige: en los dos casos hace falta la cuenta
+    if devuelve and not d.get('cuenta'):
+        raise ValueError(SIN_CUENTA % 'de la sociedad')
     # solo foral, no. Devolución mensual. Régimen simplificado, nada (3). Conjunta, no. Criterio de caja, no, y si ha comprado a quien lo tiene. Sin cambios en
-    # la prorrata especial ni concurso. Y después: si está en el SII porque quiere, exonerada del 390 y con operaciones en el año (en diciembre), y el pago a
-    # cuenta de los carburantes, que se pregunta desde febrero de 2026
+    # la prorrata especial ni concurso. Y después: si está en el SII porque quiere, que en un 303 mensual siempre es que no; exonerada del 390 y con operaciones
+    # en el año (en diciembre), y el pago a cuenta de los carburantes, que se pregunta desde febrero de 2026
     datos = {'tipo': d['tipo'], 'nif': d['nif'], 'nombre': letras(d['nombre'], 80), 'ejercicio': d['mes'][:4], 'periodo': mes,
              'marcas': '2%d322%d222' % (1 if d.get('redeme') else 2, 1 if c.get(74) or c.get(75) else 2),
-             'otras': '%d%s%s' % (1 if d.get('voluntario') else 2, '1%d' % (1 if anual['casillas'].get(88) else 2) if anual else '00',
-                                  '0' if d['mes'] == '2026/01' else '1' if c.get(112) else '2'),
+             'otras': '2%s%s' % ('1%d' % (1 if anual['casillas'].get(88) else 2) if anual else '00', '0' if d['mes'] == '2026/01' else '1' if c.get(112) else '2'),
              'rectificativa': 'X' if d.get('anterior') else '', 'anterior': d.get('anterior'), 'motivo': 'X' if d.get('anterior') else '',
              'sin_actividad': 'X' if d.get('sin_actividad') else ''}
     c = {**c, **TIPOS_303}
     paginas = [_pagina(_del_anio(PAGINAS['303', n], anio), datos, c) for n in (1, 3)]
     if anual:
         paginas.append(_pagina(_del_anio(PAGINAS['303', 4], anio), {'actividad': anual['actividad'], 'iae': anual['iae']}, anual['casillas']))
-    paginas.append(_pagina(_del_anio(PAGINAS['303', 'DID'], anio), {}, {}))
-    return _comprobado(_sobre('303', d['mes'], ''.join(paginas)), {**(anual['casillas'] if anual else {}), **c})
+    # la cuenta, y que es española (1)
+    paginas.append(_pagina(_del_anio(PAGINAS['303', 'DID'], anio), {'iban': d['cuenta'], 'sepa': '1'} if devuelve else {'sepa': '0'}, {}))
+    return _comprobado(_sobre('303', d['mes'], ''.join(paginas)), {**(anual['casillas'] if anual else {}), **c}, cuenta=d['cuenta'] if devuelve else '')
 
 
-def _comprobado(texto, casillas, entidades=()):
-    """Vuelve a leer el fichero recién hecho: cada casilla tiene que decir lo que se calculó."""
+def _comprobado(texto, casillas, entidades=(), cuenta=''):
+    """Vuelve a leer el fichero recién hecho: cada casilla tiene que decir lo que se calculó, y la cuenta tiene que ser la que se escribió."""
     x = leer(texto)
     mal = [n for n, v in casillas.items() if x['casillas'].get(n, Decimal(0)) != Decimal(v or 0)]
-    if mal or [(e['nif'], e['resultado'], e['justificante']) for e in x['entidades']] != [(e['nif'], Decimal(e['resultado']), e['justificante']) for e in entidades]:
-        raise ValueError('El fichero no ha salido como se había calculado%s. No lo uses y avísanos con «Enviar un problema».' % (' en la casilla [%s]' % mal[0] if mal else ''))
+    otra = x['datos'].get('iban', '') != cuenta
+    if mal or otra or [(e['nif'], e['resultado'], e['justificante']) for e in x['entidades']] != [(e['nif'], Decimal(e['resultado']), e['justificante']) for e in entidades]:
+        raise ValueError('El fichero no ha salido como se había calculado%s. No lo uses y avísanos con «Enviar un problema».' % (
+            ' en la casilla [%s]' % mal[0] if mal else ' en la cuenta' if otra else ''))
     return texto
 
 

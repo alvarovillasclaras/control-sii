@@ -274,7 +274,8 @@ def guia(cfg):
                            'comprobar casilla a casilla que se presentó lo calculado. Solo se leen. Si uno no se puede leer, '
                            'escribe su justificante a mano.',
                            '**Prepara el fichero del 353**, con el resultado y el justificante de cada 322 y las cuotas a compensar '
-                           'que quedaran. La forma de pago y la cuenta se eligen en la web.',
+                           'que quedaran. Si sale a ingresar, la forma de pago se elige en la web. Para pedir la devolución '
+                           'hace falta la cuenta (IBAN) del grupo, que va en el fichero: se escribe en «Datos del grupo».',
                            '**Añade también el PDF del 353**: en «Ver el 353» se compara con los 322, sociedad a sociedad.']),
                 ('h', 'Qué dice la comprobación'),
                 _tabla(['Dice', 'Qué significa'],
@@ -303,6 +304,7 @@ def guia(cfg):
                       'ajuste en las casillas del año.'),
                 ('h', 'Lo que se rellena en la web'),
                 ('lista', ['las rectificaciones, y la complementaria de un 353 en el que se pidió la devolución;',
+                           'una devolución en una cuenta de otro país;',
                            'la prorrata, los sectores diferenciados, el régimen de grupos avanzado y la tributación a varias '
                            'Administraciones;',
                            'el 353 de un grupo de más de 21 sociedades, que no cabe en una página.'])],
@@ -312,28 +314,33 @@ def guia(cfg):
                       'IVA, está más abajo, en «Fuera del grupo». Lo importas y lo presentas tú en la web de la AEAT: desde aquí no se '
                       'envía nada.'),
                 ('nota', '**Beta**: la primera vez, comprueba en la web que las casillas dicen lo mismo que aquí antes de presentar.'),
-                ('pasos', ['**Los datos de la sociedad**, una sola vez: si está en el registro de devolución mensual (REDEME) y si '
-                           'lleva el SII por decisión propia. Si añades el PDF de su último 303, salen de ahí.',
+                ('pasos', ['**Los datos de la sociedad**, una sola vez: si está en el registro de devolución mensual (REDEME). Si '
+                           'añades el PDF de su último 303, sale de ahí. Si va a pedir devoluciones, también su cuenta (IBAN).',
                            '**Las cuotas a compensar** de meses anteriores. Salen del PDF del mes pasado. Si no lo tienes, escríbelas en '
                            'la pantalla de la sociedad, en la casilla [110].',
                            '**Prepara el fichero.** Se guarda en «3. Informes», en la carpeta del IVA del mes. En la web: «Importar», '
-                           '«Validar declaración», repasar y presentar. La forma de pago y la cuenta se eligen allí.',
+                           '«Validar declaración», repasar y presentar. Si sale a ingresar, la forma de pago se elige allí.',
                            '**Añade el PDF que da la AEAT** al presentarlo. Sirve para comprobar casilla a casilla que se presentó lo '
                            'calculado, y de él salen las cuotas del mes siguiente. Solo se lee.']),
                 ('h', 'Si sale a tu favor'),
                 ('p', 'Las cuotas de meses anteriores se aplican hasta donde lleguen y lo que sobre pasa al mes siguiente. En diciembre, o '
                       'cualquier mes si la sociedad está en el REDEME, en su pantalla eliges entre compensar en los meses siguientes y '
                       'pedir la devolución. Al pedirla se piden también las de antes.'),
+                ('p', 'Para la devolución hace falta la cuenta (IBAN) en la que la AEAT ingresa el dinero: sin ella, su web no deja '
+                      'importar el fichero. Se escribe una vez, en «Datos de la sociedad», y tiene que ser española.'),
                 ('h', 'Si después cambia algo: la rectificativa'),
                 ('p', 'El 303 no tiene complementarias. Se corrige con una autoliquidación rectificativa, que vale para subir el resultado '
                       'y para bajarlo (art. 74 bis del Reglamento del IVA). Al pulsar lo que se presentó distinto sale el botón que la '
-                      'prepara: lleva todas las casillas bien, el justificante de la que corrige y lo que ya se declaró a ingresar.'),
+                      'prepara: lleva todas las casillas bien, el justificante de la que corrige y lo que ya se declaró a ingresar. Si '
+                      'se había pagado de más, la AEAT lo devuelve, así que también lleva la cuenta.'),
                 ('p', 'El IVA que cobraste de más a un cliente no se pide así, sino con una solicitud de rectificación.'),
                 ('h', 'El 303 de diciembre'),
                 ('p', 'Lleva además el volumen de operaciones del año, sumado de los doce meses de tu libro, y la actividad y el epígrafe '
                       'del IAE. Lo que falte en tus libros se suma con un ajuste en las casillas del año.'),
                 ('h', 'Lo que se rellena en la web'),
-                ('lista', ['la rectificativa de un 303 en el que se pidió la devolución, y la segunda si la primera bajó el resultado;',
+                ('lista', ['el 303 trimestral, que es el de quien lleva el SII por decisión propia: aquí se hacen los mensuales;',
+                           'la rectificativa de un 303 en el que se pidió la devolución, y la segunda si la primera bajó el resultado;',
+                           'una devolución en una cuenta de otro país;',
                            'el régimen simplificado, el criterio de caja de tus ventas, la prorrata y los sectores diferenciados;',
                            'la tributación a varias Administraciones y el concurso de acreedores.'])],
                 ir=['iva', 'vista']),
