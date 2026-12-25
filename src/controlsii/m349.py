@@ -115,10 +115,6 @@ def plazo(periodo, festivos=()):
 
 
 # ------------------------------------------------------------------ lo que se guarda
-def _ruta(cfg):
-    return os.path.join(E.carpeta(cfg), FICHERO)
-
-
 _PARTES = ('objetos', 'claves', 'facturas', 'operadores', 'abonos', 'contacto', 'presentados')
 
 
@@ -127,24 +123,19 @@ def leer(cfg):
     que lleva}, 'facturas': {una operación: la que lleva ella sola}, 'operadores': {operador: su NIF-IVA corregido}, 'abonos': {factura: {'periodo', 'declarada'}},
     'contacto': {'telefono', 'nombre'}, 'presentados': {sociedad|período: {…}}}. Si el fichero está pero no se puede leer, ValueError: así nunca se escribe encima."""
     try:
-        with open(_ruta(cfg), encoding='utf-8-sig') as f:
+        with open(E.ruta(cfg, FICHERO), encoding='utf-8-sig') as f:
             d = json.load(f)
     except FileNotFoundError:
         d = {}
     except ValueError:
         d = None
     if not isinstance(d, dict) or not all(isinstance(d.get(k, {}), dict) for k in _PARTES):
-        raise ValueError('No se puede leer el fichero del 349, así que no se cambia. Está en «%s».' % _ruta(cfg))
+        raise ValueError('No se puede leer el fichero del 349, así que no se cambia. Está en «%s».' % E.ruta(cfg, FICHERO))
     return {k: d.get(k, {}) for k in _PARTES}
 
 
 def _escribir(cfg, d):
-    os.makedirs(E.carpeta(cfg), exist_ok=True)
-    E._escribir(_ruta(cfg), dict({'version': 1}, **d))
-
-
-def _nombres(cfg):
-    return {s['nif']: s['nombre'] for s in cfg.get('sociedades') or []}
+    C.escribir_json(E.ruta(cfg, FICHERO), dict({'version': 1}, **d))
 
 
 def poner_objeto(cfg, codigo, objeto):
@@ -196,7 +187,7 @@ def anadir(cfg, rutas):
     """Lee los PDF de los 349 presentados y guarda lo que dicen. De cada sociedad y período vale el último: al presentarlo, la AEAT da de baja el anterior,
     salvo que sea complementario, que se le suma. Devuelve {'leidos': [{'nif', 'periodo'}], 'mal': [{'fichero', 'motivo'}]}."""
     from controlsii import leer_pdf, presentados
-    d, nombres, viejos, leidos, mal = leer(cfg), _nombres(cfg), C.nif_anteriores(cfg), [], []
+    d, nombres, viejos, leidos, mal = leer(cfg), C.nombres(cfg), C.nif_anteriores(cfg), [], []
     cent = lambda xs: [dict(x, **{k: int(x[k] * 100) for k in ('base', 'declarada') if k in x}) for x in xs]  # noqa: E731
     for ruta in rutas:
         fichero = os.path.basename(ruta)
@@ -260,7 +251,7 @@ class Trimestre:
         from controlsii import indice
         d, self.por, self.ms, self.sii, self.cods, self.g = V._datos(cfg, dir_cons)
         self.cfg, self.dir_cons, self.hoy, self.avisos_libros = cfg, dir_cons, hoy or date.today(), d['avisos']
-        self.guardado, self.nombres, self.lineas_de = leer(cfg), _nombres(cfg), {}
+        self.guardado, self.nombres, self.lineas_de = leer(cfg), C.nombres(cfg), {}
         self.trimestres = sorted({trimestre_de(m) for m in self.ms})
         if not self.trimestres:
             return
@@ -516,7 +507,7 @@ def _visto(p):
     return p and {'justificante': p['justificante'], 'cuando': '/'.join(reversed(p['cuando'][:10].split('-'))) if p['cuando'] else ''}
 
 
-def _en_lista(t, x):
+def _en_lista(x):
     return dict({k: x[k] for k in ('nif', 'nombre', 'periodo', 'texto_periodo', 'truncado', 'operadores', 'ventas', 'compras', 'fichero', 'motivo', 'coincide')},
                 presentado=_visto(x['presentado']), distintas=sum(y['es'] != 'igual' for y in x['filas']) + len(x['sobran']) if x['presentado'] else 0,
                 claves=sum(y.get('es') == 'clave' for y in x['filas']),
@@ -536,8 +527,8 @@ def pantalla(cfg, dir_cons, trimestre=None, hoy=None):
         suma = sumas[y['clave'] or y['libro'] + '?']
         suma['base'] += y['base']
         suma['operadores'] += 1
-    return {'trimestres': t.trimestres, 'trimestre': t.trimestre, 'texto': texto_periodo(t.trimestre), 'declaraciones': [_en_lista(t, x) for x in xs if x['nif'] in con_algo],
-            'fuera': [_en_lista(t, x) for x in xs if x['nif'] not in con_algo], 'sin_nada': [n for k, n in t.nombres.items() if k not in con_algo], 'sumas': sumas, 'plazo': limite,
+    return {'trimestres': t.trimestres, 'trimestre': t.trimestre, 'texto': texto_periodo(t.trimestre), 'declaraciones': [_en_lista(x) for x in xs if x['nif'] in con_algo],
+            'fuera': [_en_lista(x) for x in xs if x['nif'] not in con_algo], 'sin_nada': [n for k, n in t.nombres.items() if k not in con_algo], 'sumas': sumas, 'plazo': limite,
             'quedan': (limite - t.hoy).days, 'terminado': t.meses[-1] < '%04d/%02d' % (t.hoy.year, t.hoy.month), 'faltan': [_mes(m) for m in t.meses if m not in t.ms],
             'codigos': t.codigos(), 'contacto': t.contactos(sorted(con_algo)),
             'sin_cuadrar': [{'nif': n, 'nombre': t.nombres[n], 'meses': [_mes(m) for m in ms]} for n in t.nombres if n in con_algo for ms in [t.sin_cuadrar(n)] if ms]}

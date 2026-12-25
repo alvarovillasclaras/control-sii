@@ -8,7 +8,6 @@ exportaciones de los programas más usados (AEAT, A3, Sage, Holded, ContaSol, Od
 import csv
 import hashlib
 import io
-import json
 import os
 import re
 import unicodedata
@@ -483,19 +482,13 @@ def _ruta_perfiles():
 
 
 def cargar_perfiles():
-    try:
-        with open(_ruta_perfiles(), encoding='utf-8') as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return {}
+    return C.leer_json(_ruta_perfiles()) or {}
 
 
 def guardar_perfil(fir, perfil):
     p = cargar_perfiles()
     p[fir] = perfil
-    os.makedirs(C.DIR_APP, exist_ok=True)
-    with open(_ruta_perfiles(), 'w', encoding='utf-8') as f:
-        json.dump(p, f, ensure_ascii=False, indent=2)
+    C.escribir_json(_ruta_perfiles(), p)
 
 
 def _ruta_libros_fichero():
@@ -507,23 +500,13 @@ def _clave_fichero(ruta, hoja=None):
 
 
 def libro_recordado(ruta, hoja=None):
-    try:
-        with open(_ruta_libros_fichero(), encoding='utf-8') as f:
-            return json.load(f).get(_clave_fichero(ruta, hoja))
-    except (OSError, ValueError):
-        return None
+    return (C.leer_json(_ruta_libros_fichero()) or {}).get(_clave_fichero(ruta, hoja))
 
 
 def recordar_libro(ruta, libro, hoja=None):
-    try:
-        with open(_ruta_libros_fichero(), encoding='utf-8') as f:
-            d = json.load(f)
-    except (OSError, ValueError):
-        d = {}
+    d = C.leer_json(_ruta_libros_fichero()) or {}
     d[_clave_fichero(ruta, hoja)] = libro
-    os.makedirs(C.DIR_APP, exist_ok=True)
-    with open(_ruta_libros_fichero(), 'w', encoding='utf-8') as f:
-        json.dump(d, f, ensure_ascii=False, indent=2)
+    C.escribir_json(_ruta_libros_fichero(), d)
 
 
 # ------------------------------------------------------------------ fechas del título del listado

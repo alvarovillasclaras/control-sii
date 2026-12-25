@@ -2,7 +2,6 @@
 import os
 import shutil
 import subprocess
-import sys
 import xml.dom.minidom
 from datetime import date
 

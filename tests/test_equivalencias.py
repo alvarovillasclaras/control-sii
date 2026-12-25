@@ -12,6 +12,7 @@ import pytest
 import libros_erp as B
 from controlsii import comparar as CMP
 from controlsii import config as C
+from controlsii import equipo as E
 from controlsii import equivalencias as Q
 from controlsii import iva as V
 from controlsii import libros as L
@@ -190,7 +191,7 @@ def test_lo_confirmado_con_la_0_2_48_sigue_valiendo(dos):
         ('P1', 'sii', True), ('P1', 'sii', True), ('S1', 'general', False), ('V1', 'general', True)]
     log, agro = _log(cfg, cons), _agro(cfg, cons)
     V.confirmar(cfg, [dict(next(x for x in log['codigos'] if x['codigo'] == 'P1'), concepto='interior')])
-    with open(V._ruta(cfg), encoding='utf-8') as f:
+    with open(E.ruta(cfg, V.FICHERO), encoding='utf-8') as f:
         d = json.load(f)
     assert {k: x['concepto'] for k, x in d['reparto'].items() if k.startswith('R|p1')} == {
         'R|p1|' + log['id']: 'interior', 'R|p1|' + agro['id']: 'sii', 'R|p1|*': 'sii'}

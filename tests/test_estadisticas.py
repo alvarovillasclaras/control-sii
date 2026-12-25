@@ -7,6 +7,7 @@ from datetime import date, timedelta
 from conftest import cif
 from controlsii import config as C
 from controlsii import estadisticas as S
+import estadisticas_csv as REF
 from controlsii.ventana import api as A
 from sii_comun import dias_habiles, escribir_csv
 
@@ -67,8 +68,7 @@ def _consolidado(carpeta):
 
 def _calcular(tmp_path, nif=SOC_A):
     carpeta = _consolidado(str(tmp_path))
-    return S.calcular(S.facturas(carpeta, 'emitidas'), S.facturas(carpeta, 'recibidas'), date(2026, 11, 1),
-                      date(2026, 12, 31), nif=nif, sociedades=NOMBRES, festivos=FEST)
+    return REF.calcular(carpeta, date(2026, 11, 1), date(2026, 12, 31), nif=nif, sociedades=NOMBRES, festivos=FEST)
 
 
 def test_iva_por_mes_segun_el_sii(tmp_path):
@@ -109,19 +109,19 @@ def test_plazos_de_envio(tmp_path):
 
 def test_plazo_de_2017_y_dia_15_del_mes_siguiente():
     r17 = {'presentacion': date(2017, 7, 11), 'registro': date(2017, 7, 3), 'periodo': date(2017, 7, 1)}
-    assert S.retraso('recibidas', r17, []) == (False, 6, 'desde el registro contable')  # en 2017 eran 8 días
+    assert REF.retraso('recibidas', r17, []) == (False, 6, 'desde el registro contable')  # en 2017 eran 8 días
     tarde = {'presentacion': date(2026, 12, 16), 'registro': date(2026, 12, 14), 'periodo': date(2026, 11, 1)}
-    assert S.retraso('recibidas', tarde, []) == (True, 2, 'después del día 15 del mes siguiente')
+    assert REF.retraso('recibidas', tarde, []) == (True, 2, 'después del día 15 del mes siguiente')
     sin_registro = {'presentacion': date(2026, 12, 10), 'registro': None, 'periodo': date(2026, 11, 1)}
-    assert S.retraso('recibidas', sin_registro, []) == (False, None, 'desde el registro contable')
-    assert S.retraso('emitidas', {'presentacion': None, 'expedicion': date(2026, 1, 1)}, []) is None
+    assert REF.retraso('recibidas', sin_registro, []) == (False, None, 'desde el registro contable')
+    assert REF.retraso('emitidas', {'presentacion': None, 'expedicion': date(2026, 1, 1)}, []) is None
 
 
 def test_las_que_expide_un_tercero_tienen_8_dias():
     """Una emitida del lunes 2/11/2026: el plazo depende de quién la expide y de si es rectificativa."""
     def emitida(pres, **v):
         r = {'expedicion': date(2026, 11, 2), 'presentacion': pres, 'periodo': date(2026, 11, 1), 'tipo': 'F1', 'tercero': False}
-        return S.retraso('emitidas', dict(r, **v), [])
+        return REF.retraso('emitidas', dict(r, **v), [])
     dia12, dia13 = date(2026, 11, 12), date(2026, 11, 13)  # 8 y 9 días hábiles
     assert emitida(dia12) == (True, 8, 'desde la expedición')
     assert emitida(dia12, tercero=True) == (False, 8, 'desde la expedición')
@@ -132,22 +132,22 @@ def test_las_que_expide_un_tercero_tienen_8_dias():
 def test_el_tope_del_dia_15_vale_para_las_emitidas_y_no_para_las_rectificativas():
     tope = 'después del día 15 del mes siguiente'
     emi = {'periodo': date(2026, 11, 1), 'expedicion': date(2026, 12, 14), 'presentacion': date(2026, 12, 16)}
-    assert S.retraso('emitidas', emi, []) == S.retraso('emitidas', dict(emi, tercero=True), []) == (True, 2, tope)
-    assert S.retraso('emitidas', dict(emi, tipo='R4'), []) == (False, 2, 'desde la expedición')
+    assert REF.retraso('emitidas', emi, []) == REF.retraso('emitidas', dict(emi, tercero=True), []) == (True, 2, tope)
+    assert REF.retraso('emitidas', dict(emi, tipo='R4'), []) == (False, 2, 'desde la expedición')
     rec = {'periodo': date(2026, 11, 1), 'registro': date(2026, 12, 14), 'presentacion': date(2026, 12, 16), 'tipo': 'R1'}
-    assert S.retraso('recibidas', dict(rec, deducible=-21.0), []) == (False, 2, 'desde el registro contable')
-    assert S.retraso('recibidas', dict(rec, deducible=21.0), []) == (True, 2, tope)  # aumenta lo deducido
+    assert REF.retraso('recibidas', dict(rec, deducible=-21.0), []) == (False, 2, 'desde el registro contable')
+    assert REF.retraso('recibidas', dict(rec, deducible=21.0), []) == (True, 2, tope)  # aumenta lo deducido
     # el 15 de noviembre de 2026 es domingo: el límite pasa al lunes 16
     oct_ = {'periodo': date(2026, 10, 1), 'registro': date(2026, 11, 12)}
-    assert S.retraso('recibidas', dict(oct_, presentacion=date(2026, 11, 16)), [])[0] is False
-    assert S.retraso('recibidas', dict(oct_, presentacion=date(2026, 11, 17)), []) == (True, 3, tope)
+    assert REF.retraso('recibidas', dict(oct_, presentacion=date(2026, 11, 16)), [])[0] is False
+    assert REF.retraso('recibidas', dict(oct_, presentacion=date(2026, 11, 17)), []) == (True, 3, tope)
 
 
 def test_en_fin_de_semana_tras_el_ultimo_dia_ya_es_tarde():
     """Una emitida del lunes 2/11/2026 tiene hasta el viernes 6: enviada el sábado llega tarde, aunque sean 4 días hábiles."""
     def emitida(dia, **v):
         r = {'expedicion': date(2026, 11, 2), 'presentacion': date(2026, 11, dia), 'periodo': date(2026, 11, 1), 'tipo': 'F1'}
-        return S.retraso('emitidas', dict(r, **v), [])
+        return REF.retraso('emitidas', dict(r, **v), [])
     assert emitida(6) == (False, 4, 'desde la expedición')
     assert emitida(7) == emitida(8) == (True, 4, 'desde la expedición; se envió después, en un día no hábil')
     assert emitida(9) == (True, 5, 'desde la expedición')
@@ -174,18 +174,17 @@ def test_por_que_llego_tarde():
 def test_un_festivo_en_domingo_no_cuenta_dos_veces():
     """El 1 de mayo de 2022 fue domingo: del jueves 28 de abril al jueves 5 de mayo hay cinco días hábiles, no cuatro."""
     r = {'periodo': date(2022, 4, 1), 'registro': date(2022, 4, 28), 'presentacion': date(2022, 5, 5)}
-    assert S.retraso('recibidas', r, [date(2022, 5, 1)]) == (True, 5, 'desde el registro contable')
+    assert REF.retraso('recibidas', r, [date(2022, 5, 1)]) == (True, 5, 'desde el registro contable')
 
 
 def test_dias_habiles_igual_que_el_motor():
     from controlsii import cruce
     fest = cruce.festivos_nacionales(range(2024, 2028))
-    orden = sorted(f for f in fest if f.weekday() < 5)
-    rnd = random.Random(7)
+    acumulados, rnd = S._Plazos(fest)._fecha, random.Random(7)
     for _ in range(300):
         a = date(2024, 1, 1) + timedelta(days=rnd.randint(0, 1000))
         b = a + timedelta(days=rnd.randint(-5, 120))
-        assert S.habiles(a, b, orden) == dias_habiles(a, b, fest), (a, b)
+        assert max(0, acumulados(b.isoformat()) - acumulados(a.isoformat())) == dias_habiles(a, b, fest), (a, b)
 
 
 def test_clientes_y_proveedores_principales(tmp_path):

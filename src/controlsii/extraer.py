@@ -238,12 +238,6 @@ def criterio(cab, ix, op, tarde=None):
     return cumple
 
 
-def filtrar(cab, ix, filas, op):
-    """Las filas que cumplen los filtros de op (ver extraer)."""
-    cumple = criterio(cab, ix, op)
-    return [f for f in filas if cumple(f)]
-
-
 def _valor(v, tipo):
     v = (v or '').strip()
     if tipo == 'f':
@@ -272,7 +266,7 @@ def avisos(op, ctl, cfg, con_datos=None, con_facturas=None):
                    % desde_cfg.strftime('%Y/%m'))
     hasta_mes = op['hasta'].strftime('%Y/%m')
     libros = ['emitidas', 'recibidas'] if op['libros'] == 'ambos' else [op['libros']]
-    nombres = {s['nif']: s['nombre'] for s in cfg.get('sociedades') or []}
+    nombres = C.nombres(cfg)
     for nif in op['nifs'] or list(nombres):
         fila = ctl.get(nif)
         nom = nombres.get(nif, nif)
@@ -314,7 +308,7 @@ def _procedencia(wb, op, resumen, avs, cfg, ctl):
     INF._titulo(ws, 'Facturas del SII · %s a %s' % (op['texto_desde'], op['texto_hasta']),
                 'Extracción de lo descargado de la sede de la AEAT (libros registro del SII, solo consulta)',
                 'Importes en euros')
-    nombres = {s['nif']: s['nombre'] for s in cfg.get('sociedades') or []}
+    nombres = C.nombres(cfg)
     socs = op['nifs'] or list(nombres)
     descargas = sorted({(ctl.get(n) or {}).get('Rec_Fecha_Descarga', '') for n in socs} - {''})
     filas = [
@@ -347,12 +341,6 @@ def _procedencia(wb, op, resumen, avs, cfg, ctl):
     ws.append([None, INF._celda(ws, 'Las cifras son las registradas en el SII; no tienen por qué coincidir con lo '
                                     'declarado en los modelos de IVA (prorratas, regularizaciones, operaciones no '
                                     'deducibles…).', gris)])
-
-
-def _con_hora(ruta):
-    """El mismo nombre con la hora: para cuando el de ese nombre está abierto en Excel o no dice todo lo que se pidió."""
-    base, ext = os.path.splitext(ruta)
-    return '%s %s%s' % (base, datetime.now().strftime('%H%M%S'), ext)
 
 
 def extraer(cfg, op, ruta=None, al_paso=None):
@@ -413,7 +401,7 @@ def extraer(cfg, op, ruta=None, al_paso=None):
         if [firma(r) for r in leidos] != firmas:  # una descarga ha cambiado los CSV entre las dos lecturas
             raise ValueError('Los datos descargados han cambiado mientras se hacía el Excel (¿hay una descarga en '
                              'marcha?). Vuelve a intentarlo dentro de un momento.')
-        ruta = INF.guardar_libro(wb, ruta, otro_nombre=_con_hora)
+        ruta = INF.guardar_libro(wb, ruta, otro_nombre=INF.con_hora)
     except BaseException:
         INF.descartar_libro(wb)
         raise
@@ -459,7 +447,7 @@ def ruta_por_defecto(cfg, op):
     lo sustituye el de la misma petición. Si no cabe entero, se recorta y lleva la hora, para no sustituir a ninguno."""
     rutas = cfg.get('rutas') or {}
     d = rutas.get('informes') or os.path.join(cfg['carpeta_datos'], C.SUB_INFORMES)
-    nombres = {s['nif']: s['nombre'] for s in cfg.get('sociedades') or []}
+    nombres = C.nombres(cfg)
     socs = sorted({nombres.get(n) or n for n in op.get('nifs') or []})
     soc, busca, ver = ' + '.join(socs), (op.get('busca') or op.get('contraparte') or '').strip(), op.get('ver')
 
@@ -474,8 +462,8 @@ def ruta_por_defecto(cfg, op):
 
     entera = con(filtros(len(soc) + len(busca)))
     posibles = [entera] + [con(filtros(n)) for n in range(MAX_RUTA, -1, -1)] + [con()]  # cada vez más cortas
-    ruta = next((r for r in posibles if len(_con_hora(r)) <= MAX_RUTA), posibles[-1])
-    return ruta if ruta == entera else _con_hora(ruta)
+    ruta = next((r for r in posibles if len(INF.con_hora(r)) <= MAX_RUTA), posibles[-1])
+    return ruta if ruta == entera else INF.con_hora(ruta)
 
 
 # ------------------------------------------------------------------ preguntas

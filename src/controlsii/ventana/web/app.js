@@ -77,7 +77,7 @@ const ICONOS = {
   volver: 'm15 6-6 6 6 6',
   fuera: 'M8 6h10v10M18 6 6 18',
 };
-// [clave, texto, tipo]: vista (pantalla propia), flujo (preguntas), texto (solo lectura), accion
+// [clave, texto, tipo]: vista (pantalla propia), flujo (preguntas) o accion
 const MENU = [
   ['Trabajo', [['inicio', 'Inicio', 'vista'], ['descargar', 'Descargar de Hacienda', 'vista'],
                ['comparar', 'Comparar con mi contabilidad', 'vista'], ['intragrupo', 'Cruce intragrupo', 'vista']]],
@@ -106,7 +106,6 @@ const TITULOS = {
   actualizar: ['Actualizar', 'La versión que tienes y si hay una nueva'],
   ayuda: ['Ayuda', 'Cómo funciona el programa y qué dice la AEAT del SII'],
   problema: ['Enviar un problema', 'Prepara un correo con un informe del fallo, para que lo envíes tú'],
-  extraer: ['Excel por periodos', 'Las facturas del SII que te pidan'],
 };
 const ESTADOS = {  // estado del motor -> [texto, clase del punto]
   'OK': ['Correcta', 'p-ok'], 'NO ESTA EN EL SII': ['Fuera del SII', 'p-gris'], 'CON ERRORES': ['Con avisos', 'p-aviso'],
@@ -125,7 +124,7 @@ const TIPOS_INTRA = [
 ];
 
 const estado = {
-  vista: 'inicio', datos: null, panel: null, textos: {},
+  vista: 'inicio', datos: null, panel: null,
   descarga: descargaNueva(false),
   elegir: { modo: 'todas', marcadas: new Set() },  // qué sociedades descargar: todas o las marcadas (por NIF)
   flujo: null,  // {clave, html, spec, fin, ocupado}
@@ -250,7 +249,6 @@ async function ir(clave, tipo) {
   } else {
     estado.flujo = estado.flujo && estado.flujo.fin ? null : estado.flujo;
     estado.vista = clave;
-    if (tipo === 'texto') cargarTexto(clave);
     if (clave === 'inicio') cargarInicio();
     if (clave === 'descargar') cargarUltimo();
     if (clave === 'datos') prepararDatos();
@@ -382,6 +380,45 @@ function cargando(texto) {
 }
 
 function campo(props) { return el('input', Object.assign({ class: 'campo' }, props)); }
+// un mes o un año de un filtro (f), 'desde' o 'hasta'
+const campoPeriodo = (f, cual, alPulsar, mas) => campo(Object.assign({ value: f[cual], class: 'campo m', style: 'width: 120px', 'aria-label': mayuscula(cual),
+  oninput: (ev) => { f[cual] = ev.target.value; }, onkeydown: alPulsar }, mas));
+const opcionesSociedad = (o, nif) => [el('option', { value: '', text: 'Todas las sociedades' }), ...o.sociedades.map((s) => el('option', { value: s.nif, text: s.nombre, selected: nif === s.nif }))];
+// los botones de lo que se escribe en una pantalla; donde: su estado, que guarda lo escrito en «que»
+const guardarOCancelar = (donde, que, guardar) => el('div', { class: 'botones' }, el('button', { class: 'btn', disabled: !!donde.ocupado, onclick: guardar }, 'Guardar'),
+  el('button', { class: 'btn2', onclick: () => { donde[que] = null; pintar(); } }, 'Cancelar'));
+
+// algo que tarda o cambia lo guardado: mientras, los botones de esa pantalla no responden (donde: su estado). Devuelve la respuesta, o null si no se ha hecho
+async function pedir(donde, que, pide) {
+  if (donde.ocupado) return null;
+  donde.ocupado = que; pintar();
+  const r = await pide().catch(() => ({ ok: false, mensaje: 'Algo ha fallado y no se ha hecho. Cuéntamelo con «Enviar un problema»' }));
+  donde.ocupado = '';
+  if (r.ok) return r;
+  cs.aviso(r.mensaje); pintar();
+  return null;
+}
+
+// lo que se acaba de leer de los PDF de la AEAT: de qué meses o trimestres era y qué ficheros no han valido
+function lecturaPdf(donde, lineas) {
+  const l = donde.lectura;
+  return el('section', { class: 'tarjeta pila-8', 'aria-live': 'polite' }, el('div', { class: 'cab-tarjeta' }, el('h2', { text: l.leidos.length ? varios(l.leidos.length, 'PDF leído', 'PDF leídos') : 'No se ha podido leer ningún PDF' }),
+    el('button', { class: 'enlace', onclick: () => { donde.lectura = null; pintar(); } }, 'Cerrar')),
+    ...lineas.map((texto) => el('div', { class: 'explica' }, punto('p-ok'), el('div', { text: texto }))),
+    ...l.mal.map((x) => el('div', { class: 'explica' }, punto('p-mal'), el('div', { class: 'explica-texto' }, el('div', { text: x.fichero }), el('div', { class: 'nota', text: x.motivo })))));
+}
+
+// lo que enseñan las pantallas sale de lo descargado y de la configuración: cuando cambian se olvida, y cada una lo vuelve a pedir al entrar
+function olvidarDescargado() {
+  Object.assign(estado, { socs: null, dr: null });
+  estado.est.r = estado.intra.r = null;
+}
+function olvidarTodo() {
+  olvidarDescargado();
+  Object.assign(estado, { opciones: null, df: null, comp: null, panel: null, ultimo: null });
+  Object.assign(estado.intra, { desde: '', hasta: '' });
+  estado.est.f = estado.ayuda.g = null;
+}
 
 // barra apilada + leyenda que filtra. tipos: [[clave, texto, clase]], cuenta: {clave: n}. aparte: [clave, texto, n], un
 // filtro más que no entra en la barra ni en «Todas»
@@ -680,7 +717,7 @@ async function pasarAConsulta() {
   const r = await api().unirse_equipo(estado.datos.carpeta);
   if (!r.ok) { cs.aviso(r.mensaje); return; }
   cs.aviso('Este ordenador ya solo consulta: descarga ' + r.resumen.quien);
-  estado.opciones = null; estado.socs = null; estado.dr = null; estado.df = null; estado.comp = null; estado.intra.r = null; estado.panel = null; estado.ultimo = null;
+  olvidarTodo();
   await cargarInicio();
   pintar();
 }
@@ -774,7 +811,7 @@ cs.evento = (e) => {
   else if (t === 'fin_descarga') {
     d.corriendo = false; d.consolidando = false; d.html = e.html; d.ok = e.ok; d.fin = Date.now();
     for (const f of d.filas.values()) if (f.estado === 'curso') { f.estado = 'SIN TERMINAR'; f.paso = ''; }
-    estado.socs = null; estado.dr = null; estado.est.r = null;  // lo descargado ha cambiado
+    olvidarDescargado();
     cs.aviso(e.ok ? 'Descarga terminada' : 'La descarga ha terminado con problemas: mira el resultado');
     cargarInicio();
   }
@@ -902,7 +939,7 @@ function vistaDatos() {
     ...[['emitidas', 'Emitidas'], ['recibidas', 'Recibidas'], ['ambos', 'Las dos']].map(([k, t]) =>
       el('button', { class: 'seg', 'aria-pressed': f.libro === k ? 'true' : 'false', onclick: () => cambia('libro', k) }, t)));
   const soc = el('select', { class: 'campo', 'aria-label': 'Sociedad', style: 'width: 240px', onchange: (ev) => cambia('nif', ev.target.value) },
-    el('option', { value: '', text: 'Todas las sociedades' }), ...o.sociedades.map((s) => el('option', { value: s.nif, text: s.nombre, selected: f.nif === s.nif })));
+    ...opcionesSociedad(o, f.nif));
   const por = el('select', { class: 'campo', 'aria-label': 'Fecha por la que filtrar', style: 'width: 220px', onchange: (ev) => cambia('por', ev.target.value) },
     ...[['periodo', 'Por periodo de liquidación'], ['expedicion', 'Por fecha de expedición'], ['presentacion', 'Por registro en el SII']]
       .map(([k, t]) => el('option', { value: k, text: t, selected: f.por === k })));
@@ -910,8 +947,8 @@ function vistaDatos() {
     el('option', { value: '', text: 'Con cualquier estado' }), ...VER_DATOS.map(([grupo, xs]) => el('optgroup', { label: grupo },
       ...xs.map(([k, t]) => el('option', { value: k, text: t, selected: f.ver === k })))));
   const enter = (ev) => { if (ev.key === 'Enter') buscarDatos(); };
-  const desde = campo({ value: f.desde, class: 'campo m', style: 'width: 120px', 'aria-label': 'Desde', title: 'Un mes (2026/01), un día (15/01/2026) o un año', oninput: (ev) => { f.desde = ev.target.value; }, onkeydown: enter });
-  const hasta = campo({ value: f.hasta, class: 'campo m', style: 'width: 120px', 'aria-label': 'Hasta', oninput: (ev) => { f.hasta = ev.target.value; }, onkeydown: enter });
+  const desde = campoPeriodo(f, 'desde', enter, { title: 'Un mes (2026/01), un día (15/01/2026) o un año' });
+  const hasta = campoPeriodo(f, 'hasta', enter);
   const busca = campo({ value: f.busca, type: 'search', placeholder: 'Factura, NIF o nombre', style: 'flex: 1 1 200px; width: auto', 'aria-label': 'Buscar', oninput: (ev) => { f.busca = ev.target.value; }, onkeydown: enter });
   const filtros = el('div', { class: 'filtros' }, seg, soc, ver, por,
     el('span', { class: 'fechas' }, el('label', { class: 'rotulo' }, 'Desde', desde), el('label', { class: 'rotulo' }, 'Hasta', hasta)), busca,
@@ -1031,9 +1068,9 @@ function vistaEst() {
   if (!o || !f) return cargando('Preparando…');
   const enter = (ev) => { if (ev.key === 'Enter') cargarEst(); };
   const soc = el('select', { class: 'campo', 'aria-label': 'Sociedad', style: 'width: 240px', onchange: (ev) => { f.nif = ev.target.value; cargarEst(); } },
-    el('option', { value: '', text: 'Todas las sociedades' }), ...o.sociedades.map((s) => el('option', { value: s.nif, text: s.nombre, selected: f.nif === s.nif })));
-  const desde = campo({ value: f.desde, class: 'campo m', style: 'width: 120px', 'aria-label': 'Desde', title: 'Un mes (2026/01) o un año', oninput: (ev) => { f.desde = ev.target.value; }, onkeydown: enter });
-  const hasta = campo({ value: f.hasta, class: 'campo m', style: 'width: 120px', 'aria-label': 'Hasta', oninput: (ev) => { f.hasta = ev.target.value; }, onkeydown: enter });
+    ...opcionesSociedad(o, f.nif));
+  const desde = campoPeriodo(f, 'desde', enter, { title: 'Un mes (2026/01) o un año' });
+  const hasta = campoPeriodo(f, 'hasta', enter);
   const partes = [el('div', { class: 'filtros' }, soc, el('label', { class: 'rotulo' }, 'Desde', desde), el('label', { class: 'rotulo' }, 'Hasta', hasta),
     el('button', { class: 'btn2', onclick: cargarEst }, 'Ver'),
     el('span', { class: 'nota', text: 'Por periodo de liquidación del SII. Las anuladas no cuentan.' }))];
@@ -1222,8 +1259,7 @@ function vistaIntra() {
   const i = estado.intra;
   const enter = (ev) => { if (ev.key === 'Enter') cruzarIntra(); };
   const form = el('div', { class: 'tarjeta filtros' },
-    el('label', { class: 'rotulo' }, 'Desde', campo({ value: i.desde, class: 'campo m', style: 'width: 120px', oninput: (ev) => { i.desde = ev.target.value; }, onkeydown: enter })),
-    el('label', { class: 'rotulo' }, 'Hasta', campo({ value: i.hasta, class: 'campo m', style: 'width: 120px', oninput: (ev) => { i.hasta = ev.target.value; }, onkeydown: enter })),
+    el('label', { class: 'rotulo' }, 'Desde', campoPeriodo(i, 'desde', enter)), el('label', { class: 'rotulo' }, 'Hasta', campoPeriodo(i, 'hasta', enter)),
     el('button', { class: 'btn', disabled: i.cargando, onclick: cruzarIntra }, i.cargando ? 'Cruzando…' : 'Cruzar'),
     el('span', { class: 'nota', text: 'Por fecha de expedición. Usa lo ya descargado: no consulta a Hacienda.' }));
   const partes = [form];
@@ -1606,14 +1642,10 @@ async function cargarPres(mes, foco) {
   if (b && !b.disabled) b.focus();
 }
 
-// algo que tarda o cambia lo guardado: mientras, los botones no responden; al volver, la pantalla se pone al día
+// al volver, la pantalla se pone al día
 async function hacerPres(que, pide, alSalir) {
-  const P = estado.iva.pres;
-  if (P.ocupado) return;
-  P.ocupado = que; pintar();
-  const r = await pide().catch(() => ({ ok: false, mensaje: 'Algo ha fallado y no se ha hecho. Cuéntamelo con «Enviar un problema»' }));
-  P.ocupado = '';
-  if (!r.ok) { cs.aviso(r.mensaje); pintar(); return; }
+  const r = await pedir(estado.iva.pres, que, pide);
+  if (!r) return;
   if (alSalir) alSalir(r);
   await cargarPres();
 }
@@ -1702,7 +1734,7 @@ function datos303() {
         el('td', {}, el('input', { type: 'checkbox', checked: D[s.nif].redeme, 'aria-label': 'En el registro de devolución mensual, ' + s.nombre, onchange: (ev) => { D[s.nif].redeme = ev.target.checked; } })),
         el('td', {}, campoCuenta({ id: 'cuenta-' + s.nif, value: D[s.nif].cuenta, 'aria-label': 'Cuenta para devoluciones de ' + s.nombre, oninput: (ev) => { D[s.nif].cuenta = ev.target.value; } })), ...celdasActividad(s, D[s.nif].actividad)))))),
     el('div', { class: 'nota', text: 'REDEME: puede pedir la devolución cada mes. La cuenta solo hace falta si la AEAT tiene que devolver dinero, y se guarda con los demás datos del IVA. La actividad y el epígrafe solo van en el fichero de diciembre, con el volumen de operaciones del año.' }),
-    el('div', { class: 'botones' }, el('button', { class: 'btn', disabled: !!P.ocupado, onclick: guardar }, 'Guardar'), el('button', { class: 'btn2', onclick: () => { P.datos = null; pintar(); } }, 'Cancelar')));
+    guardarOCancelar(P, 'datos', guardar));
 }
 
 // sinDatos: lo que falta ya se dice arriba, una vez
@@ -1754,14 +1786,10 @@ function justificantePres(s) {
     el('div', { class: 'botones' }, el('button', { class: 'enlace', onclick: guardar }, 'Guardar'), el('button', { class: 'enlace', onclick: () => { P.just = null; pintar(); } }, 'Cancelar')));
 }
 
-// lo que se acaba de leer: de qué meses era y qué PDF no han valido
 function lecturaPres() {
-  const P = estado.iva.pres, l = P.lectura, meses = [...new Set(l.leidos.map((x) => x.mes))].sort(), n = (m, k) => l.leidos.filter((x) => x.mes === m && x.modelo === k).length;
+  const P = estado.iva.pres, l = P.lectura.leidos, meses = [...new Set(l.map((x) => x.mes))].sort(), n = (m, k) => l.filter((x) => x.mes === m && x.modelo === k).length;
   const cosas = (m) => { const xs = [...['322', '303'].map((k) => (n(m, k) ? varios(n(m, k), 'modelo ' + k, 'modelos ' + k) : '')), n(m, '353') ? 'el 353' : ''].filter(Boolean); return xs.length > 1 ? xs.slice(0, -1).join(', ') + ' y ' + xs[xs.length - 1] : xs[0]; };
-  return el('section', { class: 'tarjeta pila-8', 'aria-live': 'polite' }, el('div', { class: 'cab-tarjeta' }, el('h2', { text: l.leidos.length ? varios(l.leidos.length, 'PDF leído', 'PDF leídos') : 'No se ha podido leer ningún PDF' }),
-    el('button', { class: 'enlace', onclick: () => { P.lectura = null; pintar(); } }, 'Cerrar')),
-    ...meses.map((m) => el('div', { class: 'explica' }, punto('p-ok'), el('div', { text: mayuscula(mesLargo(m)) + ': ' + cosas(m) }))),
-    ...l.mal.map((x) => el('div', { class: 'explica' }, punto('p-mal'), el('div', { class: 'explica-texto' }, el('div', { text: x.fichero }), el('div', { class: 'nota', text: x.motivo })))));
+  return lecturaPdf(P, meses.map((m) => mayuscula(mesLargo(m)) + ': ' + cosas(m)));
 }
 
 // lo que piden los ficheros y no está en el libro: sale de los PDF ya presentados o se escribe
@@ -1790,7 +1818,7 @@ function datosPres() {
       el('tbody', {}, ...r.sociedades.map((s) => el('tr', {}, el('td', { text: s.nombre }), el('td', {}, s.dominante ? el('span', { class: 'nota', text: 'Es la dominante' }) : campo({ class: 'campo importe', inputmode: 'decimal', value: D.participacion[s.nif], 'aria-label': 'Participación en ' + s.nombre, oninput: (ev) => { D.participacion[s.nif] = ev.target.value; } })),
         ...celdasActividad(s, D.actividad[s.nif])))))),
     el('div', { class: 'nota', text: 'La cuenta solo hace falta si pedís la devolución. La actividad y el epígrafe solo van en el fichero de diciembre, que lleva el volumen de operaciones del año.' }),
-    el('div', { class: 'botones' }, el('button', { class: 'btn', disabled: !!P.ocupado, onclick: guardar }, 'Guardar'), el('button', { class: 'btn2', onclick: () => { P.datos = null; pintar(); } }, 'Cancelar')));
+    guardarOCancelar(P, 'datos', guardar));
 }
 
 // ---- las cuotas a compensar, en el 353 y en el 303: de dónde salen las de meses anteriores, y cambiarlas. o: {origen, pendientes, falta: qué se dice si no se
@@ -2035,14 +2063,10 @@ async function sociedad349(nif, periodo, sigue) {
   Object.assign(U, { ficha: f, abierta: r && r.ok ? pide349(y) : null, facturas: r }); pintar();
 }
 
-// algo que tarda o cambia lo guardado: mientras, los botones no responden; al volver, la pantalla se pone al día y el foco, donde estaba
+// al volver, la pantalla se pone al día y el foco, donde estaba
 async function hacer349(que, pide, alSalir, foco) {
-  const U = estado.ue;
-  if (U.ocupado) return;
-  U.ocupado = que; pintar();
-  const r = await pide().catch(() => ({ ok: false, mensaje: 'Algo ha fallado y no se ha hecho. Cuéntamelo con «Enviar un problema»' }));
-  U.ocupado = '';
-  if (!r.ok) { cs.aviso(r.mensaje); pintar(); return; }
+  const U = estado.ue, r = await pedir(U, que, pide);
+  if (!r) return;
   if (alSalir) alSalir(r);
   await (U.que === 'sociedad' ? sociedad349(U.nif, U.periodo, true) : cargar349());
   const b = foco && document.querySelector(foco);
@@ -2132,15 +2156,12 @@ function contacto349() {
   const dato = (t, k, mas) => el('label', { class: 'campo-r', style: 'flex: 0 1 ' + (k === 'nombre' ? 320 : 160) + 'px' }, el('span', { class: 'etiqueta', text: t }), campo(Object.assign({ value: D[k], oninput: (ev) => { D[k] = ev.target.value; }, onkeydown: (ev) => { if (ev.key === 'Enter') guardar(); } }, mas)));
   return el('section', { class: 'tarjeta pila', id: 'ue-contacto' }, el('div', { class: 'pila-8' }, el('h2', { text: 'Persona de contacto' }), el('div', { class: 'nota', text: 'Con quién puede hablar la AEAT. Va en todos los ficheros. En blanco, la del último PDF que hayas añadido.' })),
     el('div', { class: 'fila-datos' }, dato('Apellidos y nombre', 'nombre', { maxlength: '40' }), dato('Teléfono', 'telefono', { inputmode: 'tel', maxlength: '16', class: 'campo m' })),
-    el('div', { class: 'botones' }, el('button', { class: 'btn', disabled: !!U.ocupado, onclick: guardar }, 'Guardar'), el('button', { class: 'btn2', onclick: () => { U.contacto = null; pintar(); } }, 'Cancelar')));
+    guardarOCancelar(U, 'contacto', guardar));
 }
 
 function lectura349() {
-  const U = estado.ue, l = U.lectura, ps = [...new Set(l.leidos.map((x) => x.periodo))].sort(), texto = (p) => (p.endsWith('T') ? p[5] + '.º trimestre de ' + p.slice(0, 4) : mayuscula(mesLargo(p)));
-  return el('section', { class: 'tarjeta pila-8', 'aria-live': 'polite' }, el('div', { class: 'cab-tarjeta' }, el('h2', { text: l.leidos.length ? varios(l.leidos.length, 'PDF leído', 'PDF leídos') : 'No se ha podido leer ningún PDF' }),
-    el('button', { class: 'enlace', onclick: () => { U.lectura = null; pintar(); } }, 'Cerrar')),
-    ...ps.map((p) => el('div', { class: 'explica' }, punto('p-ok'), el('div', { text: texto(p) + ': ' + varios(l.leidos.filter((x) => x.periodo === p).length, 'modelo 349', 'modelos 349') }))),
-    ...l.mal.map((x) => el('div', { class: 'explica' }, punto('p-mal'), el('div', { class: 'explica-texto' }, el('div', { text: x.fichero }), el('div', { class: 'nota', text: x.motivo })))));
+  const U = estado.ue, l = U.lectura.leidos, texto = (p) => (p.endsWith('T') ? p[5] + '.º trimestre de ' + p.slice(0, 4) : mayuscula(mesLargo(p)));
+  return lecturaPdf(U, [...new Set(l.map((x) => x.periodo))].sort().map((p) => texto(p) + ': ' + varios(l.filter((x) => x.periodo === p).length, 'modelo 349', 'modelos 349')));
 }
 
 // ---- el 349 de una sociedad: sus operadores como en el modelo, con lo que se presentó si no es lo mismo; lo que se queda fuera y los abonos
@@ -3028,7 +3049,7 @@ async function guardarConfig() {
   k.guardando = false;
   if (!r.ok) { cs.aviso(r.mensaje); pintar(); return; }
   k.hecho = r;
-  estado.opciones = null; estado.socs = null; estado.dr = null; estado.df = null; estado.comp = null; estado.intra.r = null; estado.panel = null; estado.ultimo = null; estado.textos = {}; estado.ayuda.g = null;
+  olvidarTodo();
   cargarInicio();
   pintar();
 }
@@ -3090,7 +3111,7 @@ function vistaUnirse(k) {
     q.uniendo = false;
     if (!r.ok) { cs.aviso(r.mensaje); pintar(); return; }
     k.hecho = { equipo: true, resumen: r.resumen };
-    estado.opciones = null; estado.socs = null; estado.dr = null; estado.df = null; estado.comp = null; estado.intra.r = null; estado.panel = null; estado.ultimo = null; estado.textos = {}; estado.ayuda.g = null;
+    olvidarTodo();
     cargarInicio();
     pintar();
   };
@@ -3188,7 +3209,6 @@ cs.flujo = (m) => {
   else if (m.tipo === 'fin') {
     f.spec = null; f.ocupado = false; f.fin = m.estado; cargarInicio();
     if (f.clave === 'comparar') estado.comp = null;
-    if (f.clave === 'configurar') { estado.opciones = null; estado.socs = null; estado.dr = null; estado.df = null; }
   }
   if (estado.vista === 'flujo') { pintar(); enfocar(); return; }
   // sigue por detrás mientras se mira otra pantalla: avisa cuando termina o cuando pregunta algo
@@ -3277,13 +3297,6 @@ function formulario(s) {
     caja.append(el('div', { class: 'botones' }, el('button', { class: 'btn', 'data-foco': true, onclick: () => responder(null) }, 'Continuar'), cancelarBtn));
   }
   return caja;
-}
-
-// ------------------------------------------------------------------ textos de solo lectura
-async function cargarTexto(clave) {
-  if (estado.textos[clave]) return;
-  estado.textos[clave] = await api().texto(clave);
-  if (estado.vista === clave) pintar();
 }
 
 // ------------------------------------------------------------------ ayuda

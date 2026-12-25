@@ -16,6 +16,7 @@ from rich.text import Text
 from controlsii import __version__
 from controlsii import config as C
 from controlsii import faq_sii, sanciones, ui
+from controlsii.faq_sii import tabla
 from controlsii.sistema import abrir
 
 GUIA = 'https://github.com/alvarovillasclaras/control-sii#readme'
@@ -37,10 +38,6 @@ def _rutas(cfg):
 def _tema(clave, titulo, resumen, bloques, ir=None):
     """ir: [opción del menú, tipo] para el botón que la abre desde la ayuda."""
     return {'clave': clave, 'titulo': titulo, 'resumen': resumen, 'bloques': [list(b) for b in bloques], 'ir': ir}
-
-
-def _tabla(columnas, *filas):
-    return ('tabla', {'columnas': list(columnas), 'filas': [list(f) for f in filas]})
 
 
 def guia(cfg):
@@ -113,7 +110,7 @@ def guia(cfg):
                       'por el día en que llegaron al SII, sean del mes que sean.'),
                 ('h', 'Las sociedades y sus doce meses'),
                 ('p', 'Cada fila es una sociedad y cada casilla, uno de los últimos doce meses:'),
-                _tabla(['Casilla', 'Qué quiere decir'],
+                tabla(['Casilla', 'Qué quiere decir'],
                        ['Descargado', 'ya tienes de Hacienda lo registrado en el SII ese mes'],
                        ['Último cerrado', 'el último mes que ya no cambia: un mes se cierra el día 16 del siguiente'],
                        ['Falta', 'el mes ya se ha cerrado, pero falta descargarlo'],
@@ -145,7 +142,7 @@ def guia(cfg):
                       'por qué sociedad va, y el título de la ventana también lo dice, así que se ve en la barra de tareas '
                       'aunque la minimices. No cierres la ventana hasta que termine.'),
                 ('h', 'Cómo termina cada sociedad'),
-                _tabla(['Estado', 'Qué quiere decir'],
+                tabla(['Estado', 'Qué quiere decir'],
                        ['Correcta', 'se ha descargado todo lo pendiente'],
                        ['Con avisos', 'se ha descargado, pero algún mes dio error o un Excel estaba abierto'],
                        ['Fuera del SII', 'la AEAT dice que no está dada de alta en el SII, así que no se descarga'],
@@ -172,7 +169,7 @@ def guia(cfg):
                       'saber qué es cada una: vale aunque tu programa llame «Factura» a la del proveedor, o aunque una '
                       'sociedad tenga allí otro nombre. También te lo enseña para que lo confirmes.'),
                 ('h', 'El resultado'),
-                _tabla(['Resultado', 'Qué quiere decir'],
+                tabla(['Resultado', 'Qué quiere decir'],
                        ['Correcta', 'está en el SII con los mismos importes (con 2 céntimos de margen)'],
                        ['Importe distinto', 'está en el SII, pero la cuota o el total no coinciden: el detalle dice qué tiene cada '
                                             'uno y la diferencia'],
@@ -212,7 +209,7 @@ def guia(cfg):
                 ('p', 'Elige desde y hasta (por fecha de expedición) y pulsa **Cruzar**. Usa lo ya descargado: no '
                       'consulta a Hacienda. Empareja por número de factura, sin espacios, signos ni ceros a la izquierda; '
                       'lo que no casa así lo intenta casar por fecha e importe.'),
-                _tabla(['Resultado', 'Qué quiere decir'],
+                tabla(['Resultado', 'Qué quiere decir'],
                        ['Cuadra', 'la emitida y la recibida coinciden'],
                        ['Importe distinto', 'casan por número, pero no por importe'],
                        ['Fecha distinta', 'casan por número, pero no por fecha'],
@@ -280,7 +277,7 @@ def guia(cfg):
                            'hace falta la cuenta (IBAN) del grupo, que va en el fichero: se escribe en «Datos del grupo».',
                            '**Añade también el PDF del 353**: en «Ver el 353» se compara con los 322, sociedad a sociedad.']),
                 ('h', 'Qué dice la comprobación'),
-                _tabla(['Dice', 'Qué significa'],
+                tabla(['Dice', 'Qué significa'],
                        ['Igual que lo calculado', 'coinciden todas las casillas, vaya cada tipo de IVA en la fila que vaya'],
                        ['Mismo resultado, con importes distintos', 'se paga lo mismo: cambia una casilla informativa o un importe va '
                                                                   'en otra'],
@@ -351,7 +348,7 @@ def guia(cfg):
                       'códigos. Aquí ves qué ha entendido Control SII del tuyo y corriges lo que no sea. Vale para el IVA del mes '
                       'y para comparar con el SII.'),
                 ('nota', '**Beta**: esta pantalla está en desarrollo y puede cambiar.'),
-                _tabla(['Parte', 'Qué se dice'],
+                tabla(['Parte', 'Qué se dice'],
                        ['Códigos de IVA', 'a qué casillas del modelo va cada código de tu programa'],
                        ['Columnas', 'qué columna es cada dato, en cuál está el código de IVA y cuál marca las facturas que no se envían '
                                     'al SII'],
@@ -383,7 +380,7 @@ def guia(cfg):
                            '**Añade los PDF que da la AEAT.** Sirven para comprobar, operador a operador, que se presentó lo calculado. '
                            'De ellos sale también la persona de contacto, que va en el fichero.']),
                 ('h', 'Las claves'),
-                _tabla(['Clave', 'Qué es'], ['E', 'ventas de bienes'], ['S', 'servicios que prestas'], ['A', 'compras de bienes'],
+                tabla(['Clave', 'Qué es'], ['E', 'ventas de bienes'], ['S', 'servicios que prestas'], ['A', 'compras de bienes'],
                        ['I', 'servicios que recibes']),
                 ('p', 'El 322 y el 303 suman juntos los bienes y los servicios, así que tus códigos de IVA pueden no distinguirlos. En las '
                       'ventas se mira cómo está cada factura en el SII y, en las compras, el nombre del código. Si un operador no es lo '
@@ -495,7 +492,7 @@ def guia(cfg):
                 ('nota', 'Es orientativo: es lo que saldría si Hacienda sancionara todos los retrasos.')],
                 ir=['sanciones', 'vista']),
             _tema('sociedades', 'Sociedades y certificados', 'Qué certificado usa cada sociedad y hasta cuándo vale', [
-                _tabla(['Estado', 'Qué quiere decir'],
+                tabla(['Estado', 'Qué quiere decir'],
                        ['Vale hasta', 'el certificado está vigente'],
                        ['Caduca en N días', 'caduca en 30 días o menos: renuévalo a tiempo'],
                        ['Caducado', 'ya no vale: esa sociedad no se descarga hasta que pongas uno nuevo'],
@@ -597,7 +594,7 @@ def guia(cfg):
                 ('p', 'Te enseña el informe entero y, si quieres, lo abre en tu correo (en Outlook, con el informe adjunto). '
                       'Nada sale de tu ordenador hasta que pulses «Enviar».')], ir=['problema', 'flujo']),
             _tema('carpetas', 'Dónde está cada cosa', 'Las carpetas de este ordenador', [
-                _tabla(['Qué', 'Dónde'],
+                tabla(['Qué', 'Dónde'],
                        ['Descargas del SII', '`%s`' % r['descargas']],
                        ['Libros contables', '`%s`' % r['libros']],
                        ['Informes', '`%s`' % r['informes']],
@@ -610,7 +607,7 @@ def guia(cfg):
                 ('p', 'El índice es solo de este ordenador: si lo borras, se rehace la próxima vez que abras «Datos '
                       'descargados», «Estadísticas» o el cruce intragrupo.')], ir=['carpeta', 'accion']),
             _tema('teclado', 'Teclado', 'Para hacerlo todo sin ratón', [
-                _tabla(['Tecla', 'Qué hace'],
+                tabla(['Tecla', 'Qué hace'],
                        ['[[Tab]] y [[Mayús]] + [[Tab]]', 'pasa al siguiente control o vuelve al anterior'],
                        ['[[Intro]]', 'acepta la respuesta o pulsa el botón marcado'],
                        ['[[Ctrl]] + [[Intro]]', 'acepta en un cuadro de texto grande'],

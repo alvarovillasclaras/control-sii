@@ -7,7 +7,6 @@ recoge lo que pintan y les contesta cada pregunta con un formulario (campo, boto
 """
 import argparse
 import glob
-import io
 import os
 import queue
 import time
@@ -252,19 +251,6 @@ class AvisoFormulario(Message):
         self.que, self.args = que, args
 
 
-class _Bufer(io.StringIO):
-    """Búfer de la página del formulario: avisa al escribir, para enseñar el avance mientras el flujo trabaja."""
-
-    def __init__(self, al_escribir):
-        super().__init__()
-        self._al_escribir = al_escribir
-
-    def write(self, s):
-        n = super().write(s)
-        self._al_escribir()
-        return n
-
-
 class Puente:
     """Hace de consola para un flujo con preguntas que corre en otro hilo. Lo que pinta entre una pregunta y la
     siguiente forma una «página»; el último título (o paso) encabeza las páginas siguientes. Cada pregunta se
@@ -281,7 +267,7 @@ class Puente:
         self._cab_pagina = ''  # títulos de esta página llegados antes de cualquier texto
         self._ultima = ''      # última página enseñada con una pregunta
         self._aviso = 0.0
-        self.consola = ui.consola_texto(ancho, _Bufer(self._al_escribir))
+        self.consola = ui.consola_texto(ancho, ui.Bufer(self._al_escribir))
 
     # ---- página
     def _cuerpo(self):

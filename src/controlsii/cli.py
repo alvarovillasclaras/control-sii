@@ -9,6 +9,7 @@ from controlsii import config as C
 from controlsii import programar as P
 from controlsii import ui
 from controlsii.sistema import abrir
+from controlsii.textos import dia_y_hora, euros
 
 
 def _cfg_o_asistente():
@@ -94,10 +95,6 @@ def cmd_cruzar(a):
     return comparar.ejecutar(cfg, programada=getattr(a, 'programada', False))
 
 
-def _eur(x):
-    return f'{x:,.2f}'.replace(',', '_').replace('.', ',').replace('_', '.') + ' €'
-
-
 def cmd_extraer(a):
     """Excel con las facturas del SII de unos periodos (auditoría, inspección). Con --desde no pregunta nada."""
     from controlsii import extraer as X
@@ -141,7 +138,7 @@ def cmd_extraer(a):
             ui.info(x)
         return 0
     ui.ok('Excel guardado: %d facturas' % sum(v['n'] for v in res.values()))
-    ui.campos([(lib.capitalize(), f'{v["n"]}  [grey62]· base {_eur(v["base"])} · IVA {_eur(v["cuota"])}[/]')
+    ui.campos([(lib.capitalize(), f'{v["n"]}  [grey62]· base {euros(v["base"])} · IVA {euros(v["cuota"])}[/]')
                for lib, v in res.items()] + [('Fichero', ui.escape(ruta))])
     if avs:
         ui.texto()
@@ -194,7 +191,7 @@ def cmd_intragrupo(a):
     if peores:
         ui.texto()
         ui.texto('[bold]Parejas con más diferencia de base[/] (emitido − recibido):')
-        ui.tabla(['Emisor', 'Receptor', 'Diferencia'], [[ui.escape(f[0]), ui.escape(f[1]), _eur(f[6])] for f in peores],
+        ui.tabla(['Emisor', 'Receptor', 'Diferencia'], [[ui.escape(f[0]), ui.escape(f[1]), euros(f[6])] for f in peores],
                  justificar={2: 'right'})
     if not desde and ui.si_no('¿Abro el Excel?', True):
         X.abrir(ruta)
@@ -282,16 +279,12 @@ def cmd_estado(a):
 
 def _ultima_descarga(cfg):
     """Una línea con el resultado de la última descarga (logs/ultimo_resultado.json)."""
-    import json
     from controlsii import descarga
-    try:
-        with open(descarga.ruta_resultado(cfg), encoding='utf-8-sig') as f:
-            res = json.load(f)
-    except (OSError, ValueError):
+    res = C.leer_json(descarga.ruta_resultado(cfg))
+    if not res:
         return '[grey62]ninguna todavía[/]'
     socs = res.get('sociedades') or []
-    fecha = str(res.get('fecha') or '')
-    cuando = f'{fecha[8:10]}/{fecha[5:7]}/{fecha[:4]} {fecha[11:16]}'
+    cuando = dia_y_hora(res.get('fecha'))
     if res.get('detenida'):
         return f'{cuando}  [red]✗ detenida[/] [grey62]· sin conexión segura con la AEAT ·[/] {descarga.recuento(socs)}'
     if res.get('error_general'):
@@ -342,7 +335,7 @@ def menu(clasico=False):
     if _pantalla_completa(clasico):  # si aún no está configurado, la pantalla completa abre el asistente
         from controlsii import tui
         return tui.ejecutar()
-    cfg = _cfg_o_asistente()
+    _cfg_o_asistente()
     opciones = [
         ('Descargar de Hacienda ahora', lambda: cmd_descargar(argparse.Namespace(nif=None, todo=False, programada=False))),
         ('Comparar con mi contabilidad', lambda: cmd_cruzar(argparse.Namespace(programada=False))),

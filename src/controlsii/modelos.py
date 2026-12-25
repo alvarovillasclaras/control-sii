@@ -14,6 +14,8 @@ import unicodedata
 from collections import defaultdict
 from decimal import Decimal
 
+from controlsii.textos import euros
+
 PRIMER_ANIO = 2026  # antes, el 322 tenía otro diseño
 MAX_DEPENDIENTES = 20  # las que caben en la página del 353
 CODIGO = 'iso-8859-1'  # la codificación que lee la AEAT
@@ -105,7 +107,7 @@ def _cifras(valor, largo, que, nombre):
 
 
 def _euros(x):
-    return '{:,.2f}'.format(Decimal(x)).replace(',', ' ').replace('.', ',').replace(' ', '.').replace('-', '−') + ' €'
+    return euros(Decimal(x)).replace('-', '−')
 
 
 def _pagina(pagina, datos, casillas):

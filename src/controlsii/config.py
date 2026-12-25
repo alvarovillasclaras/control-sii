@@ -6,7 +6,6 @@ import re
 import time
 
 DIR_APP = os.path.join(os.environ.get('APPDATA') or os.path.expanduser('~'), 'ControlSII')
-DIR_TRABAJO = os.path.join(os.environ.get('LOCALAPPDATA') or DIR_APP, 'ControlSII', 'trabajo')
 # el índice de las facturas (indice.py): local y de cada usuario, nunca en OneDrive ni en una carpeta compartida
 DIR_INDICE = os.path.join(os.environ.get('LOCALAPPDATA') or DIR_APP, 'ControlSII', 'indice')
 
@@ -115,12 +114,31 @@ def nif_anteriores(cfg):
     return out
 
 
-def guardar(cfg):
-    os.makedirs(os.path.dirname(ruta_config()), exist_ok=True)
-    tmp = tmp_junto(ruta_config())
+def leer_json(ruta):
+    """Lo que hay en un JSON, o None si no está o no se puede leer."""
+    try:
+        with open(ruta, encoding='utf-8-sig') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def escribir_json(ruta, datos):
+    """Guarda un JSON de una vez: si se corta a medias (se apaga el ordenador, se llena el disco), queda el de antes."""
+    os.makedirs(os.path.dirname(ruta), exist_ok=True)
+    tmp = tmp_junto(ruta)
     with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump(cfg, f, ensure_ascii=False, indent=2)
-    reemplazar(tmp, ruta_config())
+        json.dump(datos, f, ensure_ascii=False, indent=2, default=str)
+    reemplazar(tmp, ruta)
+
+
+def guardar(cfg):
+    escribir_json(ruta_config(), cfg)
+
+
+def nombres(cfg):
+    """{NIF: nombre} de las sociedades."""
+    return {s['nif']: s['nombre'] for s in cfg.get('sociedades') or []}
 
 
 def es_carpeta_descargas(ruta):

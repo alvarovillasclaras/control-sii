@@ -14,7 +14,9 @@ import os
 import sys
 from datetime import datetime
 
+from controlsii import config as C
 from controlsii import equipo as E
+from controlsii.textos import dia
 
 MOTOR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'motor')
 if MOTOR not in sys.path:
@@ -52,15 +54,11 @@ def clave_proveedor(p):
 
 
 # ------------------------------------------------------------------ leer y marcar
-def _ruta(cfg):
-    return os.path.join(E.carpeta(cfg), FICHERO)
-
-
 def leer(cfg):
     """Las marcas: {clave: {cuando, usuario, nota…}}. Si no hay ninguna, {}. Si el fichero está pero no se puede leer,
     OSError o ValueError: así nunca se escribe encima de unas marcas que no se han visto."""
     try:
-        with open(_ruta(cfg), encoding='utf-8-sig') as f:
+        with open(E.ruta(cfg, FICHERO), encoding='utf-8-sig') as f:
             d = json.load(f)
     except FileNotFoundError:
         return {}
@@ -95,20 +93,14 @@ def marcar(cfg, cruce, claves, si=True, nota=None):
                 m['nota'] = ' '.join(str(nota).split())[:MAX_NOTA]
             n += 1
     if n:
-        os.makedirs(E.carpeta(cfg), exist_ok=True)
-        E._escribir(_ruta(cfg), {'version': 1, 'facturas': actuales})
+        C.escribir_json(E.ruta(cfg, FICHERO), {'version': 1, 'facturas': actuales})
     return n
 
 
 # ------------------------------------------------------------------ la comparación sin lo revisado
-def _dia(m):
-    f = str(m.get('cuando') or '')
-    return '%s/%s/%s' % (f[8:10], f[5:7], f[:4]) if len(f) >= 10 else ''
-
-
 def texto(m):
     """La marca en una línea, para el Excel: la fecha y la nota."""
-    return ' · '.join(x for x in (_dia(m), m.get('nota')) if x) if m else ''
+    return ' · '.join(x for x in (dia(m.get('cuando')), m.get('nota')) if x) if m else ''
 
 
 def aplicar(cruce, marcas):
@@ -128,7 +120,7 @@ def aplicar(cruce, marcas):
         k = x.get('clave') or ''
         m, x = marcas.get(k), dict(x)
         if m is not None:
-            x['revisada'] = {'fecha': _dia(m), 'nota': m.get('nota') or '', 'usuario': m.get('usuario') or ''}
+            x['revisada'] = {'fecha': dia(m.get('cuando')), 'nota': m.get('nota') or '', 'usuario': m.get('usuario') or ''}
             tipo = x.get('tipo')
             d['revisadas'][tipo] = d['revisadas'].get(tipo, 0) + 1
             if t.get(tipo):
@@ -136,7 +128,7 @@ def aplicar(cruce, marcas):
             if tipo == 'proveedores_no_tenemos' and t.get('importe_proveedores_no_tenemos'):
                 t['importe_proveedores_no_tenemos'] = round(t['importe_proveedores_no_tenemos'] - (x.get('total') or 0), 2)
         elif k.rpartition('#')[0] in antes:
-            x['cambio'] = _dia(antes[k.rpartition('#')[0]])
+            x['cambio'] = dia(antes[k.rpartition('#')[0]].get('cuando'))
         d['incidencias'].append(x)
     return d
 

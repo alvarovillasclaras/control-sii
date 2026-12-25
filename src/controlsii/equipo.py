@@ -22,7 +22,6 @@ Los ordenadores de consulta (configuración con «modo»: «consulta») leen de 
 SII_Sociedades.csv de la carpeta y no descargan, no programan nada ni comparan. Sus Excel van a su carpeta Documentos,
 para no escribir en la compartida.
 """
-import json
 import os
 import threading
 from datetime import date, datetime
@@ -49,6 +48,11 @@ def carpeta(cfg):
     return os.path.join((cfg or {}).get('carpeta_datos') or '', CARPETA)
 
 
+def ruta(cfg, nombre):
+    """La de uno de los ficheros que se comparten."""
+    return os.path.join(carpeta(cfg), nombre)
+
+
 def _ahora():
     return datetime.now()
 
@@ -65,20 +69,9 @@ def texto_quien(info):
     return d.get('usuario') or d.get('pc') or 'el ordenador que descarga'
 
 
-def _escribir(ruta, datos):
-    tmp = C.tmp_junto(ruta)
-    with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump(datos, f, ensure_ascii=False, indent=1, default=str)
-    C.reemplazar(tmp, ruta)
-
-
 def leer(cfg, nombre):
-    try:
-        with open(os.path.join(carpeta(cfg), nombre), encoding='utf-8-sig') as f:
-            d = json.load(f)
-        return d if isinstance(d, dict) else None
-    except (OSError, ValueError):
-        return None
+    d = C.leer_json(ruta(cfg, nombre))
+    return d if isinstance(d, dict) else None
 
 
 def _listar_certificados():
@@ -130,16 +123,16 @@ def publicar(cfg, resultado=None, cruce=None, certs=None):
             with open(leeme, 'w', encoding='utf-8') as f:
                 f.write(LEEME)
         previo = leer(cfg, EQUIPO) or {}
-        _escribir(os.path.join(d, EQUIPO), {
+        C.escribir_json(os.path.join(d, EQUIPO), {
             'version': 1, 'descarga': quien(), 'actualizado': datetime.now().isoformat(timespec='seconds'),
             'programacion': cfg.get('programacion') or {'frecuencia': 'manual'}, 'desde': cfg.get('desde'),
             'certificados': (previo.get('certificados') or {}) if certs is False else _certificados(cfg, certs)})
         if resultado is not None:
-            _escribir(os.path.join(d, RESULTADO), {k: v for k, v in resultado.items() if k not in ('base', 'log')})
+            C.escribir_json(os.path.join(d, RESULTADO), {k: v for k, v in resultado.items() if k not in ('base', 'log')})
         if cruce is not None:
             c = dict(cruce)
             c['excel'] = _relativa(cfg, c.get('excel'))
-            _escribir(os.path.join(d, CRUCE), c)
+            C.escribir_json(os.path.join(d, CRUCE), c)
         return True
     except Exception:  # noqa: BLE001 - publicar nunca puede tumbar una descarga o una comparación
         return False
@@ -221,7 +214,7 @@ class _Descargando:
 
     def _latir(self):
         self.datos['latido'] = _ahora().isoformat(timespec='seconds')
-        _escribir(self.ruta, self.datos)
+        C.escribir_json(self.ruta, self.datos)
 
     def _bucle(self):
         while not self.fin.wait(LATIDO):

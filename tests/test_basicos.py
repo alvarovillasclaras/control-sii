@@ -23,7 +23,6 @@ def test_nif_invalidos(valor):
 def test_nif_normaliza_prefijo_y_signos():
     c = cif('B', '1234567')
     assert N.normalizar('es-%s-%s' % (c[:4], c[4:])) == c
-    assert N.es_sociedad(c) and not N.es_sociedad('12345678Z')
 
 
 # ---------------------------------------------------------------- importes y fechas

@@ -1,8 +1,7 @@
 """Excel del cruce SII ↔ contabilidad y resumen en JSON."""
-import json
 import os
 from collections import Counter, OrderedDict, defaultdict
-from datetime import date
+from datetime import date, datetime
 
 from openpyxl import Workbook
 from openpyxl.cell import Cell
@@ -285,6 +284,16 @@ def escribir(ruta, res, solo_sii, prov, sociedades, ficheros, cobertura, hoy, ma
     guardar_libro(wb, ruta)
 
 
+def con_hora(ruta):
+    """El mismo nombre con la hora: para cuando el de ese nombre está abierto en Excel o no dice todo lo que se pidió."""
+    base, ext = os.path.splitext(ruta)
+    return '%s %s%s' % (base, datetime.now().strftime('%H%M%S'), ext)
+
+
+def otra_copia(ruta):
+    return '%s (otra copia)%s' % os.path.splitext(ruta)
+
+
 def guardar_libro(wb, ruta, otro_nombre=None):
     """Guarda el Excel de una vez: primero en un temporal que OneDrive no sube y luego en su sitio. En una carpeta
     compartida nadie ve un informe a medias. Si el de ese nombre está abierto en Excel: con otro_nombre (función que
@@ -368,6 +377,5 @@ def resumen_json(ruta, res, solo_sii, prov, sociedades, ficheros, hoy, excel, ma
                         detalle='El proveedor la ha declarado y no está ni en el SII ni en el libro',
                         clave=R.clave_proveedor(p)) for p in faltan], 500, marcas)
         + [del_libro(r) for r in res if r['resultado'] == EXCLUIDA][:500])  # no hay nada que revisar: solo para saber cuáles son
-    with open(ruta, 'w', encoding='utf-8') as fh:
-        json.dump(d, fh, ensure_ascii=False, indent=1, default=str)
+    C.escribir_json(ruta, d)
     return d

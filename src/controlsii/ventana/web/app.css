@@ -106,21 +106,19 @@ button.casilla:hover { outline: 2px solid var(--tinta); outline-offset: 1px; }
 .casilla.anio, .iniciales .anio { margin-left: 8px; }  /* aquí cambia el año */
 .iniciales { display: flex; gap: 4px; font: 11px var(--mono); color: var(--texto-3); }
 .iniciales span { width: 16px; text-align: center; }
-.leyenda { display: flex; flex-wrap: wrap; gap: 16px; font-size: 12px; color: var(--texto-3); }
-.leyenda span { display: inline-flex; align-items: center; gap: 8px; }
+.leyenda { display: flex; flex-wrap: wrap; gap: 16px; font-size: 12px; color: var(--texto-2); }
+.leyenda span { display: inline-flex; align-items: center; gap: 6px; }
 .leyenda .casilla { width: 12px; height: 12px; border-radius: 3px; }
 
 /* tablas */
 .tabla { width: 100%; border-collapse: separate; border-spacing: 0; overflow: clip; border-radius: 12px; background: var(--tarjeta);
-  box-shadow: inset 0 0 0 1px var(--linea); }
+  box-shadow: inset 0 0 0 1px var(--linea); font-size: 13px; }
 .tabla th { font-weight: 400; color: var(--texto-3); text-align: left; font-size: 12px; height: 36px; padding: 0 16px;
   border-bottom: 1px solid var(--linea); }
-.tabla td { padding: 12px 16px; border-bottom: 1px solid var(--linea-suave); vertical-align: top; }
+.tabla td { padding: 12px 16px; border-bottom: 1px solid var(--linea-suave); vertical-align: top; line-height: 18px; }
 .tabla tbody tr:last-child td { border-bottom: 0; }
 .tabla td.num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .tabla td.num, .tabla td.m, .tabla .estado { white-space: nowrap; }
-.tabla { font-size: 13px; }
-.tabla td { line-height: 18px; }
 .punto { display: inline-block; width: 8px; height: 8px; border-radius: 4px; margin-right: 8px; flex: none; }
 .estado { display: inline-flex; align-items: center; white-space: nowrap; }
 .p-ok { background: var(--ok); } .p-aviso { background: var(--aviso); } .p-mal { background: var(--mal); }
@@ -538,8 +536,6 @@ h3 { margin: 8px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; }
 .dos-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px 32px; align-items: start; }
 .pila-8 { display: flex; flex-direction: column; gap: 8px; }
 .cab-tarjeta { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
-.leyenda { display: flex; gap: 16px; font-size: 12px; color: var(--texto-2); }
-.leyenda span { display: inline-flex; align-items: center; gap: 6px; }
 .muestra { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
 .grafico { position: relative; }
 .svg-grafico { display: block; width: 100%; height: auto; overflow: visible; }

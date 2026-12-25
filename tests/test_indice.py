@@ -10,6 +10,7 @@ import pytest
 
 from controlsii import config as C
 from controlsii import estadisticas as S
+import estadisticas_csv as REF
 from controlsii import indice as I
 from sii_comun import escribir_csv
 from sii_consolidado import CAB_EMI, CAB_REC
@@ -68,7 +69,7 @@ def _consolidado(carpeta, extra_emi=()):
 
 
 def _como_csv(t):
-    """Una fila de filas_estadisticas con el estado y la marca de anulada como los da estadisticas.facturas."""
+    """Una fila de filas_estadisticas con el estado y la marca de anulada como los da la lectura del CSV."""
     return t[:15] + (t[15].lower().replace(' ', ''), t[16] == 1) + t[17:]
 
 
@@ -77,8 +78,8 @@ def test_el_indice_da_lo_mismo_que_leer_el_csv(tmp_path):
     desde, hasta = date(2017, 1, 1), date(2030, 12, 31)
     with I.filas_estadisticas(d, desde, hasta) as (e, r):
         e, r = [_como_csv(t) for t in e], [_como_csv(t) for t in r]
-    assert e == [S.tupla('emitidas', x) for x in S.facturas(d, 'emitidas') if desde <= x['periodo'] <= hasta]
-    assert r == [S.tupla('recibidas', x) for x in S.facturas(d, 'recibidas') if desde <= x['periodo'] <= hasta]
+    assert e == [REF.tupla('emitidas', x) for x in REF.facturas(d, 'emitidas') if desde <= x['periodo'] <= hasta]
+    assert r == [REF.tupla('recibidas', x) for x in REF.facturas(d, 'recibidas') if desde <= x['periodo'] <= hasta]
     assert len(e) == 6 and len(r) == 3  # el periodo raro y la fila incompleta, fuera
     campo = S.CAMPOS.index
     assert r[0][campo('deducible')] == 19.0 and r[1][campo('isp')] == 63.0 and e[0][campo('nif')] == B  # sin el «ES»
@@ -96,8 +97,7 @@ def test_estadisticas_del_indice_igual_que_del_csv(tmp_path, desde, hasta, nif):
     d = _consolidado(str(tmp_path))
     sociedades = {A: 'Primera del grupo', B: 'Segunda del grupo'}
     festivos = [date(2026, 1, 1), date(2026, 1, 6), date(2026, 4, 3)]
-    ref = S.calcular(S.facturas(d, 'emitidas'), S.facturas(d, 'recibidas'), desde, hasta, nif=nif,
-                     sociedades=sociedades, festivos=festivos)
+    ref = REF.calcular(d, desde, hasta, nif=nif, sociedades=sociedades, festivos=festivos)
     with I.filas_estadisticas(d, desde, hasta, nif) as (e, r):
         assert S.calcular_filas(e, r, desde, hasta, nif=nif, sociedades=sociedades, festivos=festivos) == ref
     assert ref['facturas']['emitidas'] + ref['facturas']['recibidas'] > 0
@@ -152,8 +152,8 @@ def test_las_enviadas_tarde_son_las_de_las_estadisticas(tmp_path):
     with I.filas_estadisticas(d, desde, hasta) as (e, r):
         plazos = S.calcular_filas(e, r, desde, hasta, festivos=S.festivos_sii())['plazos']
     for libro in ('emitidas', 'recibidas'):
-        ref = {f['num']: f for f in S.facturas(d, libro)
-               if not f['anulada'] and (S.retraso(libro, f, S.festivos_sii()) or [False])[0]}
+        ref = {f['num']: f for f in REF.facturas(d, libro)
+               if not f['anulada'] and (REF.retraso(libro, f, S.festivos_sii()) or [False])[0]}
         res = I.facturas(d, [libro], '', 'periodo', desde, hasta, limite=5000, ver='tarde')
         assert {f['num'] for f in res['filas']} == set(ref) and 20 < len(ref) < 250
         assert res['total'] == len(ref) == plazos[libro]['fuera'] and res['anuladas'] == 0
@@ -205,7 +205,7 @@ def test_quien_expide_las_que_vienen_de_una_version_anterior(tmp_path, columna):
         campo = S.CAMPOS.index
         with I.filas_estadisticas(d, *todo) as (e, _):
             del_indice = [(t[campo('nif_soc')], t[campo('num')], t[campo('nif')]) for t in e if t[campo('tercero')]]
-        assert del_indice == [(x['nif_soc'], x['num'], x['nif']) for x in S.facturas(d, 'emitidas') if x['tercero']]
+        assert del_indice == [(x['nif_soc'], x['num'], x['nif']) for x in REF.facturas(d, 'emitidas') if x['tercero']]
         return del_indice
     assert terceros() == [(A, 'T-1', Z)]  # la del otro cliente con el mismo número, no; de B no hay libro
     with I.filas_estadisticas(d, *todo) as (e, r):

@@ -171,7 +171,7 @@ def calcular(cfg, op, al_paso=None):
     grupo = {s['nif'] for s in cfg.get('sociedades') or []}
     if len(grupo) < 2:
         raise ValueError('El cruce intragrupo necesita al menos dos sociedades configuradas.')
-    nombres = {s['nif']: s['nombre'] for s in cfg['sociedades']}
+    nombres = C.nombres(cfg)
     dir_cons = X.carpeta_consolidado(cfg)
     ctl = X.control(dir_cons)
     if al_paso:

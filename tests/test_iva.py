@@ -397,7 +397,7 @@ def test_los_ajustes_a_mano(tmp_path, monkeypatch):
 def test_un_fichero_que_no_se_entiende_no_se_pisa(tmp_path, monkeypatch):
     cfg, cons = montar(tmp_path, monkeypatch)
     V.poner_grupo(cfg, [SOC], SOC)
-    ruta = V._ruta(cfg)
+    ruta = E.ruta(cfg, V.FICHERO)
     assert json.load(open(ruta, encoding='utf-8'))['grupo']['dominante'] == SOC
     with open(ruta, 'w', encoding='utf-8') as f:
         f.write('{"reparto": ')

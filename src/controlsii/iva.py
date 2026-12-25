@@ -27,6 +27,7 @@ from controlsii import config as C
 from controlsii import equipo as E
 from controlsii import libros as L
 from controlsii.modelos import liquidar_303
+from controlsii.textos import euros, mayuscula, miles, minuscula, plural
 
 FICHERO = 'iva.json'
 CENT = Decimal('0.01')
@@ -338,14 +339,6 @@ def _numero(t):
     return ('%f' % t).rstrip('0').rstrip('.').replace('.', ',')
 
 
-def _minuscula(texto):
-    return texto[:1].lower() + texto[1:]
-
-
-def _mayuscula(texto):
-    return texto[:1].upper() + texto[1:]
-
-
 def codigo_de(f, parte, visto):
     """El código con el que se reparte una línea: el del programa o, si el libro no lo trae, el tipo de IVA y, cuando no es una
     operación corriente, lo que es esa factura en el SII (visto)."""
@@ -354,7 +347,7 @@ def codigo_de(f, parte, visto):
     base, cuota = _d(parte['base']), _d(parte['cuota'])
     concepto = segun_sii(f['libro'], visto[0] if visto else '', bool(cuota))
     que = 'IVA %s %%' % _numero(tipo_de(base, cuota, None, TIPOS if f['libro'] == 'E' else TIPOS + REAGYP)) if cuota else 'Sin IVA'
-    return que if concepto in ('general', 'interior', 'nada') else '%s · %s, según el SII' % (que, _minuscula(CONCEPTOS[f['libro']][concepto][0]))
+    return que if concepto in ('general', 'interior', 'nada') else '%s · %s, según el SII' % (que, minuscula(CONCEPTOS[f['libro']][concepto][0]))
 
 
 TODOS = '*'  # lo que se reparte sin código vale igual para todos los programas
@@ -406,9 +399,9 @@ def proponer(x):
     tipo = tipo_de(_d(x['auto'][0]), _d(x['auto'][1])) if x['auto'][1] else Decimal(21)
     if len(clases) == 1:
         clase, n = clases[0]
-        return clase, tipo, 'En el SII, %s: %s' % ('su única factura es' if n == 1 else 'sus %s facturas son' % _miles(n), _minuscula(CONCEPTOS[libro][clase][0]))
+        return clase, tipo, 'En el SII, %s: %s' % ('su única factura es' if n == 1 else 'sus %s facturas son' % miles(n), minuscula(CONCEPTOS[libro][clase][0]))
     if clases:  # el mismo código para cosas distintas: que decida cada factura
-        return 'sii', tipo, 'En el SII las hay de varias clases: ' + '; '.join('%s, %s' % (_miles(n), _minuscula(CONCEPTOS[libro][c][0])) for c, n in clases)
+        return 'sii', tipo, 'En el SII las hay de varias clases: ' + '; '.join('%s, %s' % (miles(n), minuscula(CONCEPTOS[libro][c][0])) for c, n in clases)
     if x['con_cuota']:
         return ('general' if libro == 'E' else 'interior'), tipo, 'Lleva IVA y aún no está en el SII'
     for patron, concepto in ((r'\b(isp|inversion|reverse|rc)\b', 'isp'), (r'\b(ue|ce|intra\w*|eu|ec)\b', 'ue'), (r'\b(export\w*)\b', 'export')):
@@ -609,24 +602,20 @@ def plazo(mes, festivos=()):
 
 
 # ------------------------------------------------------------------ lo que se guarda
-def _ruta(cfg):
-    return os.path.join(E.carpeta(cfg), FICHERO)
-
-
 def guardado(cfg):
     """{'reparto': {clave: {concepto, tipo…}}, 'programas': {id: …} (equivalencias.agrupar), 'ajustes': {'nif|mes': […]}, 'grupo':
     {'sociedades', 'dominante'} o None, y lo de presentar.py: 'presentacion' (los datos que piden los ficheros) y 'presentados' (lo que dicen los
     PDF)}. Si el fichero está pero no se puede leer, ValueError: así nunca se escribe encima."""
     vacio = {'reparto': {}, 'programas': {}, 'ajustes': {}, 'grupo': None, 'presentacion': {}, 'presentados': {}}
     try:
-        with open(_ruta(cfg), encoding='utf-8-sig') as f:
+        with open(E.ruta(cfg, FICHERO), encoding='utf-8-sig') as f:
             d = json.load(f)
     except FileNotFoundError:
         return vacio
     except ValueError:
         d = None
     if not isinstance(d, dict) or not all(isinstance(d.get(k, {}), dict) for k in ('reparto', 'programas', 'ajustes', 'presentacion', 'presentados')):
-        raise ValueError('No se puede leer el fichero del reparto del IVA, así que no se cambia. Está en «%s».' % _ruta(cfg))
+        raise ValueError('No se puede leer el fichero del reparto del IVA, así que no se cambia. Está en «%s».' % E.ruta(cfg, FICHERO))
     r = {k: v for k, v in d.get('reparto', {}).items() if isinstance(v, dict) and v.get('concepto') in CONCEPTOS.get(k[:1], ())}
     return {'reparto': r, 'programas': {k: v for k, v in d.get('programas', {}).items() if isinstance(v, dict)},
             'ajustes': d.get('ajustes', {}), 'grupo': d.get('grupo'), 'presentacion': d.get('presentacion', {}),
@@ -634,8 +623,7 @@ def guardado(cfg):
 
 
 def _escribir(cfg, d):
-    os.makedirs(E.carpeta(cfg), exist_ok=True)
-    E._escribir(_ruta(cfg), dict({'version': 2}, **d))
+    C.escribir_json(E.ruta(cfg, FICHERO), dict({'version': 2}, **d))
 
 
 def confirmar(cfg, decisiones):
@@ -752,16 +740,8 @@ def _mes_antes(mes):
     return '%04d/%02d' % ((a, m - 1) if m > 1 else (a - 1, 12))
 
 
-def _eur(x):
-    return '{:,.2f}'.format(x).replace(',', ' ').replace('.', ',').replace(' ', '.') + ' €'
-
-
-def _miles(n):
-    return '{:,}'.format(n).replace(',', '.')
-
-
 def _cuantas(n, una='factura', varias='facturas'):
-    return '%s %s' % (_miles(n), una if n == 1 else varias)
+    return plural(n, una, varias)
 
 
 def _datos(cfg, dir_cons):
@@ -817,14 +797,14 @@ def _no_cuadra(x):
             continue
         n, s = x['facturas'], x['sii']['facturas']
         if not n or not s:
-            out.append('%s: %s' % (LIBROS[lib], 'el libro no tiene ninguna factura y el SII, %s' % _miles(s) if not n
+            out.append('%s: %s' % (LIBROS[lib], 'el libro no tiene ninguna factura y el SII, %s' % miles(s) if not n
                                    else 'el SII no tiene la única factura del libro' if n == 1 else 'el SII no tiene ninguna de las %s del libro' % _cuantas(n)))
             continue
-        difs = ['%s %s de %s' % (_eur(abs(v)), 'más' if v > 0 else 'menos', q) for v, q in ((x['dif_base'], 'base'), (x['dif_cuota'], 'IVA')) if abs(v) > TOL]
-        out.append('%s: el libro tiene %s%s' % (LIBROS[lib], ' y '.join(difs), '' if n == s else ' (%s, y %s en el SII)' % (_cuantas(n), _miles(s))))
+        difs = ['%s %s de %s' % (euros(abs(v)), 'más' if v > 0 else 'menos', q) for v, q in ((x['dif_base'], 'base'), (x['dif_cuota'], 'IVA')) if abs(v) > TOL]
+        out.append('%s: el libro tiene %s%s' % (LIBROS[lib], ' y '.join(difs), '' if n == s else ' (%s, y %s en el SII)' % (_cuantas(n), miles(s))))
     for k, libros in _TOTALES.items():
         if all(c[lib]['ok'] for lib in libros) and not t[k]['ok']:
-            out.append('El IVA %s es %s en el libro y %s en el SII' % (k, _eur(t[k]['libro']), _eur(t[k]['sii'])))
+            out.append('El IVA %s es %s en el libro y %s en el SII' % (k, euros(t[k]['libro']), euros(t[k]['sii'])))
     return '. '.join(out)
 
 
@@ -966,15 +946,15 @@ def _controles(nif, mes, x, por, cods, sii, dir_cons):
             sobra = max(abs(c['dif_base']), abs(c['dif_cuota']))
             out.append({'clase': 'p-ok', 'titulo': '%s: el libro cuadra con el SII' % que, 'facturas': [], 'va': '',
                         'detalle': 'No hay ninguna' if not c['facturas'] else '%s y %s de base%s' % (
-                            _cuantas(c['facturas']), _eur(c['base']), ', con %s de redondeo' % _eur(sobra) if sobra > TOL else '')})
+                            _cuantas(c['facturas']), euros(c['base']), ', con %s de redondeo' % euros(sobra) if sobra > TOL else '')})
             continue
         suyas = []
         for y in (y for y in difs if y['libro'] == lib):
             suyas.append({'num': y['num'], 'nombre': y['nombre'], 'fecha': y['fecha'], 'base': y['base'] if y['base'] is not None else y['base_sii'],
                           'detalle': _otro_mes(y, nif, mes, por, sii) if y['que'] != 'distinta' else
-                          'En el libro, %s y %s de IVA; en el SII, %s y %s' % tuple(_eur(y[k]) for k in ('base', 'cuota', 'base_sii', 'cuota_sii'))})
+                          'En el libro, %s y %s de IVA; en el SII, %s y %s' % tuple(euros(y[k]) for k in ('base', 'cuota', 'base_sii', 'cuota_sii'))})
         texto = next(t for t in _no_cuadra(x).split('. ') if t.startswith(que))
-        out.append({'clase': 'p-mal', 'titulo': '%s: el libro no cuadra con el SII' % que, 'detalle': _mayuscula(texto.split(': ', 1)[1]),
+        out.append({'clase': 'p-mal', 'titulo': '%s: el libro no cuadra con el SII' % que, 'detalle': mayuscula(texto.split(': ', 1)[1]),
                     'facturas': suyas, 'va': ''})
     porque = {'devengado': 'Alguna compra a la UE o con inversión del sujeto pasivo va como si llevara IVA, o alguna venta, a ninguna casilla: '
                            'míralo en «Equivalencias»',
@@ -983,8 +963,8 @@ def _controles(nif, mes, x, por, cods, sii, dir_cons):
         t, xs = x['totales'][k], [x['comprobacion'][lib] for lib in libros]
         if all(c['ok'] for c in xs) and any(c['facturas'] for c in xs):
             out.append({'clase': 'p-ok' if t['ok'] else 'p-mal', 'facturas': [], 'va': '', 'titulo': 'El IVA %s %s con el del SII' % (
-                k, 'coincide' if t['ok'] else 'no coincide'), 'detalle': _eur(t['libro']) if t['ok'] else 'Son %s en el libro y %s en el SII. %s' % (
-                _eur(t['libro']), _eur(t['sii']), porque[k])})
+                k, 'coincide' if t['ok'] else 'no coincide'), 'detalle': euros(t['libro']) if t['ok'] else 'Son %s en el libro y %s en el SII. %s' % (
+                euros(t['libro']), euros(t['sii']), porque[k])})
     n = len({p['clave'] for f in por.get((nif, mes)) or [] for p in f['partes']})
     k = len(x['sin_confirmar'])
     suyos = {p for c in x['sin_confirmar'] or {p['clave'] for f in por.get((nif, mes)) or [] for p in f['partes']} for p in cods[c]['en']}
@@ -1148,4 +1128,4 @@ def escribir_excel(cfg, dir_cons, nif, mes):
     carpeta = (cfg.get('rutas') or {}).get('informes') or os.path.join(cfg['carpeta_datos'], C.SUB_INFORMES)
     ruta = os.path.join(carpeta, 'IVA de %s' % mes.replace('/', '-'), '%s %s.xlsx' % (
         modelo, C.para_fichero('%s - %s' % (mes.replace('/', '-'), f['nombre']))[:90].strip(' -.')))
-    return INF.guardar_libro(wb, ruta, otro_nombre=lambda r: '%s (otra copia)%s' % os.path.splitext(r))
+    return INF.guardar_libro(wb, ruta, otro_nombre=INF.otra_copia)

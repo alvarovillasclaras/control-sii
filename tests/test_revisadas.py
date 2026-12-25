@@ -131,7 +131,7 @@ def test_un_fichero_de_marcas_danado_no_se_pisa(ventana, cfg):  # noqa: F811
 def test_si_no_se_puede_guardar_lo_dice(ventana, monkeypatch):
     def falla(ruta, datos):
         raise PermissionError(13, 'sin permiso')
-    monkeypatch.setattr(E, '_escribir', falla)
+    monkeypatch.setattr(C, 'escribir_json', falla)
     r = ventana.marcar_revisadas(_claves(ventana.comparacion(), 'V-9'))
     assert not r['ok'] and 'No se ha podido guardar en' in r['mensaje'] and ventana.comparacion()['revisadas'] == {}
 

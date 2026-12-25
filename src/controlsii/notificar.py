@@ -8,18 +8,11 @@ import pathlib
 import subprocess
 from xml.sax.saxutils import escape, quoteattr
 from controlsii.sistema import POWERSHELL
+from controlsii.textos import miles, plural
 
 MODOS = ('siempre', 'incidencias', 'nunca')
 # Identificador de aplicación de Windows PowerShell: siempre está registrado, así que Windows no descarta el aviso.
 _APP_ID = r'{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
-
-
-def _n(x):
-    return f'{int(x):,}'.replace(',', '.')
-
-
-def _plural(n, uno, varios):
-    return f'{_n(n)} {uno if n == 1 else varios}'
 
 
 def resumen(res_descarga, cruce):
@@ -41,32 +34,32 @@ def resumen(res_descarga, cruce):
         if sin_cert:
             malas.append('Sin certificado: ' + ', '.join(sin_cert[:3]) + (' y %d más' % (len(sin_cert) - 3) if len(sin_cert) > 3 else ''))
         if otras:
-            malas.append(_plural(len(otras), 'sociedad con errores en la descarga', 'sociedades con errores en la descarga'))
+            malas.append(plural(len(otras), 'sociedad con errores en la descarga', 'sociedades con errores en la descarga'))
         nuevas = sum(int(p.get('registros') or 0) for s in socs for p in (s.get('periodos') or []))
         ok = len(socs) - len(sin_cert) - len(otras) - len(fuera)
-        lineas.append('Descargadas %s de %s.' % (_plural(nuevas, 'factura', 'facturas'),
-                                                  _plural(ok, 'sociedad', 'sociedades')))
+        lineas.append('Descargadas %s de %s.' % (plural(nuevas, 'factura', 'facturas'),
+                                                  plural(ok, 'sociedad', 'sociedades')))
     if cruce:
         t = cruce.get('totales') or {}
         if t.get('fuera_de_plazo'):
-            malas.append(_plural(t['fuera_de_plazo'], 'factura sin enviar fuera de plazo', 'facturas sin enviar fuera de plazo'))
+            malas.append(plural(t['fuera_de_plazo'], 'factura sin enviar fuera de plazo', 'facturas sin enviar fuera de plazo'))
         if t.get('importe_distinto'):
-            malas.append(_plural(t['importe_distinto'], 'factura con importe distinto', 'facturas con importe distinto'))
+            malas.append(plural(t['importe_distinto'], 'factura con importe distinto', 'facturas con importe distinto'))
         if t.get('solo_en_sii'):
-            malas.append(_plural(t['solo_en_sii'], 'factura en el SII que no está en contabilidad',
+            malas.append(plural(t['solo_en_sii'], 'factura en el SII que no está en contabilidad',
                                  'facturas en el SII que no están en contabilidad'))
         if t.get('proveedores_no_tenemos'):
-            malas.append(_plural(t['proveedores_no_tenemos'], 'factura de proveedor que no tenemos',
+            malas.append(plural(t['proveedores_no_tenemos'], 'factura de proveedor que no tenemos',
                                  'facturas de proveedores que no tenemos'))
         if t.get('pendientes_en_plazo'):
-            lineas.append(_plural(t['pendientes_en_plazo'], 'factura pendiente de enviar, aún en plazo',
+            lineas.append(plural(t['pendientes_en_plazo'], 'factura pendiente de enviar, aún en plazo',
                                   'facturas pendientes de enviar, aún en plazo'))
         if not malas:
             vistas = sum((cruce.get('revisadas') or {}).values())
             lineas.append('Contabilidad y SII cuadran: %s correctas%s.' % (
-                _n(t.get('ok') or 0), ' y ' + _plural(vistas, 'ya revisada', 'ya revisadas') if vistas else ''))
+                miles(t.get('ok') or 0), ' y ' + plural(vistas, 'ya revisada', 'ya revisadas') if vistas else ''))
     if malas:
-        titulo = 'Control SII: %s' % _plural(len(malas), 'cosa que revisar', 'cosas que revisar')
+        titulo = 'Control SII: %s' % plural(len(malas), 'cosa que revisar', 'cosas que revisar')
     else:
         titulo = 'Control SII: todo correcto'
     return titulo, malas + lineas, bool(malas)
