@@ -23,6 +23,7 @@ from rich.text import Text
 from controlsii import __version__
 from controlsii import config as C
 from controlsii import ui
+from controlsii.sistema import abrir
 
 ANCHO = 110  # columnas del texto de los flujos
 
@@ -694,9 +695,7 @@ class Api:
     def abrir_guia(self):
         """La guía completa (el README de GitHub) en el navegador: siempre esa dirección, nunca otra que llegue de fuera."""
         from controlsii import ayuda
-        if not os.environ.get('CONTROLSII_SIN_VENTANAS'):
-            import webbrowser
-            webbrowser.open(ayuda.GUIA)
+        abrir(ayuda.GUIA)
         return True
 
     def abrir_aeat(self, clave):
@@ -704,18 +703,17 @@ class Api:
         como «2:f28c6c3d02bc9510» o una ley como «lgt200»), nunca con una dirección."""
         from controlsii import faq_sii, sanciones
         direccion = faq_sii.url(clave) or sanciones.url(clave)
-        if direccion and not os.environ.get('CONTROLSII_SIN_VENTANAS'):
-            import webbrowser
-            webbrowser.open(direccion)
+        if direccion:
+            abrir(direccion)
         return bool(direccion)
 
     def abrir_carpeta(self):
         cfg = C.cargar()
         d = (cfg or {}).get('carpeta_datos') or ''
-        if d and os.path.isdir(d) and not os.environ.get('CONTROLSII_SIN_VENTANAS'):
-            os.startfile(d)
-            return True
-        return bool(d and os.path.isdir(d))
+        if not d or not os.path.isdir(d):
+            return False
+        abrir(d)
+        return True
 
     def abrir_registro(self):
         """El registro de la última descarga (logs\\sii_….log), con el programa que Windows tenga para los .log. Solo un
@@ -725,8 +723,7 @@ class Api:
         ruta = D.registro_ultimo(cfg) if cfg else None
         if not ruta:
             return {'ok': False, 'mensaje': 'No encuentro el registro de la última descarga.'}
-        if not os.environ.get('CONTROLSII_SIN_VENTANAS'):
-            os.startfile(ruta)
+        abrir(ruta)
         return {'ok': True, 'ruta': ruta}
 
     # ---- descarga
@@ -1113,8 +1110,8 @@ class Api:
                     carpeta = os.path.dirname(M.escribir_pdf(cfg, f, f['texto']))
                     cartas += 1
                     hechas.append(x['clave'])
-            if carpeta and not os.environ.get('CONTROLSII_SIN_VENTANAS'):
-                os.startfile(carpeta)
+            if carpeta:
+                abrir(carpeta)
             return {'claves': hechas, 'correos': correos, 'cartas': cartas, 'quedan': len(filas) - len(hechas)}
         return self._347(hacer)
 

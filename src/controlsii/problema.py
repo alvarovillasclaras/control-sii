@@ -19,7 +19,7 @@ from urllib.parse import quote
 from controlsii import __version__
 from controlsii import config as C
 from controlsii import ui
-from controlsii.sistema import POWERSHELL
+from controlsii.sistema import POWERSHELL, abrir, mostrar
 
 SOPORTE = 'alvice89@gmail.com'  # destinatario por defecto; «soporte» en la configuración manda
 LINEAS_REGISTRO = 150
@@ -191,13 +191,12 @@ def abrir_correo(para, asunto, cuerpo, adjunto=''):
             return 'outlook'
     except (OSError, subprocess.SubprocessError):
         pass
-    try:  # sin Outlook: el correo predeterminado (no admite adjuntos) y la carpeta con el informe marcado
-        os.startfile('mailto:%s?subject=%s&body=%s' % (quote(para), quote(asunto), quote(cuerpo)))
-        if adjunto:
-            subprocess.Popen(['explorer', '/select,', adjunto])
-        return 'correo'
-    except OSError:
+    # sin Outlook: el correo predeterminado (no admite adjuntos) y la carpeta con el informe marcado
+    if not abrir('mailto:%s?subject=%s&body=%s' % (quote(para), quote(asunto), quote(cuerpo))):
         return None
+    if adjunto:
+        mostrar(adjunto)
+    return 'correo'
 
 
 def enviar(cfg):

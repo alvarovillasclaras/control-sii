@@ -121,7 +121,6 @@ def test_comparar_con_el_libro_sin_corregir_nada(clave, tmp_path, monkeypatch):
     monkeypatch.setattr(ui, 'elegir', elegir)
     monkeypatch.setattr(ui, 'preguntar', lambda *a, **k: pytest.fail('no debería pedir texto'))
     monkeypatch.setattr(CMP, '_corregir_columnas', corregir)
-    monkeypatch.setattr(os, 'startfile', lambda *a, **k: None, raising=False)
     esperado = {'facturas': 16, 'ok': 11, 'importe_distinto': 1, 'pendientes_en_plazo': 2, 'fuera_de_plazo': 2,
                 'solo_en_sii': 2}
 
