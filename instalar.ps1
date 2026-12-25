@@ -724,7 +724,9 @@ function Install-ControlSII {
   Write-Nota $(if ($habia) { 'Actualizando Control SII...' } else { 'Instalando Control SII...' })
   $fijar = @()
   if ($o.Fecha) { $fijar = @('--exclude-newer', $o.Fecha) }  # librerias publicadas antes que esta version
-  $codigo = Invoke-Uv $uv (@('tool', 'install', '--python', $PythonVersion, '--force', '--quiet') + $fijar + @($o.Origen))
+  # copiando las librerias: enlazadas con la cache de uv, si otra copia esta en una carpeta de OneDrive, Windows no deja
+  # enlazarla otra vez y uv falla cuando ya ha borrado la version anterior (os error 396)
+  $codigo = Invoke-Uv $uv (@('tool', 'install', '--python', $PythonVersion, '--force', '--quiet', '--link-mode', 'copy') + $fijar + @($o.Origen))
   if ($codigo -ne 0 -or -not (Test-Path $exe)) { Stop-Instalacion 'No se ha podido instalar Control SII.' }
   & $uv tool update-shell *> $null
   # la ventana (sin consola detras); si una version antigua no la trae, la consola
