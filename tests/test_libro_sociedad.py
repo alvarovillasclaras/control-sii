@@ -94,9 +94,8 @@ def test_libro_de_la_sociedad(tmp_path):
     def retocar(cab, filas):  # un nº de factura y un nombre elegidos por un tercero, que no deben ser fórmulas
         filas[3][cab.index('Nº Serie + Nº Factura')] = FORMULA
         filas[4][cab.index('Nombre o Razón Social Factura Emisor')] = FORMULA
-    wb, met, inc = _libro(60, 40, retocar)
+    wb = _libro(60, 40, retocar)
     assert wb.write_only  # se escribe en flujo: la memoria no crece con las facturas
-    assert inc and met['nif'] == NIF
     ruta = tmp_path / 'libro.xlsx'
     wb.save(ruta)
 
@@ -121,7 +120,7 @@ def test_libro_de_la_sociedad(tmp_path):
     assert total.data_type == 'f' and total.value.startswith('=IF(')  # las columnas calculadas sí son fórmulas
 
     wi = lb['Incidencias']
-    assert wi['A4'].value == 'Categoría' and wi.freeze_panes == 'A5' and wi.max_row == 4 + len(inc)
+    assert wi['A4'].value == 'Categoría' and wi.freeze_panes == 'A5' and wi.max_row > 4
     assert wi['A1'].font.bold and wi['A4'].font.bold
 
     with zipfile.ZipFile(ruta) as z:
@@ -176,7 +175,7 @@ def test_libro_grande_sin_recorrer_la_hoja_en_cada_fila(monkeypatch, tmp_path):
     veces = []
     for nr, ne in ((300, 200), (1500, 1000)):
         cuenta['n'] = 0
-        wb, _, _ = _libro(nr, ne)
+        wb = _libro(nr, ne)
         veces.append(cuenta['n'])
         wb.save(tmp_path / ('libro_%d.xlsx' % nr))  # un libro en flujo hay que guardarlo (o cerrarlo) siempre
     assert veces[0] == veces[1] and veces[1] < 1000, veces
@@ -191,7 +190,7 @@ def test_el_libro_se_puede_sustituir_justo_despues_de_leer_sus_conclusiones(tmp_
     import shutil
     import sii_actualizar as SA
     con, sin = tmp_path / 'con_conclusiones.xlsx', tmp_path / 'sin_conclusiones.xlsx'
-    wb, _, _ = _libro(30, 20)
+    wb = _libro(30, 20)
     wb.save(con)
     otro = openpyxl.Workbook()
     otro.active.title = 'Datos'
@@ -201,7 +200,7 @@ def test_el_libro_se_puede_sustituir_justo_despues_de_leer_sus_conclusiones(tmp_
         shutil.copyfile(ruta, nuevo)
         gc.disable()
         try:
-            leidas = SA.leer_conclusiones(str(ruta), None)
+            leidas = SA.leer_conclusiones(str(ruta))
             os.replace(nuevo, ruta)  # lo que hace publicar(): con el libro abierto, PermissionError en Windows
         finally:
             gc.enable()

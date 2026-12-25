@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Genera los Excel: libro de cada sociedad (SII_<X>_Libros_Registro_2022-AAAA.xlsx) y el consolidado."""
+"""Genera los Excel: el libro de cada sociedad (SII_<X>_Libros_Registro.xlsx) y el consolidado."""
 import csv
 import os
 import re
@@ -14,8 +14,7 @@ from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter as L
 from openpyxl.worksheet.filters import AutoFilter
 from openpyxl.worksheet.table import Table, TableColumn, TableStyleInfo
-from sii_comun import (num, fnum, fecha, dias_habiles, plazo_sii, plazo_vencido, ultimo_habil, limite_sii, LIBRO_R, LIBRO_E,
-                       config)
+from sii_comun import config, dias_habiles, fecha, fnum, limite_sii, num, plazo_sii, plazo_vencido, ultimo_habil
 from sii_consolidado import MARCA_TERCERO
 
 AZUL, VERDE, NARANJA, MORADO, GRIS = '1F4E78', '375623', 'C65911', '7030A0', '7F7F7F'
@@ -242,12 +241,11 @@ def _sum_cols(H, n, nombres):
 
 # ------------------------------------------------------------------ libro de una sociedad
 def libro_sociedad(soc, nif, cab_r, filas_r, cab_e, filas_e, control, festivos, conclusiones, anios):
-    """Devuelve (Workbook, métricas, incidencias). El libro se escribe en flujo (write_only), así que solo se puede
-    guardar una vez y la memoria no crece con las facturas: las hojas de datos y la de incidencias se escriben fila a
-    fila al final; las pequeñas (resúmenes, análisis…) se montan como siempre en un libro auxiliar y se copian."""
+    """El Excel de una sociedad. Se escribe en flujo (write_only), así que solo se puede guardar una vez y la memoria no
+    crece con las facturas: las hojas de datos y la de incidencias se escriben fila a fila al final; las pequeñas
+    (resúmenes, análisis…) se montan como siempre en un libro auxiliar y se copian."""
     wb = Workbook()  # el auxiliar, para las hojas pequeñas
     wb.remove(wb.active)
-    met = {'sociedad': soc, 'nif': nif}
     years = list(anios)
     planes = {}  # las hojas de datos, que se escriben al final
 
@@ -688,32 +686,7 @@ def libro_sociedad(soc, nif, cab_r, filas_r, cab_e, filas_e, control, festivos, 
             _escribir_incidencias(ws, inc)
         else:
             _copiar_hoja(wb[nombre], ws)
-
-    # ---------- métricas para redactar conclusiones
-    def por_anio(filas, X, fb, fc):
-        d = defaultdict(lambda: [0, 0.0, 0.0])
-        for r in filas:
-            y = g(X, r, 'Ejercicio')
-            d[y][0] += 1
-            d[y][1] += fb(r)
-            d[y][2] += fc(r)
-        return {k: [v[0], round(v[1], 2), round(v[2], 2)] for k, v in sorted(d.items())}
-
-    met['recibidas_por_anio [n, base, cuota]'] = por_anio(filas_r, XR, base_r, cuota_r)
-    met['recibidas_cuota_deducible_por_anio'] = {k: round(sum(fnum(g(XR, r, 'Cuota Deducible')) for r in filas_r if g(XR, r, 'Ejercicio') == k), 2)
-                                                 for k in sorted({g(XR, r, 'Ejercicio') for r in filas_r})}
-    met['recibidas_cuota_isp_por_anio'] = {k: round(sum(cisp_r(r) for r in filas_r if g(XR, r, 'Ejercicio') == k), 2)
-                                           for k in sorted({g(XR, r, 'Ejercicio') for r in filas_r})}
-    met['emitidas_por_anio [n, base, cuota]'] = por_anio(filas_e, XE, base_e, cuota_e)
-    met['n_proveedores'] = len({prov(r) for r in filas_r})
-    met['top_proveedores [id, nombre, base]'] = [[p, nom_prov[p], round(tot_prov[p], 2)] for p in top[:10]]
-    met['top_clientes [id, nombre, base]'] = [[c, nom_cli[c], round(tot_cli[c], 2)] for c in clis[:10]]
-    met['incidencias_por_categoria'] = dict(Counter(x[0] for x in inc))
-    met['facturas_nif_iva'] = len(ue)
-    met['claves_regimen_nif_iva'] = dict(claves)
-    met['rectificativas_recibidas'] = sum(1 for r in filas_r if g(XR, r, 'Tipo de factura').startswith('R'))
-    met['rectificativas_emitidas'] = sum(1 for r in filas_e if g(XE, r, 'Tipo de factura').startswith('R'))
-    return libro, met, inc
+    return libro
 
 
 def _mensual(ws, r0, titulo, years, H, col, color):

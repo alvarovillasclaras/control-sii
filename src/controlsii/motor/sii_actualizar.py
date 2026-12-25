@@ -1,31 +1,24 @@
 # -*- coding: utf-8 -*-
-"""Orquestador de la descarga de libros SII.
+"""Lo que hace el motor con lo descargado del SII. Lo llama descargar.ps1:
 
-  python3 sii_actualizar.py periodos  --base <copia de '01. Descargas AEAT'> --nif B00000001 [--hoy AAAA-MM-DD]
-  python3 sii_actualizar.py aplicar   --base <copia> --descarga <SII_descarga_*.json> --out <salida>
-                                       [--conclusiones conclusiones.txt] [--sin-consolidado] [--hoy AAAA-MM-DD]
-                                       [--consolidado-al-final]
-  python3 sii_actualizar.py consolidar --base <copia> --out <salida> [--publicar]   (tras aplicar --consolidado-al-final)
-  python3 sii_actualizar.py conclusiones --xlsx <libro generado> --txt conclusiones.txt
+  periodos    qué meses toca pedir de cada sociedad, en un JSON
+  aplicar     los libros de una sociedad con lo que se acaba de descargar: sus CSV, su Excel y el control de descargas
+  consolidar  al terminar, los CSV y el Excel de CONSOLIDADO con todas las sociedades descargadas
 
-'base' es una copia local de la carpeta 01. Descargas AEAT con, al menos: SII_control_descargas.csv,
-CONSOLIDADO/SII_Sociedades.csv, la carpeta de la sociedad (sus 3 ficheros) y, para el consolidado, los 4 CSV de CONSOLIDADO.
-'out' recibe los ficheros nuevos con la misma estructura de carpetas (relativa a 01. Descargas AEAT).
+«base» es la carpeta de las descargas y «out», una de trabajo: ahí se escribe todo y de ahí se copia a su sitio.
 """
 import argparse, glob, json, os, re, shutil, sys
 from datetime import date, datetime
 from collections import OrderedDict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from sii_comun import (leer_csv, escribir_csv, parsear_export, periodo_cierre, periodo_inicio, cargar_festivos, festivos,
-                       leer_zip_aeat, norm_cab, LIBRO_R, LIBRO_E)
+from sii_comun import (leer_csv, escribir_csv, parsear_export, periodo_cierre, periodo_inicio, festivos, leer_zip_aeat, norm_cab,
+                       LIBRO_R, LIBRO_E)
 import sii_consolidado as CONS
 import sii_excel as XL
-from sii_comun import carpeta_consolidado, config, nif_anteriores, periodo_desde, reemplazar, sociedad_valida
+from sii_comun import carpeta_consolidado, nif_anteriores, periodo_desde, reemplazar, sociedad_valida
 CD = 'CONSOLIDADO'  # se fija en main() con carpeta_consolidado(--base)
 
-# Los scripts y assets/ están en la misma carpeta.
-# La descarga la hace sii_descargar_aeat.ps1 con el certificado de cada sociedad; aquí se procesa.
 ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'assets')
 CAB_CTL = ['Libro', 'NIF', 'Sociedad', 'Ejercicio', 'Periodo', 'Estado', 'Nº registros', 'Fecha descarga', 'Observaciones']
 CAB_SOC = ['NIF', 'Sociedad', 'Carpeta', 'Rec_Cerrado_Hasta', 'Rec_A_Repetir', 'Rec_Fecha_Descarga',
@@ -88,23 +81,17 @@ def periodos_a_descargar(ctl, nif, h, revisar=0, todo=False):
 
 
 def cmd_periodos(args):
-    """Sin --nif devuelve una lista con todas las sociedades de SII_Sociedades.csv."""
+    """Los de todas las sociedades de SII_Sociedades.csv, en el JSON de --salida."""
     h = hoy(args)
     _, socs = cargar_sociedades(args.base)
     _, ctl = leer_csv(os.path.join(args.base, 'SII_control_descargas.csv'))
-    nifs = [args.nif] if args.nif else [s[0] for s in socs]
     res = []
-    for nif in nifs:
-        s = sociedad(args.base, nif)
-        c = ctl + completar_control(ctl, nif, s[1], h)
-        p = periodos_a_descargar(c, nif, h, args.revisar, args.todo)
-        res.append({'nif': s[0], 'sociedad': s[1], 'carpeta': s[2], 'periodos': p})
-    txt = json.dumps(res[0] if args.nif else res, ensure_ascii=True)
-    if args.salida:
-        with open(args.salida, 'w', encoding='utf-8') as f:
-            f.write(txt)
-    else:
-        print(txt)
+    for nif, nombre, carpeta in (s[:3] for s in socs):
+        suyo = ctl + completar_control(ctl, nif, nombre, h)
+        res.append({'nif': nif, 'sociedad': nombre, 'carpeta': carpeta,
+                    'periodos': periodos_a_descargar(suyo, nif, h, args.revisar, args.todo)})
+    with open(args.salida, 'w', encoding='utf-8') as f:
+        json.dump(res, f)
 
 
 def ficheros_sociedad(base, carpeta):
@@ -178,10 +165,8 @@ def motivo_descarga(res):
     return msg or 'la AEAT no ha devuelto nada'
 
 
-def leer_conclusiones(path_xlsx, path_txt):
-    if path_txt:
-        with open(path_txt, encoding='utf-8') as f:
-            return [l.rstrip('\n') for l in f]
+def leer_conclusiones(path_xlsx):
+    """La hoja «Conclusiones» del Excel que ya tenía la sociedad, para conservar lo que se haya escrito en ella; None si no la hay."""
     if path_xlsx and os.path.exists(path_xlsx):
         import openpyxl
         # en modo read_only el fichero sigue abierto hasta wb.close(), y es el mismo libro que publicar() sustituye
@@ -206,7 +191,7 @@ def cmd_aplicar(args):
     s = sociedad(args.base, nif)
     nombre, carpeta = s[1], s[2]
     out = args.out
-    informe = OrderedDict(nif=nif, sociedad=nombre, carpeta=carpeta, fecha=hoy_txt, periodos=[], errores=[], ficheros=[])
+    informe, ficheros = {'periodos': [], 'errores': []}, []  # lo que lee descargar.ps1, y lo que hay que copiar a su sitio
 
     p_r, p_e, p_x = ficheros_sociedad(args.base, carpeta)
     cab_r, cab_e = cab_canon(p_r, 'recibidas'), cab_canon(p_e, 'emitidas')
@@ -232,7 +217,7 @@ def cmd_aplicar(args):
         try:
             cab_l = cab_r if libro == LIBRO_R else cab_e
             txt = res.get('csv') or ''
-            if res.get('fichero'):  # ZIP guardado por sii_descargar_aeat.ps1 junto al JSON
+            if res.get('fichero'):  # el ZIP que ha guardado descargar.ps1 junto al JSON
                 txt = leer_zip_aeat(os.path.join(dir_descarga, res['fichero']))
             rows = parsear_export(txt, cab_l)
             # seguridad: todo lo descargado tiene que ser de esta sociedad y de este periodo
@@ -270,9 +255,7 @@ def cmd_aplicar(args):
     n_x = os.path.join(carpeta, '%s_Libros_Registro.xlsx' % pref)
     escribir_csv(os.path.join(out, n_r), cab_r, filas_r)
     escribir_csv(os.path.join(out, n_e), cab_e, filas_e)
-    informe['ficheros'] += [n_r, n_e]
-    antiguos = [os.path.relpath(p, args.base) for p in (p_r, p_e, p_x) if p]
-    informe['ficheros_a_borrar'] = [a for a in antiguos if a not in (n_r, n_e, n_x)]
+    ficheros += [n_r, n_e]
 
     # control global (orden: libro/NIF según aparición, luego ejercicio/periodo)
     orden = []
@@ -282,7 +265,7 @@ def cmd_aplicar(args):
     pos = {k: i for i, k in enumerate(orden)}
     ctl.sort(key=lambda c: (pos[(c[0], c[1])], int(c[3]), int(c[4])))
     escribir_csv(os.path.join(out, 'SII_control_descargas.csv'), ctl_cab, ctl)
-    informe['ficheros'].append('SII_control_descargas.csv')
+    ficheros.append('SII_control_descargas.csv')
 
     # sociedades
     soc_cab, socs = cargar_sociedades(args.base)
@@ -293,50 +276,19 @@ def cmd_aplicar(args):
             ec, er, ef = resumen_sociedad(ctl_nif, LIBRO_E)
             srow[3:9] = [rc, rr, rf, ec, er, ef]
     escribir_csv(os.path.join(out, CD, 'SII_Sociedades.csv'), soc_cab, socs)
-    informe['ficheros'].append(os.path.join(CD, 'SII_Sociedades.csv'))
+    ficheros.append(os.path.join(CD, 'SII_Sociedades.csv'))
 
     # libro Excel de la sociedad
     fest = festivos(range(min(anios), max(anios) + 2) if anios else [])
-    concl = leer_conclusiones(p_x, args.conclusiones)
-    ctl_x = [c for c in ctl_nif]
-    wb, met, inc = XL.libro_sociedad(nombre, nif, cab_r, filas_r, cab_e, filas_e, ctl_x, fest, concl, anios)
-    wb.save(os.path.join(out, n_x))
-    informe['ficheros'].append(n_x)
-    descargados = {(p['libro'], p['periodo']) for p in informe['periodos']}
-    met['incidencias_en_periodos_descargados'] = [
-        [x[0], x[1], x[2], x[3], x[4], '%s/%s' % (x[5], x[6]), x[10], x[11], x[12]] for x in inc
-        if ((LIBRO_R if x[1] == 'Recibida' else LIBRO_E), '%s/%s' % (x[5], x[6])) in descargados]
-    met['conclusiones_actuales'] = concl
-    met['control'] = {'recibidas': resumen_sociedad(ctl_nif, LIBRO_R), 'emitidas': resumen_sociedad(ctl_nif, LIBRO_E)}
+    XL.libro_sociedad(nombre, nif, cab_r, filas_r, cab_e, filas_e, ctl_nif, fest, leer_conclusiones(p_x), anios).save(os.path.join(out, n_x))
+    ficheros.append(n_x)
 
-    # consolidado
-    if not args.sin_consolidado and args.consolidado_al_final:
-        # la descarga reescribe los CSV consolidados una sola vez, al terminar (comando consolidar): aquí solo se
-        # dejan preparadas las filas de esta sociedad
-        nuevos = CONS.nuevas_filas(nif, nombre, cab_r, filas_r, cab_e, filas_e)
-        CONS.guardar_pendiente(out, nif, nuevos)
-        informe['consolidado'] = {k: {'sociedad_despues': len(v), 'pendiente': True} for k, v in nuevos.items()}
-    elif not args.sin_consolidado:
-        dcons = os.path.join(args.base, CD)
-        res = CONS.actualizar_csvs(dcons, nif, nombre, cab_r, filas_r, cab_e, filas_e, os.path.join(out, CD))
-        informe['consolidado'] = {k: {'filas_antes': v[0], 'filas_despues': v[1], 'sociedad_antes': v[2], 'sociedad_despues': v[3]}
-                                  for k, v in res.items()}
-        informe['ficheros'] += [os.path.join(CD, fn) for fn in CONS.FICHEROS.values()]
-        if not args.sin_excel_consolidado:
-            n_c = _excel_consolidado(os.path.join(out, CD), out, socs, soc_cab, ctl, ctl_cab, hoy_txt,
-                                     '%s actualizada el %s' % (nombre, hoy_txt))
-            informe['ficheros'].append(n_c)
-        old_c = sorted(glob.glob(os.path.join(dcons, 'SII_Consolidado_*.xlsx')))
-        informe['ficheros_a_borrar'] += [os.path.relpath(p, args.base) for p in old_c]
+    # las filas de esta sociedad para el consolidado, que se escribe una sola vez al terminar (consolidar)
+    CONS.guardar_pendiente(out, nif, CONS.nuevas_filas(nif, nombre, cab_r, filas_r, cab_e, filas_e))
 
-    if args.publicar:
-        informe['no_copiados'] = publicar(out, args.base, informe['ficheros'])
-    with open(os.path.join(out, 'metricas_%s.json' % pref), 'w', encoding='utf-8') as f:
-        json.dump(met, f, ensure_ascii=False, indent=1, default=str)
+    informe['no_copiados'] = publicar(out, args.base, ficheros)
     with open(os.path.join(out, 'informe_%s.json' % pref), 'w', encoding='utf-8') as f:
         json.dump(informe, f, ensure_ascii=False, indent=1, default=str)
-    if not args.silencioso:
-        print(json.dumps(informe, ensure_ascii=True, indent=1, default=str))
 
 
 def _excel_consolidado(dir_csv, out, socs, soc_cab, ctl, ctl_cab, hoy_txt, nota):
@@ -375,7 +327,7 @@ def publicar(out, base, ficheros):
 
 def cmd_consolidar(args):
     """El final de la descarga: reescribe una sola vez los 4 CSV de CONSOLIDADO con las filas que han dejado preparadas
-    las sociedades descargadas (aplicar --consolidado-al-final), los publica y regenera SII_Consolidado.xlsx a partir de
+    las sociedades descargadas, los publica y regenera SII_Consolidado.xlsx a partir de
     esos CSV nuevos (aunque alguno no se haya podido copiar por estar abierto). Imprime un JSON con lo hecho."""
     h = hoy(args)
     hoy_txt = h.strftime('%d/%m/%Y')
@@ -387,81 +339,38 @@ def cmd_consolidar(args):
         res['filas'] = {k: {'antes': a, 'despues': d} for k, (a, d) in filas.items()}
         csvs = [os.path.join(CD, fn) for fn in CONS.FICHEROS.values()]
         res['ficheros'] += csvs
-        if args.publicar:
-            res['no_copiados'] += publicar(args.out, args.base, csvs)
+        res['no_copiados'] += publicar(args.out, args.base, csvs)
         try:  # los CSV ya están al día: si el Excel falla, se dice, pero no se deshace lo anterior
             soc_cab, socs = cargar_sociedades(args.base)
             ctl_cab, ctl = leer_csv(os.path.join(args.base, 'SII_control_descargas.csv'))
             n_c = _excel_consolidado(dir_csv, args.out, socs, soc_cab, ctl, ctl_cab or CAB_CTL, hoy_txt,
                                      'Actualizado el %s' % hoy_txt)
             res['ficheros'].append(n_c)
-            if args.publicar:
-                res['no_copiados'] += publicar(args.out, args.base, [n_c])
+            res['no_copiados'] += publicar(args.out, args.base, [n_c])
         except Exception as e:  # noqa: BLE001
             res['error_excel'] = '%s: %s' % (type(e).__name__, str(e)[:300])
     print(json.dumps(res, ensure_ascii=True))
 
 
-def cmd_consolidado(args):
-    """Regenera solo CONSOLIDADO/SII_Consolidado.xlsx a partir de los CSV que ya hay en 'base'."""
-    h = hoy(args)
-    hoy_txt = h.strftime('%d/%m/%Y')
-    soc_cab, socs = cargar_sociedades(args.base)
-    ctl_cab, ctl = leer_csv(os.path.join(args.base, 'SII_control_descargas.csv'))
-    n_c = _excel_consolidado(os.path.join(args.base, CD), args.out, socs, soc_cab, ctl, ctl_cab or CAB_CTL,
-                             hoy_txt, 'Actualizado el %s' % hoy_txt)
-    res = {'ficheros': [n_c], 'no_copiados': publicar(args.out, args.base, [n_c]) if args.publicar else []}
-    print(json.dumps(res, ensure_ascii=True))
-
-
-def cmd_conclusiones(args):
-    """Sustituye la hoja Conclusiones de un libro ya generado por el texto de un fichero (una línea por fila)."""
-    import openpyxl
-    from openpyxl.styles import Font, Alignment
-    with open(args.txt, encoding='utf-8') as f:
-        lines = [l.rstrip('\n') for l in f]
-    wb = openpyxl.load_workbook(args.xlsx)
-    ws = wb['Conclusiones']
-    ws.delete_rows(1, ws.max_row)
-    for i, line in enumerate(lines, 1):
-        c = ws.cell(i, 1, line or None)
-        c.alignment = Alignment(wrap_text=True, vertical='top')
-        if i == 1:
-            c.font = Font(bold=True, size=13, color=XL.AZUL)
-        elif i == 2:
-            c.font = Font(italic=True, color='595959')
-        elif re.match(r'^\d+\.\s', line) or line in ('Pendiente', 'Pendientes'):
-            c.font = Font(bold=True, color=XL.NARANJA)
-    wb.save(args.xlsx)
-    print('Conclusiones actualizadas: %d líneas' % len(lines))
-
-
 def main():
     ap = argparse.ArgumentParser()
     sp = ap.add_subparsers(dest='cmd', required=True)
-    a = sp.add_parser('periodos'); a.add_argument('--base', required=True); a.add_argument('--nif'); a.add_argument('--hoy')
+    a = sp.add_parser('periodos', help='los meses que toca pedir de cada sociedad')
     a.add_argument('--revisar', type=int, default=0, help='nº de meses ya cerrados que se vuelven a descargar')
     a.add_argument('--todo', action='store_true', help='todos los meses desde ANIO_INICIAL')
-    a.add_argument('--salida', help='fichero JSON de salida (si no, por pantalla)')
-    b = sp.add_parser('aplicar'); b.add_argument('--base', required=True); b.add_argument('--descarga', required=True)
-    b.add_argument('--out', required=True); b.add_argument('--conclusiones'); b.add_argument('--sin-consolidado', action='store_true')
-    b.add_argument('--sin-excel-consolidado', action='store_true', help='actualiza los CSV de CONSOLIDADO pero no el Excel')
-    b.add_argument('--consolidado-al-final', action='store_true',
-                   help='no toca CONSOLIDADO: deja las filas de la sociedad para el comando consolidar')
-    b.add_argument('--publicar', action='store_true', help='copia lo generado en --out a su sitio en --base')
-    b.add_argument('--silencioso', action='store_true'); b.add_argument('--hoy')
-    c = sp.add_parser('conclusiones'); c.add_argument('--xlsx', required=True); c.add_argument('--txt', required=True)
-    e = sp.add_parser('consolidado'); e.add_argument('--base', required=True); e.add_argument('--out', required=True)
-    e.add_argument('--publicar', action='store_true'); e.add_argument('--hoy')
-    g = sp.add_parser('consolidar', help='al final de la descarga: los CSV de CONSOLIDADO de una vez y el Excel')
-    g.add_argument('--base', required=True); g.add_argument('--out', required=True)
-    g.add_argument('--publicar', action='store_true'); g.add_argument('--hoy')
+    a.add_argument('--salida', required=True, help='el JSON que se escribe')
+    b = sp.add_parser('aplicar', help='lo que se acaba de descargar de una sociedad')
+    b.add_argument('--descarga', required=True, help='el JSON de descargar.ps1, con sus ZIP al lado')
+    c = sp.add_parser('consolidar', help='al final de la descarga: los CSV de CONSOLIDADO de una vez y el Excel')
+    for p in (a, b, c):
+        p.add_argument('--base', required=True)
+        p.add_argument('--hoy', help='otro día (aaaa-mm-dd), para las pruebas')
+    for p in (b, c):
+        p.add_argument('--out', required=True)
     args = ap.parse_args()
     global CD
-    if getattr(args, 'base', None):
-        CD = carpeta_consolidado(args.base)
-    {'periodos': cmd_periodos, 'aplicar': cmd_aplicar, 'conclusiones': cmd_conclusiones,
-     'consolidado': cmd_consolidado, 'consolidar': cmd_consolidar}[args.cmd](args)
+    CD = carpeta_consolidado(args.base)
+    {'periodos': cmd_periodos, 'aplicar': cmd_aplicar, 'consolidar': cmd_consolidar}[args.cmd](args)
 
 
 if __name__ == '__main__':

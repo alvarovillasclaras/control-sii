@@ -4,7 +4,7 @@
 
   python sii_proveedores.py importar --base <rutas.descargas_aeat> --dir <carpeta con las respuestas XML> --nif B00000001
 
-importar  Lee las respuestas XML que guarda sii_descargar_aeat.ps1 (una por mes y página: P_AAAA_MM_N.xml) y sustituye,
+importar  Lee las respuestas XML que guarda descargar.ps1 (una por mes y página: P_AAAA_MM_N.xml) y sustituye,
           en CONSOLIDADO/SII_Informadas_Proveedores.csv, las filas de esa sociedad y de esos meses.
 
 La comparación con el libro de recibidas de la contabilidad (clasificar) la usa cruce.py.
@@ -243,19 +243,6 @@ def cargar_nuestras_sii(base):
              'total': _f(d['Total_Factura']), 'periodo': '%s/%s' % (d['Ejercicio'], d['Periodo']),
              'cuadre': d['Estado_Cuadre']})
     return ix
-
-
-def pendientes_de_sii(base):
-    """Informadas no contrastadas que no están en nuestro libro de recibidas del SII."""
-    nuestras = cargar_nuestras_sii(base)
-    out = []
-    for inf in cargar_informadas(base):
-        if inf['Estado_Cuadre'] != 'No contrastada':
-            continue
-        tipo, _ = buscar(inf, nuestras.get((inf['nif_t'], inf['nif_p']), []))
-        if tipo is None:
-            out.append(inf)
-    return out
 
 
 def clasificar(base, contabilidad, hoy):

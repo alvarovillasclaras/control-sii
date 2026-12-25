@@ -11,9 +11,10 @@
        ultimos meses cerrados que indique -Revisar).
     3. Descarga de la AEAT el ZIP de cada periodo (las mismas direcciones que usa "Exportacion sin limite").
        Solo consulta: no envia, modifica ni presenta nada.
-    4. Llama a sii_actualizar.py aplicar, que actualiza los CSV de la sociedad, su Excel Libros_Registro,
-       el control de descargas y los CSV de CONSOLIDADO.
-  Al final regenera CONSOLIDADO\SII_Consolidado.xlsx y deja un resumen en logs\ultimo_resultado.json.
+    4. Llama a sii_actualizar.py aplicar, que actualiza los CSV de la sociedad, su Excel Libros_Registro y el
+       control de descargas.
+  Al final, sii_actualizar.py consolidar reescribe una vez los CSV y el Excel de CONSOLIDADO, y queda un resumen en
+  logs\ultimo_resultado.json.
 
   Va en UTF-8 con BOM: sin el, Windows PowerShell 5.1 lee mal lo que no es ASCII. El registro va sin tildes; los
   textos que salen en pantalla las llevan.
@@ -569,7 +570,7 @@ try {
 
     # 3. aplicar
     # el consolidado no se toca aqui: se reescribe una sola vez al final, con todas las sociedades (consolidar)
-    $a = @('aplicar', '--base', $Base, '--descarga', $fdesc, '--out', $Out, '--consolidado-al-final', '--publicar', '--silencioso')
+    $a = @('aplicar', '--base', $Base, '--descarga', $fdesc, '--out', $Out)
     if ($Hoy) { $a += @('--hoy', $Hoy) }
     $r = Invoke-Py $a
     if ($r.Codigo -ne 0) {
@@ -602,7 +603,7 @@ try {
   # 4. Consolidado, una sola vez para todas las sociedades descargadas: sus 4 CSV y el Excel
   Send-Evento 'consolidado' @{}
   if (@($resumen.sociedades | Where-Object { @($_.periodos).Count -gt 0 }).Count -gt 0) {
-    $a = @('consolidar', '--base', $Base, '--out', $Out, '--publicar')
+    $a = @('consolidar', '--base', $Base, '--out', $Out)
     if ($Hoy) { $a += @('--hoy', $Hoy) }
     $r = Invoke-Py $a
     if ($r.Codigo -ne 0) {
