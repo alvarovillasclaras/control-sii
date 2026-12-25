@@ -295,7 +295,7 @@ class Sii:
             self.por_num[nif_soc, lib, norm].append(resto)
 
     def busca(self, f):
-        """[clase, base, cuota, periodo, recargo, tipo de factura] de esa factura en el SII, o None."""
+        """Lo que dice el SII de esa factura, como lo da indice.clases desde la clase, o None."""
         for n in (f['norm'], L.num_factura_norm(f.get('numero_alt'))):
             x = _la_misma(f, self.por_num.get((f['nif_tit'], f['libro'], n)) or (), 0, 2) if n else None
             if x:

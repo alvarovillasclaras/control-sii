@@ -1242,9 +1242,10 @@ class Api:
         """El 349 de una sociedad: operador a operador, lo que se queda fuera, los abonos y lo que se presentó."""
         return self._349(lambda M, cfg, cons: dict(M.ficha(cfg, cons, nif, periodo), puede=not _no_puede(cfg, en_curso=False)))
 
-    def facturas349(self, nif, periodo, operador, clave):
+    def facturas349(self, nif, periodo, fila):
+        """Las facturas de una fila de un 349: [su libro, su operador, su clave]."""
         def hacer(M, cfg, cons):
-            fs = M.facturas_de(cfg, cons, nif, periodo, operador, clave)
+            fs = M.facturas_de(cfg, cons, nif, periodo, fila)
             return {'n': len(fs), 'facturas': fs[:MAX_IVA]}
         return self._349(hacer)
 
@@ -1252,9 +1253,9 @@ class Api:
         """Si un código de IVA es de bienes o de servicios."""
         return self._349(lambda M, cfg, cons: M.poner_objeto(cfg, codigo, objeto), escribe=True)
 
-    def clave349(self, nif, libro, de, clave):
-        """La clave de un operador, si no es la que sale de su código; '-' si no va en el 349."""
-        return self._349(lambda M, cfg, cons: M.poner_clave(cfg, nif, libro, de, clave), escribe=True)
+    def clave349(self, nif, periodo, fila, clave, factura=''):
+        """La clave de un operador, si no es la que sale de su código, o la de una sola de sus facturas; '-' si no va en el 349."""
+        return self._349(lambda M, cfg, cons: M.poner_clave(cfg, cons, nif, periodo, fila, clave, factura), escribe=True)
 
     def operador349(self, operadores, nif_iva):
         return self._349(lambda M, cfg, cons: M.poner_operador(cfg, operadores, nif_iva), escribe=True)

@@ -531,13 +531,15 @@ def operaciones_ue(cfg):
     olio, nube = ('Olio Ejemplo S.r.l.', 'IT12345678901', 'IT'), ('Nube Ficticia Ltd.', 'IE1234567AB', 'IE')
     nuevas = defaultdict(list)
     for mes in range(3 * q - 2, 3 * q + 1):
-        for i, libro, contra, clase, num, desde, hasta in [
-                (1, 'E', van_dijk, 'servicio', 'L-%d-8%03d' % (ANIO, mes), 1300, 2600), (4, 'E', nordisk, 'servicio', 'ING%02d-8%03d' % (ANIO % 100, mes), 5000, 9000),
-                (5, 'E', olio, 'exenta', 'AG-%02d-8%03d' % (ANIO % 100, mes), 4000, 9000), (6, 'E', nordisk, 'servicio', 'SD%d-8%03d' % (ANIO, mes), 1500, 3000),
-                (6, 'R', nube, 'intracomunitaria', 'NF-%05d' % (41200 + 17 * mes), 90, 260)]:
+        for i, libro, contra, clase, que, num, desde, hasta in [
+                (1, 'E', van_dijk, 'servicio', 'Transporte a Róterdam', 'L-%d-8%03d' % (ANIO, mes), 1300, 2600),
+                (4, 'E', nordisk, 'servicio', 'Proyecto de ingeniería', 'ING%02d-8%03d' % (ANIO % 100, mes), 5000, 9000),
+                (5, 'E', olio, 'exenta', 'Aceituna de mesa', 'AG-%02d-8%03d' % (ANIO % 100, mes), 4000, 9000),
+                (6, 'E', nordisk, 'servicio', 'Soporte informático', 'SD%d-8%03d' % (ANIO, mes), 1500, 3000),
+                (6, 'R', nube, 'intracomunitaria', 'Alojamiento en la nube', 'NF-%05d' % (41200 + 17 * mes), 90, 260)]:
             base, d = round(azar.uniform(desde, hasta), 2), date(ANIO, mes, azar.randint(13, 26))
-            nuevas[i].append(LE.factura('U%d-%d' % (i, len(nuevas[i])), libro, '', num, d, contra, [(21 if libro == 'R' else 0, base, round(base * 0.21, 2) if libro == 'R' else 0.0)],
-                                        fcont=d if libro == 'R' else None, clase=clase))
+            lineas = [(21 if libro == 'R' else 0, base, round(base * 0.21, 2) if libro == 'R' else 0.0)]
+            nuevas[i].append(dict(LE.factura('U%d-%d' % (i, len(nuevas[i])), libro, '', num, d, contra, lineas, fcont=d if libro == 'R' else None, clase=clase), que=que))
     for i, fs in nuevas.items():
         nom, nif, _ = GRUPO[i]
         for fichero, cab, filas in zip(('Emitidas', 'Recibidas'), (CAB_EMI, CAB_REC), LE.filas_sii({'nif': nif, 'nombre': nom}, fs)):
@@ -554,7 +556,7 @@ def operaciones_ue(cfg):
     for x in M.pantalla(cfg, cons, t)['codigos']:
         if not x['objeto']:
             M.poner_objeto(cfg, x['clave'], 'bienes')
-    M.poner_clave(cfg, digitales, 'R', next(y['de'] for y in M.ficha(cfg, cons, digitales, t)['filas'] if y['nombre'] == nube[0]), 'I')
+    M.poner_clave(cfg, cons, digitales, t, ['R', nube[1], 'A'], 'I')
     hechos = []
     for n, x in enumerate(M.Trimestre(cfg, cons, t).declaraciones()):
         ops = [(y['pais'], y['num'], y['nombre'].upper(), 'A' if y['nombre'] == nube[0] else y['clave'], y['base']) for y in x['filas']]

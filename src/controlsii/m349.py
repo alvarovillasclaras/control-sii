@@ -119,13 +119,13 @@ def _ruta(cfg):
     return os.path.join(E.carpeta(cfg), FICHERO)
 
 
-_PARTES = ('objetos', 'claves', 'operadores', 'abonos', 'contacto', 'presentados')
+_PARTES = ('objetos', 'claves', 'facturas', 'operadores', 'abonos', 'contacto', 'presentados')
 
 
 def leer(cfg):
     """Lo que ha dicho la persona y lo que dicen los PDF: {'objetos': {código: 'bienes' o 'servicios'}, 'claves': {sociedad|libro|operador|clave que saldría: la
-    que lleva}, 'operadores': {operador: su NIF-IVA corregido}, 'abonos': {factura: {'periodo', 'declarada'}}, 'contacto': {'telefono', 'nombre'},
-    'presentados': {sociedad|período: {…}}}. Si el fichero está pero no se puede leer, ValueError: así nunca se escribe encima."""
+    que lleva}, 'facturas': {una operación: la que lleva ella sola}, 'operadores': {operador: su NIF-IVA corregido}, 'abonos': {factura: {'periodo', 'declarada'}},
+    'contacto': {'telefono', 'nombre'}, 'presentados': {sociedad|período: {…}}}. Si el fichero está pero no se puede leer, ValueError: así nunca se escribe encima."""
     try:
         with open(_ruta(cfg), encoding='utf-8-sig') as f:
             d = json.load(f)
@@ -155,20 +155,6 @@ def poner_objeto(cfg, codigo, objeto):
     d['objetos'].pop(codigo, None)
     if objeto:
         d['objetos'][codigo] = objeto
-    _escribir(cfg, d)
-
-
-def poner_clave(cfg, nif, libro, de, clave):
-    """La clave de un operador en una sociedad, cuando no es la que sale de su código; '' para volver a ella y FUERA para que no vaya. Vale para todos los
-    períodos: lo que se le compra o se le vende a uno suele ser siempre lo mismo. de: de dónde sale su fila, [[operador del libro, clave que saldría]]."""
-    if nif not in _nombres(cfg) or libro not in DE_LIBRO or clave not in ('', FUERA, *DE_LIBRO[libro]) or not de:
-        raise ValueError('Elige la clave de ese operador.')
-    d = leer(cfg)
-    for operador, sale in de:
-        k = '|'.join((nif, libro, str(operador), str(sale)))
-        d['claves'].pop(k, None)
-        if clave and clave != sale:
-            d['claves'][k] = clave
     _escribir(cfg, d)
 
 
@@ -299,7 +285,7 @@ class Trimestre:
                 continue
             if visto is None:
                 y = self.sii.busca(f)
-                visto = {'nif': y[6], 'pais': y[7], 'objeto': y[8]} if y else {}
+                visto = {'nif': y[6], 'pais': y[7], 'objeto': y[8], 'que': y[9]} if y else {}
                 op = partir(f['nif'], visto.get('pais') or '') or partir(visto.get('nif'), visto.get('pais') or '')
             if not de_la_ue and not op:
                 continue  # inversión del sujeto pasivo de aquí o de fuera de la UE: no tiene que ver con el 349
@@ -312,12 +298,21 @@ class Trimestre:
             return
         suyo = ''.join(op) if op else '?' + (f['nif'] or L.norm_txt(f['nombre']))
         bueno = self.guardado['operadores'].get(suyo)
-        op = partir(bueno) if bueno else op
+        op, factura = partir(bueno) if bueno else op, '%s|%s|%s|%s|%.2f' % (nif, lb, f['norm'], f['nif'], f['base'])
         for sale, z in suyas.items():
-            yield {'factura': '%s|%s|%s|%s|%.2f' % (nif, lb, f['norm'], f['nif'], f['base']), 'libro': lb, 'numero': f['numero'], 'fecha': f['fecha'], 'nombre': f['nombre'],
+            regla, una = '|'.join((nif, lb, suyo, sale)), factura + '|' + sale  # la clave de su operador vale para todas las suyas; la de una operación, solo para ella
+            yield {'factura': factura, 'id': una, 'regla': regla, 'libro': lb, 'numero': f['numero'], 'fecha': f['fecha'], 'nombre': f['nombre'], 'que': visto.get('que') or '',
                    'original': suyo, 'op': ''.join(op) if op else suyo, 'pais': op[0] if op else '', 'num': op[1] if op else '', 'del_libro': f['nif'], 'sale': sale,
-                   'clave': self.guardado['claves'].get('|'.join((nif, lb, suyo, sale)), sale), 'base': V._cent(z['base']), 'codigos': list(z['codigos']),
-                   'abono': bool(f['abono']) or z['base'] < 0}
+                   'clave': self.guardado['facturas'].get(una) or self.guardado['claves'].get(regla, sale), 'aparte': una in self.guardado['facturas'],
+                   'base': V._cent(z['base']), 'codigos': list(z['codigos']), 'abono': bool(f['abono']) or z['base'] < 0}
+
+    def corrige(self, y):
+        """De qué período es la factura que corrige una operación, si es un abono y se ha dicho que es de otro: {'periodo', 'declarada'}. Va en las rectificaciones."""
+        return self.guardado['abonos'].get(y['factura']) if y['abono'] and y['clave'] not in ('', FUERA) else None
+
+    def de_la_fila(self, x, fila):
+        """Las operaciones de una fila de un 349: [su libro, su operador, su clave]."""
+        return [y for m in x['meses'] for y in self.lineas(x['nif'], m) if [y['libro'], y['op'], y['clave']] == list(fila) and not self.corrige(y)]
 
     def _en_el_sii(self, x):
         """Cuántas facturas de un código son de bienes y cuántas de servicios. El SII solo lo dice de las ventas."""
@@ -385,7 +380,7 @@ class Trimestre:
         """Un 349: sus operadores, sus rectificaciones, lo que se queda fuera, los abonos y si es lo que se presentó."""
         filas, fuera, abonos, corrige = OrderedDict(), OrderedDict(), [], OrderedDict()
         for y in (y for m in meses for y in self.lineas(nif, m)):
-            suyo = self.guardado['abonos'].get(y['factura']) if y['abono'] and y['clave'] not in ('', FUERA) else None
+            suyo = self.corrige(y)
             if y['abono'] and y['clave'] not in ('', FUERA):
                 abonos.append(dict(y, corrige=suyo['periodo'] if suyo else ''))
             if suyo:
@@ -394,7 +389,7 @@ class Trimestre:
                 z['facturas'] += 1
                 z['a_mano'] = suyo['declarada'] if suyo['declarada'] is not None else z['a_mano']
                 continue
-            x = (fuera if y['clave'] == FUERA else filas).setdefault((y['op'], y['clave']), {
+            x = (fuera if y['clave'] == FUERA else filas).setdefault((y['libro'], y['op'], y['clave']), {
                 **{k: y[k] for k in ('op', 'pais', 'num', 'nombre', 'del_libro', 'libro', 'sale', 'clave')}, 'base': CERO, 'facturas': 0, 'codigos': [], 'de': []})
             x.update(nombre=y['nombre'] or x['nombre'], base=x['base'] + y['base'], facturas=x['facturas'] + 1, codigos=list(OrderedDict.fromkeys(x['codigos'] + y['codigos'])),
                      de=x['de'] + [[y['original'], y['sale']]] * ([y['original'], y['sale']] not in x['de']))
@@ -446,6 +441,11 @@ class Trimestre:
         suyos = sorted(self.guardado['presentados'].items(), key=lambda x: (x[0].startswith(nif + '|'), x[1]['cuando']))
         p = next((p for _, p in reversed(suyos) if p.get('telefono') and p.get('contacto')), None)
         return {'telefono': p['telefono'], 'nombre': p['contacto']} if p else {}
+
+    def contactos(self, nifs):
+        """La persona de contacto de varias sociedades: la suya, si es la misma en todas; {'varias': True} si no; {} si a alguna le falta."""
+        suyos = [self.contacto(n) for n in nifs]
+        return {} if not suyos or not all(suyos) else suyos[0] if all(x == suyos[0] for x in suyos) else {'varias': True}
 
     def carpeta(self):
         raiz = (self.cfg.get('rutas') or {}).get('informes') or os.path.join(self.cfg['carpeta_datos'], C.SUB_INFORMES)
@@ -539,7 +539,7 @@ def pantalla(cfg, dir_cons, trimestre=None, hoy=None):
     return {'trimestres': t.trimestres, 'trimestre': t.trimestre, 'texto': texto_periodo(t.trimestre), 'declaraciones': [_en_lista(t, x) for x in xs if x['nif'] in con_algo],
             'fuera': [_en_lista(t, x) for x in xs if x['nif'] not in con_algo], 'sin_nada': [n for k, n in t.nombres.items() if k not in con_algo], 'sumas': sumas, 'plazo': limite,
             'quedan': (limite - t.hoy).days, 'terminado': t.meses[-1] < '%04d/%02d' % (t.hoy.year, t.hoy.month), 'faltan': [_mes(m) for m in t.meses if m not in t.ms],
-            'codigos': t.codigos(), 'contacto': t.contacto(''),
+            'codigos': t.codigos(), 'contacto': t.contactos(sorted(con_algo)),
             'sin_cuadrar': [{'nif': n, 'nombre': t.nombres[n], 'meses': [_mes(m) for m in ms]} for n in t.nombres if n in con_algo for ms in [t.sin_cuadrar(n)] if ms]}
 
 
@@ -565,11 +565,26 @@ def ficha(cfg, dir_cons, nif, periodo, hoy=None):
                 rectificadas_sin_leer=bool(x['presentado']) and x['presentado']['rectificaciones'] is None)
 
 
-def facturas_de(cfg, dir_cons, nif, periodo, operador, clave, hoy=None):
-    """Las facturas de un operador en un período."""
+def facturas_de(cfg, dir_cons, nif, periodo, fila, hoy=None):
+    """Las facturas de una fila de un 349 ([su libro, su operador, su clave]), con lo que se facturó según el SII, que es lo que dice si son bienes o servicios."""
     t, x = _una(cfg, dir_cons, nif, periodo, hoy)
-    return [{'numero': y['numero'], 'fecha': y['fecha'], 'nombre': y['nombre'], 'codigo': ', '.join(y['codigos']), 'base': y['base']}
-            for m in x['meses'] for y in t.lineas(nif, m) if (y['op'], y['clave']) == (operador, clave)]
+    return [dict({k: y[k] for k in ('id', 'numero', 'fecha', 'nombre', 'que', 'base', 'clave', 'aparte')}, codigo=', '.join(y['codigos'])) for y in t.de_la_fila(x, fila)]
+
+
+def poner_clave(cfg, dir_cons, nif, periodo, fila, clave, factura='', hoy=None):
+    """La clave de una fila ([su libro, su operador, su clave]), cuando no es la que sale de su código; '' para volver a ella y FUERA para que no vaya. Vale para
+    todos los períodos, porque lo que se le compra o se le vende a uno suele ser siempre lo mismo. Con «factura» (el 'id' de una de facturas_de), solo la de esa."""
+    t, x = _una(cfg, dir_cons, nif, periodo, hoy)
+    suyas = [y for y in t.de_la_fila(x, fila) if factura in ('', y['id'])]
+    if not suyas or clave not in ('', FUERA, *DE_LIBRO[fila[0]]):
+        raise ValueError('Elige la clave de ese operador.')
+    d, sola = t.guardado, lambda y: bool(factura) or y['aparte']  # las que ya llevan la suya cambian solas
+    for y in sorted(suyas, key=sola):  # al final, para compararlas con la de su operador: si queda igual, vuelven a seguirla
+        donde, k, sin_decir = ('facturas', y['id'], d['claves'].get(y['regla'], y['sale'])) if sola(y) else ('claves', y['regla'], y['sale'])
+        d[donde].pop(k, None)
+        if clave not in ('', sin_decir):
+            d[donde][k] = clave
+    _escribir(cfg, d)
 
 
 def generar(cfg, dir_cons, trimestre, hoy=None):
@@ -605,7 +620,7 @@ def escribir_excel(cfg, dir_cons, trimestre, hoy=None):
     from openpyxl import Workbook
     from controlsii import informe as INF
     t = Trimestre(cfg, dir_cons, trimestre, hoy)
-    xs = [x for x in t.declaraciones() if x['filas'] or x['fuera']] if t.trimestres else []
+    xs = [x for x in t.declaraciones() if x['filas'] or x['fuera'] or x['rectificaciones']] if t.trimestres else []
     if not xs:
         raise ValueError('En ese trimestre no hay operaciones con la UE.')
     wb = Workbook()
@@ -617,10 +632,18 @@ def escribir_excel(cfg, dir_cons, trimestre, hoy=None):
             ('Base imponible', 16, INF.FMT_EUR), ('Presentado', 16, INF.FMT_EUR), ('Con la clave', 12, None)]
     INF._hoja(wb, 'Operadores', [c[0] for c in cols], ops, [c[1] for c in cols], {j: c[2] for j, c in enumerate(cols) if c[2]}, nota='Modelo 349 del %s' % texto_periodo(t.trimestre),
               unidades='Importes en euros, sin IVA', rotulo='Operaciones con otros países de la UE')
-    fs = [[x['nombre'], y['numero'], y['fecha'], y['nombre'], y['op'].lstrip('?'), y['clave'].replace(FUERA, ''), ', '.join(y['codigos']), float(y['base'])]
-          for x in xs for m in x['meses'] for y in t.lineas(x['nif'], m)]
-    cols = [('Sociedad', 34, None), ('Factura', 20, None), ('Fecha', 12, INF.FMT_FECHA), ('Operador', 38, None), ('NIF-IVA', 18, None), ('Clave', 7, None), ('Código de IVA', 28, None),
-            ('Base imponible', 16, INF.FMT_EUR)]
+    num = lambda v: None if v is None else float(v)  # noqa: E731
+    rec = [[x['nombre'], x['periodo'][5:], y['nombre'], y['pais'], y['num'], y['clave'], y['periodo'].replace('/', '-'), num(y['declarada']), num(y['base'])]
+           for x in xs for y in x['rectificaciones']]
+    cols = [('Sociedad', 34, None), ('Período', 9, None), ('Operador', 38, None), ('País', 7, None), ('NIF comunitario', 18, None), ('Clave', 7, None), ('Corrige', 10, None),
+            ('Declarado entonces', 18, INF.FMT_EUR), ('Base rectificada', 16, INF.FMT_EUR)]
+    if rec:
+        INF._hoja(wb, 'Rectificaciones', [c[0] for c in cols], rec, [c[1] for c in cols], {j: c[2] for j, c in enumerate(cols) if c[2]},
+                  nota='Lo que se declaró en otro período y lo que tenía que ser', unidades='Importes en euros, sin IVA', rotulo='Rectificaciones de otros períodos')
+    fs = [[x['nombre'], y['numero'], y['fecha'], y['nombre'], y['op'].lstrip('?'), y['clave'].replace(FUERA, ''), y['que'], ', '.join(y['codigos']), float(y['base']),
+           (t.corrige(y) or {'periodo': ''})['periodo'].replace('/', '-')] for x in xs for m in x['meses'] for y in t.lineas(x['nif'], m)]
+    cols = [('Sociedad', 34, None), ('Factura', 20, None), ('Fecha', 12, INF.FMT_FECHA), ('Operador', 38, None), ('NIF-IVA', 18, None), ('Clave', 7, None),
+            ('Descripción en el SII', 40, None), ('Código de IVA', 28, None), ('Base imponible', 16, INF.FMT_EUR), ('Corrige', 10, None)]
     INF._hoja(wb, 'Facturas', [c[0] for c in cols], fs, [c[1] for c in cols], {j: c[2] for j, c in enumerate(cols) if c[2]}, nota='De qué facturas sale cada importe',
               unidades='Importes en euros, sin IVA', rotulo='Facturas con otros países de la UE')
     return INF.guardar_libro(wb, os.path.join(t.carpeta(), 'Operaciones del 349 de %s.xlsx' % t.trimestre.replace('/', '-')))

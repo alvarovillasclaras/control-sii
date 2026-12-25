@@ -388,6 +388,8 @@ def guia(cfg):
                 ('p', 'El 322 y el 303 suman juntos los bienes y los servicios, así que tus códigos de IVA pueden no distinguirlos. En las '
                       'ventas se mira cómo está cada factura en el SII y, en las compras, el nombre del código. Si un operador no es lo '
                       'que dice su código, cambia su clave en la pantalla de la sociedad: vale para todos los trimestres.'),
+                ('p', 'Si solo es distinta una factura, pulsa el número de facturas del operador: sale lo que dice cada una en el SII, y '
+                      'ahí se cambia la clave de esa sola.'),
                 ('h', 'El NIF de cada operador'),
                 ('p', 'Lleva delante las letras de su país, y detrás, las cifras que usa ese país. Si tu libro no trae las letras, las pone '
                       'el SII. Si un NIF no vale, se corrige en su fila. Aquí solo se mira la forma: si está dado de alta para operar en la '

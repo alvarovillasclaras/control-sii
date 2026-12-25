@@ -29,7 +29,7 @@ COLUMNAS = [('libro', 'TEXT'), ('nif_soc', 'TEXT'), ('sociedad', 'TEXT'), ('peri
             ('num_norm', 'TEXT'), ('tipo', 'TEXT'), ('nif', 'TEXT'), ('nif_norm', 'TEXT'), ('nombre', 'TEXT'),
             ('base', 'REAL'), ('cuota', 'REAL'), ('total', 'REAL'), ('recargo', 'REAL'), ('isp', 'REAL'),
             ('deducible', 'REAL'), ('marca_isp', 'INTEGER'), ('tercero', 'INTEGER'), ('estado', 'TEXT'), ('anulada', 'INTEGER'),
-            ('cuadre', 'TEXT'), ('clase', 'TEXT'), ('compensacion', 'REAL'), ('pais', 'TEXT'), ('objeto', 'TEXT'), ('clave', 'TEXT')]
+            ('cuadre', 'TEXT'), ('clase', 'TEXT'), ('compensacion', 'REAL'), ('pais', 'TEXT'), ('objeto', 'TEXT'), ('que', 'TEXT'), ('clave', 'TEXT')]
 # el de periodo lleva lo que suma «Datos descargados» y su orden: el recuento y las primeras filas salen solo del índice
 INDICES = {'f_periodo': 'libro, periodo, nif_soc, anulada, base, cuota, total, expedicion, num',
            'f_expedicion': 'libro, expedicion', 'f_presentacion': 'libro, presentacion'}
@@ -251,9 +251,9 @@ def _filas(lib, ruta_csv, n, tercero):
     def col(nombre):  # lo de esa columna, sin espacios ('' si el CSV no la tiene)
         k = ix.get(nombre)
         return (lambda f: f[k].strip()) if k is not None else (lambda f: '')
-    regimen, m_isp, bien, reag, s1, s2, exenta, causas, no_suj, pais = map(col, (
+    regimen, m_isp, bien, reag, s1, s2, exenta, causas, no_suj, pais, que = map(col, (
         'Clave_Regimen', 'ISP', 'Bien_Inversion', 'Compensacion_REAGYP', 'Base_S1', 'Base_S2_ISP', 'Base_Exenta', 'Causas_Exencion',
-        'Base_No_Sujeta', 'Contraparte_Pais'))
+        'Base_No_Sujeta', 'Contraparte_Pais', 'Descripcion'))
     nif_t, soc, ejer, peri, fexp, fpre, freg, numf, norm, tipo, contra, nomb, base, cuota_c, isp_c, recargo, ded_c, \
         total, marca, est, cuadre, expide = map(col, (
             'NIF_Titular', 'Sociedad', 'Ejercicio', 'Periodo', 'Fecha_Expedicion', 'Fecha_Presentacion',
@@ -273,6 +273,7 @@ def _filas(lib, ruta_csv, n, tercero):
             isp, d = _num(isp_c(f)), ded_c(f)
             deducible = _num(d) if d != '' else cuota + isp
         n[0] += 1
+        iso = _iso(pais(f))
         clase = _clase_emitida(_num(s1(f)), _num(s2(f)), _num(exenta(f)), causas(f), _num(no_suj(f)), pais(f)) if emitidas else \
             _clase_recibida(tipo(f), regimen(f), m_isp(f) == 'S', bien(f) == 'S', cuota, deducible, _num(reag(f)), pais(f))
         yield (lib, nif_t(f), soc(f), date(int(ej), mes, 1).isoformat() if mes and ej.isdigit() else None,
@@ -280,8 +281,8 @@ def _filas(lib, ruta_csv, n, tercero):
                tipo(f), nif, nif_norm(nif), nombre, _num(base(f)), cuota, _num(total(f)), _num(recargo(f)), isp,
                deducible, int(not emitidas and marca(f) == 'S'),
                int(emitidas and tercero(expide(f), nif_t(f), ej, per, num, nif)), estado,
-               int(estado.lower().startswith('anulad')), cuadre(f), clase, _num(reag(f)), _iso(pais(f)),
-               _objeto(clase, _num(exenta(f)), _num(no_suj(f))) if emitidas else '', X._plano(num + ' ' + nif + ' ' + nombre))
+               int(estado.lower().startswith('anulad')), cuadre(f), clase, _num(reag(f)), iso,
+               _objeto(clase, _num(exenta(f)), _num(no_suj(f))) if emitidas else '', que(f) if iso in UE else '', X._plano(num + ' ' + nif + ' ' + nombre))
 
 
 # ------------------------------------------------------------------ consultas
@@ -467,13 +468,13 @@ def _periodo(mes):
 
 def clases(dir_cons, desde, hasta):
     """De qué clase es cada factura para el SII (columna «clase»), con su base, su cuota (también la que liquida quien compra), su
-    periodo, su recargo de equivalencia, su tipo (F1, R1…), el NIF y el país de la contraparte y si es de bienes o de servicios (_objeto), de «desde» a «hasta»
-    ('2026/11'), sin las anuladas: para proponer el reparto del IVA por casillas (iva.py) y para el 349 (m349.py)."""
+    periodo, su recargo de equivalencia, su tipo (F1, R1…), el NIF y el país de la contraparte, si es de bienes o de servicios (_objeto) y, si es de la UE, lo que
+    se facturó, de «desde» a «hasta» ('2026/11'), sin las anuladas: para proponer el reparto del IVA por casillas (iva.py) y para el 349 (m349.py)."""
     db = _consulta(dir_cons)
     try:
         return db.execute(
             "SELECT CASE libro WHEN 'emitidas' THEN 'E' ELSE 'R' END, nif_soc, num_norm, nif_norm, clase, base, cuota + COALESCE(isp, 0), "
-            "periodo_txt, recargo, tipo, nif, pais, objeto "
+            "periodo_txt, recargo, tipo, nif, pais, objeto, que "
             "FROM facturas WHERE anulada = 0 AND libro IN ('emitidas', 'recibidas') AND periodo BETWEEN ? AND ?",
             [_periodo(desde), _periodo(hasta)]).fetchall()
     finally:
