@@ -1,4 +1,4 @@
-"""PDF inventados como los que da la AEAT al presentar un 322, un 353 o un 303: las mismas etiquetas en los mismos sitios, con datos de nadie.
+"""PDF inventados como los que da la AEAT al presentar un 322, un 353, un 303 o un 349: las mismas etiquetas en los mismos sitios, con datos de nadie.
 
 Los usan las pruebas y herramientas/capturas.py. escribir() hace un PDF de verdad, que abre cualquier programa.
 """
@@ -117,6 +117,34 @@ def modelo_303(ruta, mes, nif, nombre, casillas, justificante='3030000000001', c
     seis = [(88, 740, '72'), (103, 737.6, 'C'), (143, 526, '73'), (158, 523.8, 'D'), (146, 440, '111')]
     seis += [(x, alto, _eur(casillas[n])) for n, x, alto in ((72, 124, 738), (73, 179, 524.6), (111, 182, 438)) if casillas.get(n)]
     return escribir(ruta, paginas + [seis])
+
+
+def modelo_349(ruta, periodo, nif, nombre, operadores, rectificaciones=(), justificante='3490000000001', cuando='15-01-2027 a las 10:15:30', complementaria=False,
+               telefono='900000000', contacto='RUIZ ARBEA ANA', antiguo=False, resumen=None):
+    """El PDF de un 349 presentado. operadores: [(país, número, nombre, clave, base)]; rectificaciones: [(país, número, nombre, clave, período, base rectificada,
+    base declarada)]; resumen: lo que dice sumar, si no es lo que suman. antiguo: como los de 2022, con unos rótulos que no dicen qué letras son."""
+    anio, p = periodo.split('/')
+    cuantos, suma = resumen or (len(operadores), sum(o[4] for o in operadores))
+    dos = [(37.9, 698.9, 'Declarante'), (401, 674, '(con 4 cifras)'), (371, 650.3, 'Per$odo' if antiguo else 'Período'), (457.7, 506.4, '01'), (457.7, 482.5, '02'), (457.7, 458.5, '03'),
+           (457.7, 434.2, '04'), (36, 373.2, 'Declaración complementaria'), (36, 353.9, 'Declaración sustitutiva'), (36, 564.6, 'Apellidos y nombre (por este orden) de la persona con quien relacionarse'),
+           (359.9, 563.6, 'Teléfono de contacto'), (524.1, 673.5, anio), (38.5, 666.8, nif), (38.5, 642.6, nombre), (359.7, 551.5, telefono), (37.1, 551.5, contacto),
+           (373.6, 721.5, ' Número justificante: ' + justificante), (541.6, 649.3, p), (555.4, 504.2, str(cuantos)), (520.4, 481, _eur(suma))]
+    dos += [(555.4, 456.2, str(len(rectificaciones))), (520.4, 432, _eur(sum(r[5] for r in rectificaciones)))] if rectificaciones else []
+    dos += [(200, 373, 'X')] if complementaria else []
+    portada = _portada('349', justificante, cuando, nif, nombre)
+    paginas = [[(x, y, 'MODELO' if t == 'Modelo 349' else t) for x, y, t in portada] + [(466, 731, '349')] if antiguo else portada, dos]
+    for lista, titulo in ((operadores, 'Relación de operaciones intracomunitarias'), (rectificaciones, 'Relación de rectificaciones de períodos anteriores')):
+        for i in range(0, len(lista), 8):
+            hoja = [(330.7, 811.5, titulo), (293.4, 761, ' Número justificante: ' + justificante), (188.4, 759.3, p), (132, 758.6, anio), (37.5, 759.3, nif)]
+            for j, (pais, numero, quien, clave, *lo_demas) in enumerate(lista[i:i + 8]):
+                y = 711 - 82 * j
+                hoja += [(40.1, y, pais), (73.3, y - 0.3, numero), (160.5, y - 0.6, quien[:40]), (466.1, y + 0.7, clave)]
+                if len(lo_demas) == 1:
+                    hoja.append((524.6, y + 0.1, _eur(lo_demas[0])))
+                else:
+                    hoja += [(73, y - 30, lo_demas[0][:4]), (160, y - 30, lo_demas[0][5:]), (300, y - 30, _eur(lo_demas[1])), (524.6, y - 30, _eur(lo_demas[2]))]
+            paginas.append(hoja)
+    return escribir(ruta, paginas)
 
 
 def modelo_353(ruta, mes, nif, nombre, casillas, entidades, grupo='IVA0123/26', justificante='3530000000001', cuando='23-12-2026 a las 09:00:00'):

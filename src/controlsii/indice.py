@@ -21,7 +21,7 @@ from controlsii import extraer as X
 from controlsii.nif import normalizar as nif_norm
 from sii_consolidado import quien_expide
 
-VERSION = 3  # súbela si cambian las columnas o cómo se calculan: el índice de cada usuario se rehace solo
+VERSION = 4  # súbela si cambian las columnas o cómo se calculan: el índice de cada usuario se rehace solo
 FICHERO = 'facturas.sqlite'
 LIBROS = ('emitidas', 'recibidas')  # en este orden: así salen cuando se piden los dos (como antes, al leer los CSV)
 COLUMNAS = [('libro', 'TEXT'), ('nif_soc', 'TEXT'), ('sociedad', 'TEXT'), ('periodo', 'TEXT'), ('periodo_txt', 'TEXT'),
@@ -29,7 +29,7 @@ COLUMNAS = [('libro', 'TEXT'), ('nif_soc', 'TEXT'), ('sociedad', 'TEXT'), ('peri
             ('num_norm', 'TEXT'), ('tipo', 'TEXT'), ('nif', 'TEXT'), ('nif_norm', 'TEXT'), ('nombre', 'TEXT'),
             ('base', 'REAL'), ('cuota', 'REAL'), ('total', 'REAL'), ('recargo', 'REAL'), ('isp', 'REAL'),
             ('deducible', 'REAL'), ('marca_isp', 'INTEGER'), ('tercero', 'INTEGER'), ('estado', 'TEXT'), ('anulada', 'INTEGER'),
-            ('cuadre', 'TEXT'), ('clase', 'TEXT'), ('compensacion', 'REAL'), ('clave', 'TEXT')]
+            ('cuadre', 'TEXT'), ('clase', 'TEXT'), ('compensacion', 'REAL'), ('pais', 'TEXT'), ('objeto', 'TEXT'), ('clave', 'TEXT')]
 # el de periodo lleva lo que suma «Datos descargados» y su orden: el recuento y las primeras filas salen solo del índice
 INDICES = {'f_periodo': 'libro, periodo, nif_soc, anulada, base, cuota, total, expedicion, num',
            'f_expedicion': 'libro, expedicion', 'f_presentacion': 'libro, presentacion'}
@@ -235,6 +235,11 @@ def _clase_emitida(s1, s2, exenta, causas, no_sujeta, pais):
     return mayor[1]
 
 
+def _objeto(clase, exenta, no_sujeta):
+    """Si una venta a otro país de la UE es de bienes (exenta) o de servicios (no sujeta aquí): en el 349 llevan otra clave. '' en las demás."""
+    return '' if clase != 'ue' else 'bienes' if abs(exenta) >= abs(no_sujeta) else 'servicios'
+
+
 def _filas(lib, ruta_csv, n, tercero):
     """Las filas del índice de un CSV de facturas, en el orden del fichero (las incompletas, fuera, como al leer el
     CSV en las pantallas). n[0]: cuántas. tercero: ver sii_consolidado.quien_expide."""
@@ -268,15 +273,15 @@ def _filas(lib, ruta_csv, n, tercero):
             isp, d = _num(isp_c(f)), ded_c(f)
             deducible = _num(d) if d != '' else cuota + isp
         n[0] += 1
+        clase = _clase_emitida(_num(s1(f)), _num(s2(f)), _num(exenta(f)), causas(f), _num(no_suj(f)), pais(f)) if emitidas else \
+            _clase_recibida(tipo(f), regimen(f), m_isp(f) == 'S', bien(f) == 'S', cuota, deducible, _num(reag(f)), pais(f))
         yield (lib, nif_t(f), soc(f), date(int(ej), mes, 1).isoformat() if mes and ej.isdigit() else None,
                '%s/%s' % (ej, per), _dia(fexp(f)), _dia(fpre(f)), None if emitidas else _dia(freg(f)), num, norm(f),
                tipo(f), nif, nif_norm(nif), nombre, _num(base(f)), cuota, _num(total(f)), _num(recargo(f)), isp,
                deducible, int(not emitidas and marca(f) == 'S'),
                int(emitidas and tercero(expide(f), nif_t(f), ej, per, num, nif)), estado,
-               int(estado.lower().startswith('anulad')), cuadre(f),
-               _clase_emitida(_num(s1(f)), _num(s2(f)), _num(exenta(f)), causas(f), _num(no_suj(f)), pais(f)) if emitidas else
-               _clase_recibida(tipo(f), regimen(f), m_isp(f) == 'S', bien(f) == 'S', cuota, deducible, _num(reag(f)), pais(f)),
-               _num(reag(f)), X._plano(num + ' ' + nif + ' ' + nombre))
+               int(estado.lower().startswith('anulad')), cuadre(f), clase, _num(reag(f)), _iso(pais(f)),
+               _objeto(clase, _num(exenta(f)), _num(no_suj(f))) if emitidas else '', X._plano(num + ' ' + nif + ' ' + nombre))
 
 
 # ------------------------------------------------------------------ consultas
@@ -462,14 +467,25 @@ def _periodo(mes):
 
 def clases(dir_cons, desde, hasta):
     """De qué clase es cada factura para el SII (columna «clase»), con su base, su cuota (también la que liquida quien compra), su
-    periodo, su recargo de equivalencia y su tipo (F1, R1…), de «desde» a «hasta» ('2026/11'), sin las anuladas: para proponer el reparto del IVA por casillas (iva.py)."""
+    periodo, su recargo de equivalencia, su tipo (F1, R1…), el NIF y el país de la contraparte y si es de bienes o de servicios (_objeto), de «desde» a «hasta»
+    ('2026/11'), sin las anuladas: para proponer el reparto del IVA por casillas (iva.py) y para el 349 (m349.py)."""
     db = _consulta(dir_cons)
     try:
         return db.execute(
             "SELECT CASE libro WHEN 'emitidas' THEN 'E' ELSE 'R' END, nif_soc, num_norm, nif_norm, clase, base, cuota + COALESCE(isp, 0), "
-            "periodo_txt, recargo, tipo "
+            "periodo_txt, recargo, tipo, nif, pais, objeto "
             "FROM facturas WHERE anulada = 0 AND libro IN ('emitidas', 'recibidas') AND periodo BETWEEN ? AND ?",
             [_periodo(desde), _periodo(hasta)]).fetchall()
+    finally:
+        db.close()
+
+
+def ventas_a_la_ue(dir_cons, desde, hasta):
+    """{(NIF de la sociedad, '2026/11'): base} de las ventas a otros países de la UE: de ellas depende si el 349 es de cada mes o de cada trimestre."""
+    db = _consulta(dir_cons)
+    try:
+        return {(n, p): b for n, p, b in db.execute("SELECT nif_soc, periodo_txt, TOTAL(base) FROM facturas WHERE libro = 'emitidas' AND clase = 'ue' AND anulada = 0 "
+                                                    "AND periodo BETWEEN ? AND ? GROUP BY nif_soc, periodo_txt", [_periodo(desde), _periodo(hasta)])}
     finally:
         db.close()
 

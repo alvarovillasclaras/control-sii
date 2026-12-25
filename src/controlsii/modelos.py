@@ -1,12 +1,13 @@
-"""Los ficheros del 322, del 353 y del 303 para importarlos en la web de la AEAT, con su diseño de registro.
+"""Los ficheros del 322, del 353, del 303 y del 349 para importarlos en la web de la AEAT, con su diseño de registro.
 
 Cada página se describe campo a campo y por su orden (PAGINAS); el sitio de cada uno sale de sumar los largos. Así se ve de un vistazo lo que
 cambia de un año a otro, y los tests comparan cada posición con el diseño oficial. Lo mismo que escribe un fichero lo lee: cada uno se vuelve a
 leer nada más hacerlo y se comprueba que dice lo que tenía que decir.
 
 Los diseños son los de la AEAT: DR322e26 (versión 1.1), DR353e26 (1.2) y DR303e26 (1.01) para 2026, y DR322e27, DR353e27 y DR303e27 (1.0) desde
-2027. Los importes vienen de iva.py: aquí solo se hacen las cuentas del final del 353 y del 303. Tampoco se envía nada: el fichero lo importa la
-persona, que lo revisa y lo presenta.
+2027. El del 349, que es de otro tipo, es el del anexo de la Orden EHA/769/2010, con lo que cambió en 2020. Los importes vienen de iva.py y de
+m349.py: aquí solo se hacen las cuentas del final del 353 y del 303. Tampoco se envía nada: el fichero lo importa la persona, que lo revisa y lo
+presenta.
 """
 import re
 import unicodedata
@@ -293,7 +294,82 @@ def _comprobado(texto, casillas, entidades=(), cuenta=''):
     return texto
 
 
+# ------------------------------------------------------------------ el 349: una línea de 500 posiciones por registro
+# (dato, largo, cómo se escribe): «n», cifras con ceros delante; «i», un importe en céntimos, igual; «a», letras y números con blancos detrás; «t», un
+# nombre, solo con mayúsculas y números; «», blancos
+_CUAL_349 = [('tipo', 1, 'n'), ('modelo', 3, 'n'), ('ejercicio', 4, 'n'), ('nif', 9, 'a')]
+_QUIEN_349 = [*_CUAL_349, ('', 58, ''), ('pais', 2, 'a'), ('numero', 15, 'a'), ('nombre', 40, 't'), ('clave', 1, 'a')]
+REGISTROS_349 = {
+    'declarante': [*_CUAL_349, ('nombre', 40, 't'), ('', 1, ''), ('telefono', 9, 'n'), ('contacto', 40, 't'), ('identificativo', 13, 'n'),
+                   ('complementaria', 1, 'a'), ('sustitutiva', 1, 'a'), ('anterior', 13, 'n'), ('periodo', 2, 'a'), ('operadores', 9, 'n'), ('importe', 15, 'i'),
+                   ('rectificados', 9, 'n'), ('importe_rectificado', 15, 'i'), ('truncado', 1, 'a'), ('', 204, ''), ('representante', 9, 'a'), ('', 101, '')],
+    'operador': [*_QUIEN_349, ('base', 13, 'i'), ('', 354, '')],
+    'rectificacion': [*_QUIEN_349, ('', 13, ''), ('su_ejercicio', 4, 'n'), ('su_periodo', 2, 'a'), ('base', 13, 'i'), ('declarada', 13, 'i'), ('', 322, '')]}
+
+
+def _registro(que, datos):
+    out = []
+    for nombre, largo, como in REGISTROS_349[que]:
+        v = datos.get(nombre)
+        if como == 'i':
+            if Decimal(v or 0) < 0:
+                raise ValueError('El 349 no admite importes negativos, y %s sale con %s.' % (datos.get('nombre') or 'uno', _euros(v)))
+            v = int((Decimal(v or 0) * 100).to_integral_value())
+        s = letras(v, largo) if como == 't' else str(v or '').rjust(largo, '0') if como in ('n', 'i') else str(v or '').ljust(largo)
+        if len(s) > largo or como == 'n' and not s.isdigit():
+            raise ValueError('No cabe en el fichero: «%s».' % s)
+        out.append(s)
+    return ''.join(out)
+
+
+def _leer_registro(que, linea):
+    out, p = {}, 0
+    for nombre, largo, como in REGISTROS_349[que]:
+        s, p = linea[p:p + largo], p + largo
+        if como == '' and s.strip() or como in ('n', 'i') and not s.isdigit():
+            raise ValueError('El fichero no tiene el diseño que tocaba en la posición %d.' % (p - largo + 1))
+        if nombre:
+            out[nombre] = Decimal(s) / 100 if como == 'i' else s.rstrip()
+    return out
+
+
+def fichero_349(d):
+    """El texto del 349 de una sociedad. d: 'periodo' ('2026/4T' o, si es de un mes, '2026/10'), 'nif', 'nombre', 'telefono' y 'contacto' (con quién hablar),
+    'identificativo' (13 cifras, desde 349), 'truncado' (un mes que lleva también el anterior), 'operadores' ([{'pais', 'numero', 'nombre', 'clave', 'base'}]) y
+    'rectificaciones' ([{…, 'periodo', 'base' (la que tenía que ser) y 'declarada'}])."""
+    anio, periodo = d['periodo'].split('/')
+    suyo = {'modelo': '349', 'ejercicio': anio, 'nif': d['nif']}
+    ops, rec = d['operadores'], d['rectificaciones']
+    lineas = [_registro('operador', dict(x, **suyo, tipo='2')) for x in ops]
+    lineas += [_registro('rectificacion', dict(x, **suyo, tipo='2', su_ejercicio=x['periodo'][:4], su_periodo=x['periodo'][5:])) for x in rec]
+    cabeza = _registro('declarante', dict(suyo, tipo='1', nombre=d['nombre'], telefono=d['telefono'], contacto=d['contacto'], identificativo=d['identificativo'], periodo=periodo,
+                                          operadores=len(ops), importe=sum(x['base'] for x in ops), rectificados=len(rec), importe_rectificado=sum(x['base'] for x in rec),
+                                          truncado='X' if d.get('truncado') else ''))
+    texto = ''.join(x + '\r\n' for x in [cabeza, *lineas])
+    y, esta = leer_349(texto), lambda x, *mas: (x['pais'], x['numero'], x['clave'], Decimal(x['base']), *(x[k] for k in mas))  # se vuelve a leer: tiene que decir lo mismo
+    if (y['periodo'], y['nif'], y['importe']) != (d['periodo'], d['nif'], sum(x['base'] for x in ops)) or [esta(x) for x in ops] != [esta(x) for x in y['operadores']] or [
+            esta(x, 'periodo', 'declarada') for x in rec] != [esta(x, 'periodo', 'declarada') for x in y['rectificaciones']]:
+        raise ValueError('El fichero no ha salido como se había calculado. No lo uses y avísanos con «Enviar un problema».')
+    return texto
+
+
+def leer_349(texto):
+    """Lo que dice un fichero del 349, con las claves de fichero_349 y las sumas de su primera línea."""
+    lineas = texto.split('\r\n')
+    if lineas.pop() or not lineas or any(len(x) != 500 for x in lineas) or not lineas[0].startswith('1349') or any(not x.startswith('2349') for x in lineas[1:]):
+        raise ValueError('No es un fichero del 349.')
+    d = _leer_registro('declarante', lineas[0])
+    d.update(periodo='%s/%s' % (d['ejercicio'], d['periodo']), truncado=d['truncado'] == 'X', operadores=[], rectificaciones=[])
+    for x in lineas[1:]:
+        if x[133:146].strip():
+            d['operadores'].append(_leer_registro('operador', x))
+        else:
+            y = _leer_registro('rectificacion', x)
+            d['rectificaciones'].append(dict(y, periodo='%s/%s' % (y['su_ejercicio'], y['su_periodo'])))
+    return d
+
+
 def guardar(ruta, texto):
-    """El fichero, sin saltos de línea."""
+    """El fichero, con la codificación de la AEAT y tal cual: sin cambiar los saltos de línea."""
     with open(ruta, 'w', encoding=CODIGO, newline='') as f:
         f.write(texto)

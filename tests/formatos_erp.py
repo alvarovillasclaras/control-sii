@@ -273,11 +273,13 @@ def _netsuite(fmt, libro, facturas):
             partes = [0.6, 0.4] if abs(l[1]) >= 1000 else [1.0]  # dos artículos en las facturas grandes
             for p in partes:
                 b = round(l[1] * p, 2)
-                if f['clase'] == 'intracomunitaria':
+                if f.get('codigo_iva'):  # el que se diga: cada empresa puede ponerles su nombre
+                    codigo = f['codigo_iva']
+                elif f['clase'] == 'intracomunitaria':
                     codigo = 'ES-ES'
                 elif f['clase'] == 'isp':
                     codigo = 'RC-ES'
-                elif f['clase'] == 'exenta':
+                elif f['clase'] in ('exenta', 'servicio'):
                     codigo = 'EZ-ES'
                 else:
                     codigo = _NS_CODIGO[l[0]]
