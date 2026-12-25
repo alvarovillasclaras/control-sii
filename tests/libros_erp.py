@@ -46,7 +46,8 @@ AUTOLIQUIDADAS = ('intracomunitaria', 'isp')  # en recibidas: la cuota se autoli
 
 def factura(id_, libro, serie, numero, fexp, contra, lineas, fcont=None, irpf=None, clase='normal', sii='igual'):
     """lineas: [(tipo de IVA %, base, cuota, tipo de recargo %, cuota de recargo)].
-    clase: normal · exenta (entrega intracomunitaria) · intracomunitaria · isp (inversión del sujeto pasivo) · abono.
+    clase: normal · exenta (entrega intracomunitaria) · servicio (a una empresa de otro país de la UE) · intracomunitaria · isp (inversión del
+    sujeto pasivo) · abono.
     sii: igual · otra_cuota (la AEAT tiene otra cuota) · no (no está en el SII) · solo (solo está en el SII)."""
     nombre, nif, pais = contra
     lineas = [tuple(l) + (0, 0.0) if len(l) == 3 else tuple(l) for l in lineas]  # sin recargo
@@ -126,9 +127,10 @@ def filas_sii(soc=SOC, facturas=FACTURAS):
                      Contraparte_Nombre=f['nombre'], Tipo_Factura='R1' if f['clase'] == 'abono' else 'F1',
                      Base_Total='%.2f' % f['base'], Cuota_Recargo='%.2f' % f['recargo'], Estado='Correcta')
         if f['libro'] == 'E':
-            exenta = f['clase'] == 'exenta'
+            exenta, servicio = f['clase'] == 'exenta', f['clase'] == 'servicio'
             emi.append(_fila(CAB_EMI, comun, {
-                'Base_S1': '' if exenta else '%.2f' % f['base'], 'Base_Exenta': '%.2f' % f['base'] if exenta else '',
+                'Base_S1': '' if exenta or servicio else '%.2f' % f['base'], 'Base_Exenta': '%.2f' % f['base'] if exenta else '',
+                'Base_No_Sujeta': '%.2f' % f['base'] if servicio else '',
                 'Causas_Exencion': 'E5' if exenta else '', 'Cuota_Repercutida': '%.2f' % cuota,
                 'Total_Factura': '%.2f' % (f['base'] + cuota + f['recargo'])}))
         else:

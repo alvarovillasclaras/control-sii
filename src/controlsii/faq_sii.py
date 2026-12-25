@@ -36,6 +36,7 @@ SITIOS = {
     'modelo322': _SEDE + 'procedimientoini/G407.shtml',
     'modelo353': _SEDE + 'procedimientoini/G408.shtml',
     'modelo303': _SEDE + 'procedimientoini/G414.shtml',
+    'modelo349': _SEDE + 'procedimientoini/GI28.shtml',
 }
 SUFIJO = 'VgnVCM100000dc381e0aRCRD'  # el final de todos los identificadores
 

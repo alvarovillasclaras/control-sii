@@ -1229,6 +1229,67 @@ class Api:
             return P.anadir(cfg, rutas) if rutas else {'leidos': [], 'mal': []}
         return self._presentar(hacer, escribe=True)
 
+    # ---- el 349: las operaciones con otros países de la UE (m349.py)
+    def _349(self, hacer, escribe=False):
+        from controlsii import m349
+        return self._iva(lambda V, cfg, cons: hacer(m349, cfg, cons), escribe)
+
+    def trimestre349(self, trimestre=None):
+        """Cada sociedad con lo que ha vendido y comprado a otros países de la UE en un trimestre, en qué está su fichero y si coincide con lo presentado."""
+        return self._349(lambda M, cfg, cons: dict(M.pantalla(cfg, cons, trimestre), puede=not _no_puede(cfg, en_curso=False)))
+
+    def sociedad349(self, nif, periodo):
+        """El 349 de una sociedad: operador a operador, lo que se queda fuera, los abonos y lo que se presentó."""
+        return self._349(lambda M, cfg, cons: dict(M.ficha(cfg, cons, nif, periodo), puede=not _no_puede(cfg, en_curso=False)))
+
+    def facturas349(self, nif, periodo, operador, clave):
+        def hacer(M, cfg, cons):
+            fs = M.facturas_de(cfg, cons, nif, periodo, operador, clave)
+            return {'n': len(fs), 'facturas': fs[:MAX_IVA]}
+        return self._349(hacer)
+
+    def objeto349(self, codigo, objeto):
+        """Si un código de IVA es de bienes o de servicios."""
+        return self._349(lambda M, cfg, cons: M.poner_objeto(cfg, codigo, objeto), escribe=True)
+
+    def clave349(self, nif, libro, de, clave):
+        """La clave de un operador, si no es la que sale de su código; '-' si no va en el 349."""
+        return self._349(lambda M, cfg, cons: M.poner_clave(cfg, nif, libro, de, clave), escribe=True)
+
+    def operador349(self, operadores, nif_iva):
+        return self._349(lambda M, cfg, cons: M.poner_operador(cfg, operadores, nif_iva), escribe=True)
+
+    def abono349(self, factura, periodo, declarada=''):
+        """De qué período es la factura que corrige un abono."""
+        return self._349(lambda M, cfg, cons: M.poner_abono(cfg, factura, periodo, declarada), escribe=True)
+
+    def contacto349(self, telefono, nombre):
+        return self._349(lambda M, cfg, cons: M.poner_contacto(cfg, telefono, nombre), escribe=True)
+
+    def pdf349(self):
+        """Pide los PDF de los 349 presentados, los lee y guarda lo que dicen."""
+        def hacer(M, cfg, cons):
+            rutas = self._elegir_pdf()
+            return M.anadir(cfg, rutas) if rutas else {'leidos': [], 'mal': []}
+        return self._349(hacer, escribe=True)
+
+    def ficheros349(self, trimestre, nif='', periodo=''):
+        """Escribe los ficheros del 349 que faltan por presentar en un trimestre, o el de una sociedad, y abre su carpeta."""
+        def hacer(M, cfg, cons):
+            from controlsii import extraer as X
+            r = M.generar_uno(cfg, cons, nif, periodo) if nif else M.generar(cfg, cons, trimestre)
+            X.abrir(r['carpeta'])
+            return r
+        return self._349(hacer)
+
+    def excel349(self, trimestre):
+        def hacer(M, cfg, cons):
+            from controlsii import extraer as X
+            ruta = M.escribir_excel(cfg, cons, trimestre)
+            X.abrir(ruta)
+            return {'ruta': ruta}
+        return self._349(hacer)
+
     # ---- las sanciones por llevar mal el SII (sanciones.py)
     def _sanciones(self, hacer):
         from controlsii import sanciones
