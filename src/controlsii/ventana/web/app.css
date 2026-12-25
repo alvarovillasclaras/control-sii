@@ -42,6 +42,14 @@ html, body { margin: 0; height: 100%; background: var(--fondo); color: var(--tex
   background: var(--tarjeta); box-shadow: inset 0 0 0 1px var(--linea); font-size: 12px; line-height: 16px; color: var(--texto-2); }
 .modo-equipo strong { font-weight: 600; color: var(--texto); }
 .pie-menu { margin-top: auto; padding: 24px 12px 0; font-size: 12px; line-height: 16px; color: var(--texto-3); }
+/* cuando no cabe a lo alto (encajarMenu) */
+.menu.junto { padding: 20px 12px; }
+.menu.junto .marca { padding-bottom: 8px; }
+.menu.junto .grupo { padding: 12px 12px 4px; }
+.menu.junto .opcion { height: 32px; }
+.menu.junto .pie-menu { padding-top: 16px; }
+.menu.muy-junto { padding: 16px 12px; }
+.menu.muy-junto .opcion { height: 28px; }
 
 /* pantallas en desarrollo */
 .beta { display: inline-block; flex: none; padding: 0 6px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--linea-fuerte);

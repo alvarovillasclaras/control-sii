@@ -180,6 +180,14 @@ function pintarMenu() {
   }
   marcaDescarga();
   marcaFlujo();
+  encajarMenu();
+}
+
+// si el menú no cabe a lo alto, se junta: primero un poco y, si no basta, más. Así se ven todas las opciones y el pie sin bajar
+function encajarMenu() {
+  const m = $('.menu');
+  m.classList.remove('junto', 'muy-junto');
+  for (const c of ['junto', 'muy-junto']) if (m.scrollHeight > m.clientHeight) m.classList.add(c);
 }
 
 // un flujo que sigue trabajando mientras se mira otra pantalla: su opción del menú lleva el punto que late
@@ -3374,6 +3382,7 @@ function arrancar() {
   if (arrancada) return;
   arrancada = true;
   pintar();
+  new ResizeObserver(encajarMenu).observe($('.menu'));  // al cambiar el alto de la ventana
   cargarInicio();
   buscarVersion();
   setInterval(buscarVersion, CADA_VERSION);  // quien la deja abierta días también se entera de las versiones nuevas
