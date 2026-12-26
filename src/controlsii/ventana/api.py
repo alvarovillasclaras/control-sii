@@ -341,12 +341,19 @@ def estado_cert(c):
 
 
 MAX_IVA = 300   # facturas que se enseñan de una casilla: el Excel las lleva todas
+MAX_347 = 300   # líneas del 347, y facturas de una, que se enseñan: el Excel las lleva todas
 POR_TANDA = 10  # correos que se abren a la vez al contestar las del 347 que coinciden
 
 
 def _correo(t):
     from controlsii.problema import correo_valido
     return correo_valido(str(t or ''))
+
+
+def _euros347(r):
+    """El resumen del 347 (declarados.resumen), en euros."""
+    e = lambda x: dict(x, importe=x['importe'] / 100)  # noqa: E731
+    return dict(e(r), compras=e(r['compras']), ventas=e(r['ventas']))
 
 
 def _trimestres347(mios, suyos):
@@ -656,7 +663,7 @@ class Api:
         """La ayuda por grupos y temas, en bloques que la ventana pinta con su estilo (ayuda.guia), con las carpetas de
         este ordenador."""
         from controlsii import ayuda
-        return {'grupos': ayuda.guia(C.cargar()), 'version': __version__}
+        return {'grupos': ayuda.guia(C.cargar()), 'partes': ayuda.PARTES, 'version': __version__}
 
     def abrir_guia(self):
         """La guía completa (el README de GitHub) en el navegador: siempre esa dirección, nunca otra que llegue de fuera."""
@@ -667,8 +674,8 @@ class Api:
     def abrir_aeat(self, clave):
         """Una página de la AEAT, o un artículo del BOE, en el navegador. La ventana dice cuál con su clave («calculadora», una pregunta
         como «2:f28c6c3d02bc9510» o una ley como «lgt200»), nunca con una dirección."""
-        from controlsii import faq_sii, sanciones
-        direccion = faq_sii.url(clave) or sanciones.url(clave)
+        from controlsii import ayuda
+        direccion = ayuda.url(clave)
         if direccion:
             abrir(direccion)
         return bool(direccion)
@@ -699,7 +706,7 @@ class Api:
         if self._descargando:
             return {'ok': False, 'mensaje': 'Ya hay una descarga en marcha.'}
         if cfg is None or not cfg.get('sociedades'):
-            return {'ok': False, 'mensaje': 'Control SII aún no está configurado: elige «Volver a configurar».'}
+            return {'ok': False, 'mensaje': 'Control SII aún no está configurado: elige «Configuración».'}
         if self._puente is not None:
             return {'ok': False, 'mensaje': 'Termina o cancela lo que tienes abierto antes de descargar.'}
         motivo = _no_puede(cfg)
@@ -941,7 +948,7 @@ class Api:
         return {'ok': True, 'totales': d['totales'], 'revisadas': d['revisadas'],
                 'marcas': {x['clave']: x['revisada'] for x in d['incidencias'] or [] if x.get('revisada')}}
 
-    # ---- respuestas del 347 (m347.py)
+    # ---- el 347: lo que se declararía (declarados.py) y las respuestas a quien pregunta (m347.py)
     def _347(self, hacer, escribe=False):
         from controlsii import m347
         return self._impuestos(m347, hacer, escribe)
@@ -967,6 +974,54 @@ class Api:
             return {'ok': False, 'mensaje': 'No se ha podido guardar en «%s». Si está en OneDrive o en una unidad de red, '
                                             'comprueba que hay conexión.' % (e.filename or cfg.get('carpeta_datos') or '')}
 
+    def declarado347(self, anio=None, filtro=None):
+        """Lo que declararía cada sociedad en el 347 de un año (el que toca, si no se dice): el resumen, lo que conviene revisar y las líneas
+        del filtro {'nif', 'libro', 'ver', 'busca', 'aviso'}, como mucho MAX_347."""
+        def hacer(M, cfg, cons):
+            from controlsii import declarados as D
+            hoy, q = date.today(), {k: str((filtro or {}).get(k) or '') for k in ('nif', 'libro', 'ver', 'busca', 'aviso')}
+            de, primero = int(anio) if anio else M.anio_propuesto(hoy), max(2017, int(str(cfg.get('desde') or '2017')[:4]))
+            d = D.declaracion(cfg, cons, de, hoy)
+            xs, socs = D.filtrar(d, q['nif'], q['libro'], q['ver'], q['busca'], q['aviso']), {x['nif_soc']: x['sociedad'] for x in d['lineas']}
+            r = D.resumen(d, q['nif'])
+            return {'anio': de, 'anios': list(range(hoy.year, primero - 1, -1)), 'puede': not _no_puede(cfg, en_curso=False), 'hay': bool(d['lineas']),
+                    'pendientes': D.resumen(d)['pendientes'],
+                    'resumen': _euros347(r), 'motivos': [[k, D.MOTIVOS[k][0], D.MOTIVOS[k][1], r['motivos'][k]] for k in D.MOTIVOS if r['motivos'].get(k)],
+                    'sociedades': sorted([dict(_euros347(D.resumen(d, n)), nif=n, nombre=s, meses=d['meses'].get(n)) for n, s in socs.items()],
+                                         key=lambda s: (-abs(s['importe']), s['nombre'])),
+                    'revisar': [{'clase': c, 'titulo': t, 'detalle': x, 'aviso': a} for c, t, x, a in D.revisar(d, q['nif'])],
+                    'total': len(xs), 'suma': {'importe': sum(x['importe'] for x in xs) / 100, 'trimestres': [sum(x['trimestres'][i] for x in xs) / 100 for i in range(4)]},
+                    'filas': [{'id': x['id'], 'nombre': D.nombre_de(x), 'nif': x['nif'], 'pais': x['pais'], 'nif_soc': x['nif_soc'], 'sociedad': x['sociedad'],
+                               'libro': x['libro'], 'clave': D.CLAVE[x['libro']], 'grupo': x['grupo'], 'marcas': [D.MARCAS[m] for m in x['marcas']],
+                               'caja': 'caja' in x['marcas'], 'motivo': x['motivo'], 'importe': x['importe'] / 100, 'trimestres': [t / 100 for t in x['trimestres']],
+                               'facturas': x['facturas'], 'avisos': [{'clase': c, 'corto': D.CORTOS.get(k, ''), 'texto': t} for k, c, t in x['avisos']],
+                               'peticion': {'clave': x['peticion'][0], 'estado': x['peticion'][1]} if x['peticion'] else None} for x in xs[:MAX_347]]}
+        return self._347(hacer)
+
+    def facturas347(self, anio, linea):
+        """Las facturas de una línea del 347, por fecha: las MAX_347 primeras."""
+        def hacer(M, cfg, cons):
+            from controlsii import declarados as D
+            x = next((x for x in D.declaracion(cfg, cons, int(anio))['lineas'] if x['id'] == linea), None)
+            fs = D.facturas_de(cfg, cons, int(anio), x) if x else []
+            return {'total': len(fs), 'facturas': [{'num': f['num'], 'fecha': dia(f['expedicion'] or ''), 'registro': dia(f['registro'] or ''),
+                                                    'trimestre': M.ORDINAL[f['trimestre']], 'total': f['total']} for f in fs[:MAX_347]]}
+        return self._347(hacer)
+
+    def retencion347(self, nif_soc, libro, nif, lleva):
+        """La persona dice si las facturas de ese cliente o proveedor llevan retención: el SII no lo trae."""
+        return self._347(lambda M, cfg, cons: {'lleva': M.poner_retencion(cfg, nif_soc, libro, nif, lleva)}, escribe=True)
+
+    def excel347(self, anio, nif_soc=''):
+        """Los declarados del 347 en un Excel, en «3. Informes», y lo abre."""
+        def hacer(M, cfg, cons):
+            from controlsii import declarados as D
+            from controlsii import extraer as X
+            ruta = D.escribir_excel(cfg, cons, int(anio), str(nif_soc or ''))
+            X.abrir(ruta)
+            return {'ruta': ruta}
+        return self._347(hacer)
+
     def respuestas347(self, anio=None):
         """Las peticiones de un año (el que toca contestar, si no se dice), con lo que suma cada una según el SII."""
         def hacer(M, cfg, cons):
@@ -987,7 +1042,7 @@ class Api:
         """Los clientes y proveedores del año cuyo nombre o NIF contiene el texto, para elegir quién pregunta."""
         return self._347(lambda M, cfg, cons: {'filas': [
             {'nif': t['nif'], 'nombre': t['nombre'], 'nif_soc': t['nif_soc'], 'sociedad': t['sociedad'], 'libro': t['libro'],
-             'son': M.LIBROS[t['libro']], 'total': round(sum(t['trimestres']), 2)} for t in M.buscar(cons, int(anio), str(texto or ''))]})
+             'son': M.LIBROS[t['libro']], 'total': sum(t['trimestres']) / 100, 'retencion': t['retencion']} for t in M.buscar(cfg, cons, int(anio), str(texto or ''))]})
 
     def probar347(self, d):
         """Lo que se está escribiendo en «Anotar una petición», ya comparado, sin guardarlo."""
@@ -999,7 +1054,7 @@ class Api:
                 suyos = M.leer_importes(d.get('suyos'))
             except ValueError as e:
                 mal = str(e)
-            mios = M.nuestros(indice.facturas_de_tercero(cons, d.get('libro'), d.get('nif_soc'), nif, anio) if nif else [], anio)
+            mios = M.nuestros(M.que_cuentan(indice.facturas_de_tercero(cons, d.get('libro'), d.get('nif_soc') or '', nif, anio)) if nif else [], anio)
             return dict(_trimestres347(mios, suyos), resultado='mal' if mal else 'retencion' if d.get('retencion')
                         else M.comparar(mios, suyos), mal=mal)
         return self._347(hacer)
@@ -1363,12 +1418,15 @@ class Api:
     # ---- configuración (el asistente, en la ventana)
     def config_actual(self):
         from controlsii import asistente as AS
+        from controlsii import panel as PA
         from controlsii import programar as P
         cfg = C.cargar()
         base = cfg or C.nueva()
         prog = base.get('programacion') or {'frecuencia': 'manual'}
         f = prog.get('frecuencia', 'manual')
-        return {'configurado': cfg is not None, 'carpeta': AS.carpeta_sugerida(cfg),
+        toca = P.proxima(prog, datetime.now())
+        return {'configurado': cfg is not None, 'carpeta': AS.carpeta_sugerida(cfg), 'proxima': PA.cuando(toca, datetime.now()) if toca else '',
+                'programa': P.describir(prog), 'informes': (cfg or {}).get('rutas', {}).get('informes') or '',
                 'modo': base.get('modo') or 'descarga',
                 'desde': str(base.get('desde') or C.DESDE_SII).replace('-', '/'),
                 'programacion': {'frecuencia': f, 'dia': prog.get('dia', 0 if f != 'mensual' else 17),
@@ -1473,15 +1531,21 @@ class Api:
                 'marcada': True, 'origen': 'añadida'}
 
     def guardar_configuracion(self, datos):
+        """La configuración entera (la primera vez, o al pasar de consultar a descargar) o solo lo que se cambia: lo que no llega en datos
+        se queda como está. Con {'relevo': True}, este ordenador pasa a ser el que descarga la carpeta, sin cambiar nada más."""
         from controlsii import asistente as AS
+        from controlsii import equipo as E
         from controlsii import programar as P
-        if self._descargando:
+        cfg, datos = C.cargar(), datos or {}
+        if self._descargando or (cfg and E.candado(cfg)):
             return {'ok': False, 'mensaje': 'Espera a que termine la descarga.'}
-        datos = datos or {}
-        cfg = C.cargar() or C.nueva()
+        if cfg is None or E.es_consulta(cfg):  # hace falta todo
+            cfg = cfg or C.nueva()
+            datos = dict({'carpeta': '', 'desde': '', 'sociedades': [], 'programacion': {}, 'aviso': 'siempre'}, **datos)
+        elif not datos.get('relevo') and _no_puede(cfg, en_curso=False):
+            return {'ok': False, 'mensaje': _no_puede(cfg, en_curso=False)}
         try:
-            cfg, avisos = AS.aplicar(cfg, datos.get('carpeta'), datos.get('desde'), datos.get('sociedades') or [],
-                                     datos.get('programacion') or {}, datos.get('aviso') or 'siempre')
+            cfg, avisos = AS.aplicar(cfg, *(datos.get(k) for k in ('carpeta', 'desde', 'sociedades', 'programacion', 'aviso')))
         except ValueError as e:
             return {'ok': False, 'mensaje': str(e)}
         except OSError as e:

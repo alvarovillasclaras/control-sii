@@ -108,17 +108,17 @@ Haz doble clic en **Control SII**, en el escritorio. Se abre una ventana normal 
 | **Descargar de Hacienda** | descarga lo pendiente de todas las sociedades o solo de las que elijas, con una barra que avanza mes a mes y el tiempo que lleva; ves cada sociedad pasar de «Descargando» a «Correcta», «Con avisos» o «Fuera del SII», con sus facturas |
 | **Comparar con mi contabilidad** | el resultado de la última comparación (barra por tipo, filtros y lista de facturas para revisar). Las que ya has visto se marcan como revisadas y dejan de contar. Desde ahí se vuelve a comparar |
 | **Cruce intragrupo** | lo que cada sociedad emitió a otra del grupo frente a lo que la otra tiene recibido |
-| **IVA del mes** (beta) | el 303 de cada sociedad con tu libro de IVA, o su 322 y el 353 si tienes un grupo: cada casilla con sus facturas y lo que no cuadra con el SII; los ficheros de los tres modelos para la web de la AEAT, y la comprobación de que se presentó lo calculado |
-| **El 349** (beta) | las ventas y las compras con otros países de la UE, de cada sociedad y trimestre: cada operador con su NIF, su clave y sus facturas; el fichero para la web de la AEAT, y si es lo que se presentó |
-| **Respuestas del 347** (beta) | los clientes y proveedores que te piden confirmar importes: si coinciden con el SII, qué facturas explican la diferencia y la respuesta ya escrita, para enviarla desde tu correo o en PDF |
 | **Datos descargados** | las facturas del SII con filtros y buscador, con su estado en la AEAT y su cuadre (si el cliente o el proveedor la ha declarado igual); «Exportar a Excel» saca lo filtrado con su hoja de procedencia (auditorías, inspecciones) |
 | **Estadísticas** | el IVA de cada mes según el SII, los plazos de envío, los principales clientes y proveedores y el cuadre con ellos |
 | **Sanciones** | lo que puede costar lo que llegó tarde al SII, sociedad a sociedad y trimestre a trimestre, con sus facturas y lo que se puede alegar; cómo funcionan las sanciones y qué hacer si llega una |
 | **Sociedades y certificados** | el certificado de cada sociedad, cómo fue su última descarga y hasta qué mes está cerrada |
+| **IVA del mes** (beta) | el 303 de cada sociedad con tu libro de IVA, o su 322 y el 353 si tienes un grupo: cada casilla con sus facturas y lo que no cuadra con el SII; los ficheros de los tres modelos para la web de la AEAT, y la comprobación de que se presentó lo calculado |
 | **Equivalencias** (beta) | cómo llama tu programa contable a cada cosa y qué es para Control SII: columnas, documentos, sociedades y a qué casillas va cada código de IVA |
-| **Volver a configurar** | el asistente por pasos: carpeta, desde cuándo, sociedades, descarga automática; nada se guarda hasta el último paso. También sirve para unirse a la carpeta de tu equipo |
+| **El 349** (beta) | las ventas y las compras con otros países de la UE, de cada sociedad y trimestre: cada operador con su NIF, su clave y sus facturas; el fichero para la web de la AEAT, y si es lo que se presentó |
+| **El 347** (beta) | qué clientes y proveedores declararía cada sociedad si tuviera que presentarlo, y por qué los demás no; y las respuestas a quien te pide confirmar importes: si coinciden con el SII, qué facturas explican la diferencia y el texto ya escrito |
+| **Configuración** | cómo está configurado, de un vistazo: si este ordenador descarga o consulta, la carpeta, desde cuándo, las sociedades y la descarga automática. Cada apartado se cambia y se guarda por separado; la primera vez se hace paso a paso |
 | **Actualizar** | la versión que tienes, qué trajo y si hay una nueva, que se instala desde ahí |
-| **Ayuda** | cómo funciona cada pantalla, con las carpetas de tu ordenador, y qué dice la AEAT del SII: plazos, correcciones, tipos de factura… Con buscador y el enlace a cada respuesta oficial |
+| **Ayuda** | cómo funciona cada pantalla, con las carpetas de tu ordenador, y qué dicen las normas del SII, del IVA, del 349 y del 347: plazos, casillas, claves, correcciones, sanciones… Con buscador y el enlace a la fuente oficial de cada respuesta |
 
 Las opciones que hacen preguntas (por ejemplo, qué columna del libro de IVA es cada dato) las hacen dentro de la ventana, con su respuesta propuesta ya puesta. Esc cancela.
 
@@ -270,13 +270,23 @@ Cada programa contable saca el libro de IVA a su manera: con otros títulos, otr
 
 Si tienes varios programas, cada uno tiene su ficha y sus códigos: el mismo código puede ser una cosa en uno y otra en otro. Un libro de un formato nuevo sale con sus columnas propuestas: las repasas, las guardas y desde entonces se lee solo, se llame como se llame el fichero.
 
-### Respuestas del 347
+### El 347
+
+<p align="center"><img src="docs/capturas/declarados.png" alt="Lo que declararía cada sociedad en el 347: cuántos clientes y proveedores, lo que suman, lo que conviene revisar y el importe de cada sociedad" width="100%"></p>
+
+Las sociedades que están en el SII no presentan el modelo 347, pero sus clientes y proveedores puede que sí. **Lo que declararías** enseña, por sociedad y año, quién pasa de 3.005,06 €: su importe con IVA, sus cuatro trimestres y sus facturas, como si tuvieras que presentarlo. Así sabes quién puede preguntarte y con quién conviene cuadrar.
+
+- **Quién no entra, y por qué**: no llega al límite, va en el 349, es una importación o una exportación, lleva retención o no identifica al cliente.
+- **Lo que conviene revisar**: meses sin descargar, proveedores que pueden llevar retención (se marca una vez y vale para todos los años), dos NIF con el mismo nombre.
+- **En Excel**: el resumen por sociedad, la relación de declarados con sus facturas y los que no van.
+
+> **Beta**: esta pantalla está en desarrollo y puede cambiar. Repasa lo que salga antes de usarlo.
+
+#### Las respuestas a quien pregunta
 
 <p align="center"><img src="docs/capturas/cartas-ficha.png" alt="Un proveedor que pregunta por el 347: sus importes y los del SII por trimestre, la factura que explica la diferencia, señalada en la lista, y la respuesta ya escrita" width="100%"></p>
 
-Las sociedades que están en el SII no presentan el modelo 347, pero sus clientes y proveedores puede que sí, y en febrero preguntan si los importes coinciden. En **Respuestas del 347** anotas quién pregunta y qué importes te dice (por trimestres o solo el total) y ves al momento si coinciden con lo que hay en el SII.
-
-> **Beta**: esta pantalla está en desarrollo y puede cambiar. Repasa cada respuesta antes de enviarla.
+En febrero, antes de presentar el suyo, clientes y proveedores preguntan si los importes coinciden. En **Respuestas** anotas quién pregunta y qué importes te dice (por trimestres o solo el total) y ves al momento si coinciden con lo que hay en el SII.
 
 Si no coinciden, busca qué lo explica:
 
@@ -287,7 +297,7 @@ Si no coinciden, busca qué lo explica:
 
 La respuesta sale escrita con todo eso. La puedes cambiar, abrir en tu correo (con un Excel de las facturas, si quieres) o guardar como carta en PDF, y la firma la pones tú una vez para todas. Las que coinciden se contestan de una vez. **Control SII no envía nada**: el correo lo envías tú, y aquí marcas si está contestada o esperas su respuesta.
 
-Las facturas con retención no van en el 347, porque se declaran en el 190 o en el 180. El SII no dice cuáles la llevan: se marca en la petición y la respuesta lo explica.
+Las facturas con retención no van en el 347, porque se declaran en el 190 o en el 180. El SII no dice cuáles la llevan: se marca en la petición, o en la lista de lo que declararías, y la respuesta lo explica.
 
 ### Datos descargados y Excel por periodos
 
@@ -344,7 +354,7 @@ Las otras dos partes explican **cómo funcionan** las sanciones (qué importe cu
 
 Para cada sociedad, el certificado que usa y hasta cuándo vale (avisa cuando le quedan 30 días o menos), cómo fue su última descarga y hasta qué mes tiene cerradas las emitidas y las recibidas.
 
-### Dudas sobre el SII
+### Dudas sobre el SII y los impuestos
 
 <p align="center"><img src="docs/capturas/ayuda-sii.png" alt="La ayuda sobre el SII: a la izquierda, los temas; en «Plazos de envío», la tabla con los días que hay para enviar cada factura y el enlace a la respuesta de la AEAT" width="100%"></p>
 
@@ -352,11 +362,13 @@ En **Ayuda**, la parte «El SII» responde a más de cien preguntas, ordenadas p
 
 Son un resumen de las [preguntas frecuentes de la Agencia Tributaria](https://sede.agenciatributaria.gob.es/Sede/impuestos-tasas/iva/iva-libros-registro-iva-traves-aeat/preguntas-frecuentes.html), escrito para Control SII. Cada tema dice de qué apartados sale y cuándo los actualizó la AEAT, y cada respuesta enlaza con la oficial, que tiene todo el detalle y los ejemplos. Las de las [sanciones](#sanciones) salen de la ley y enlazan con el BOE. No es un texto oficial: si algo no coincide, vale lo que dicen la AEAT y el BOE.
 
+Hay otras tres partes, con cien preguntas más y la norma o la página de la AEAT de la que sale cada respuesta: **el IVA** (qué se presenta y cuándo, el grupo de IVA, las casillas, qué se puede deducir, la prorrata, los impagados), **el 349** y **el 347**.
+
 ### Trabajar en equipo
 
 <p align="center"><img src="docs/capturas/equipo.png" alt="Inicio de un ordenador en modo consulta: ve las mismas cifras y lo mismo por revisar que el que descarga, y quién lo hace" width="100%"></p>
 
-Varias personas del departamento pueden ver lo mismo. Un ordenador, el que tiene los certificados, descarga en una carpeta compartida: una biblioteca de SharePoint o los Archivos de un canal de Teams, sincronizada con OneDrive, o una unidad de red. Los demás instalan Control SII y, en **Volver a configurar**, eligen **Consulta lo que descarga mi equipo** y esa carpeta.
+Varias personas del departamento pueden ver lo mismo. Un ordenador, el que tiene los certificados, descarga en una carpeta compartida: una biblioteca de SharePoint o los Archivos de un canal de Teams, sincronizada con OneDrive, o una unidad de red. Los demás instalan Control SII y, en **Configuración**, eligen **Consulta lo que descarga mi equipo** y esa carpeta.
 
 Los ordenadores que consultan ven el inicio, los datos descargados, la última comparación con lo ya revisado, el cruce intragrupo, las posibles sanciones, las respuestas del 347 y los certificados del ordenador que descarga, y sacan sus propios Excel, que se guardan en su carpeta Documentos. No descargan, no programan nada ni comparan: solo escribe en la carpeta compartida el ordenador que descarga, y así nadie pisa los ficheros de otro. Mientras descarga, los demás lo ven («Descargando ahora…»), y lo que escribe llega entero: nunca un fichero a medias.
 
@@ -426,7 +438,7 @@ El detalle técnico de cada aviso está en el registro de la descarga: en la ven
 <details>
 <summary><b>Dice «no está en el SII»</b></summary>
 
-La AEAT contesta que esa sociedad no está dada de alta en el SII, así que no se descarga (solo cuesta una consulta). Si no va a estarlo, quítala en «Volver a configurar».
+La AEAT contesta que esa sociedad no está dada de alta en el SII, así que no se descarga (solo cuesta una consulta). Si no va a estarlo, quítala en «Configuración».
 
 </details>
 
@@ -553,7 +565,7 @@ En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-s
 - **IVA del mes**: `src/controlsii/iva.py`. Lee los libros con los formatos ya conocidos (`libros.extraer`, aquí con cada línea y su código de impuesto) y suma en `Decimal`, redondeando solo al final. Cada código va a un concepto y el concepto dice las casillas, también las de sus abonos; así solo hay una tabla de casillas que cambiar cuando cambie el modelo. Lo que se propone sale de qué es cada factura para el SII (columna `clase` del índice). Si una venta de varios tipos viene en una sola línea, la separa con el desglose por tipos del SII. Con el SII se comprueban la base y la cuota de cada libro y, además, el total devengado y el deducible, que cazan un código bien sumado pero mal repartido. El reparto, los ajustes y el grupo se guardan en `<carpeta de datos>\.control-sii\iva.json`. Las casillas del 303 son las del 322 con otro número, así que los dos salen del mismo reparto. `src/controlsii/hoja.py` pone cada importe en el sitio que tiene en el modelo: los renglones y las casillas del 322 y del 303, por su orden, y las sociedades y la liquidación del 353. Los tests comprueban que las mismas facturas dan las mismas casillas con el libro de cada programa.
 - **Ficheros del 322, el 353 y el 303**: `src/controlsii/modelos.py` describe cada página campo a campo, por su orden, y calcula el sitio de cada uno; los tests comparan cada casilla con los diseños de registro de la AEAT de 2026 y de 2027 (`tests/datos/disenos_aeat.json`). Cada fichero se vuelve a leer nada más escribirlo, y si no dice lo calculado no se guarda. `src/controlsii/leer_pdf.py` saca el texto de un PDF y su sitio en la página, sin librerías, y `src/controlsii/presentados.py` busca el número de casilla que cada importe tiene a su izquierda, así que no depende del formulario de cada año. `src/controlsii/presentar.py` lo junta: qué falta para cada fichero, qué se presentó y en qué se diferencia. La AEAT deja escribir el tipo de IVA al lado de la base, y por eso las ventas se comparan por su tipo y no por la fila. Una complementaria es el mismo fichero con lo ya declarado y el justificante anterior; cuándo se rellenan la [69] del 322 y la [04] del 353 lo dicen las instrucciones de cada modelo. `src/controlsii/presentar303.py` hace lo mismo con el 303 y lleva las cuotas a compensar de un mes a otro. Su rectificativa resta en la [70] lo que ya se declaró a ingresar y, si el resultado baja, pone en la [111] lo que se pagó de más.
 - **El 349**: `src/controlsii/m349.py`. Parte de las mismas facturas y el mismo reparto que el IVA. El índice del SII guarda el país de la contraparte y si una venta va como entrega de bienes exenta o como servicio no sujeto: de ahí salen las letras que le falten a un NIF y la clave de las ventas. El fichero (`modelos.fichero_349`) es una línea de 500 posiciones por registro, según el anexo de la Orden EHA/769/2010; los tests comparan cada campo con él y el fichero se vuelve a leer nada más escribirlo. El PDF se da por leído solo si sus operadores suman lo que dice su hoja resumen. Lo que se dice a mano (de qué es un código, la clave de un operador o de una factura, qué período corrige un abono) se guarda en `<carpeta de datos>\.control-sii\349.json`.
-- **Respuestas del 347**: `src/controlsii/m347.py`. Lo que suma cada tercero sale del índice, por el periodo en que se declaró cada factura, que es el de su anotación en los libros. Para explicar una diferencia prueba, por este orden, si los importes van sin IVA, qué facturas pueden estar en otro trimestre (en las compras, por su fecha de expedición; en las ventas, las de los últimos 45 días del trimestre) y si lo que queda es justo una factura o dos. La carta en PDF la escribe `src/controlsii/pdf.py`, sin librerías.
+- **El 347**: `src/controlsii/declarados.py` decide, factura a factura y con una sola función, qué va y qué no; de ahí salen la lista, el Excel y las respuestas, que por eso dan la misma cifra. Cada factura cuenta en el periodo en que se declaró, que es el de su anotación en los libros. Las respuestas están en `src/controlsii/m347.py`. Para explicar una diferencia prueba, por este orden, si los importes van sin IVA, qué facturas pueden estar en otro trimestre (en las compras, por su fecha de expedición; en las ventas, las de los últimos 45 días del trimestre) y si lo que queda es justo una factura o dos. La carta en PDF la escribe `src/controlsii/pdf.py`, sin librerías.
 - **Muchas facturas**: los CSV del consolidado son los datos de verdad, lo que se comparte y lo que abre Excel.
   - Las pantallas consultan un índice SQLite local (`src/controlsii/indice.py`, en `%LOCALAPPDATA%\ControlSII\indice`) que se rehace cuando cambian los CSV: al abrir la ventana y al terminar una descarga, en segundo plano.
   - Los Excel (`SII_Consolidado.xlsx`, el libro de cada sociedad y «Exportar a Excel») se escriben fila a fila (openpyxl en modo `write_only`, con lxml para el XML), leyendo los CSV en flujo: la memoria no crece con las facturas. En el libro de cada sociedad, las hojas pequeñas (resúmenes y análisis) se montan aparte y se copian; las de facturas y la de incidencias van fila a fila. Una hoja que no cabe en Excel (más de 1.048.576 filas) se sustituye por un aviso que remite a su CSV.
@@ -584,6 +596,7 @@ En PowerShell: `control-sii desinstalar` y después `uv tool uninstall control-s
 - **Tests**: `uv run --group dev pytest` (con datos inventados; la CI los pasa en Windows con Python 3.10, 3.12 y 3.13). `tests/formatos_erp.py` reproduce el libro de IVA tal como lo exportan 14 programas y variantes, con la fuente de cada formato.
 - **Capturas de este README**: `uv run python herramientas/capturas.py` monta un grupo de sociedades inventado (con NIF de código de provincia 00, que Hacienda no asigna), pide los datos de cada pantalla a la API real de la ventana y la fotografía con Edge sin abrirla. La de «Comparar» sale de una comparación de verdad, con el libro de IVA de cada sociedad en el formato de un programa contable distinto, y la de «Descargar», de los mismos avisos que manda la descarga de verdad. `descarga-elegir`, `descarga-espera`, `descarga-excel`, `descarga-fin`, `descarga-resultado` (bajando hasta el resultado y sus botones) y `descarga-inicio` sacan, solo si se piden, el resto de momentos de una descarga para revisarlos; `inicio-abajo` y `descarga-ultima`, el resto del Inicio y el resultado de la última descarga; `problema`, `problema-salir`, `ayuda` y `ayuda-carpetas`, la primera pregunta de «Enviar un problema», qué pasa al salir de ella y la ayuda del programa; `ayuda-buscar`, una búsqueda en la ayuda, y `comparar-revisadas`, las facturas ya revisadas. El icono sale de `herramientas/hacer_icono.py`. Ninguna de las dos usa librerías externas.
 - **Preguntas del SII**: `src/controlsii/faq_sii.py`, cada una con el identificador de las oficiales de las que sale. `uv run python herramientas/faq_aeat.py` baja las páginas de la AEAT y dice cuáles han cambiado, son nuevas o ya no están desde el último repaso, y qué respuestas nuestras salen de ellas; con `--guardar` queda como repasado. De la AEAT solo se guarda una huella de cada pregunta, no su texto.
+- **Normas del IVA, el 349 y el 347**: `src/controlsii/normas.py`, con las fuentes de cada respuesta (artículos del BOE y páginas de la AEAT) y la fecha del último repaso. La ventana pide una clave, nunca una dirección, y `tests/test_normas.py` comprueba que las cifras, los plazos y las casillas que cita son los que usa el programa.
 - **Comandos**: `control-sii [configurar | descargar [--nif ...] [--todo] | cruzar | intragrupo --desde ... | extraer --desde ... | problema | actualizar | certificados | programar | estado | abrir | desinstalar]`.
 
 ---

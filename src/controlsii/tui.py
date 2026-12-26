@@ -45,7 +45,7 @@ MENU = [
     ('carpeta', 'Abrir la carpeta'),
     (None, 'Ajustes'),
     ('programar', 'Descarga automática'),
-    ('configurar', 'Volver a configurar'),
+    ('configurar', 'Configuración'),
     ('ayuda', 'Ayuda'),
     ('problema', 'Enviar un problema'),
     ('-', ''),
@@ -100,7 +100,7 @@ def _ficha(clave, cfg, descargando=False):
         ui.titulo('Comparar con mi contabilidad', 'Cruza lo que Hacienda tiene en el SII con tu libro de IVA')
         ui.texto()
         if cfg is None:
-            ui.aviso('Aún no está configurado: elige «Volver a configurar»')
+            ui.aviso('Aún no está configurado: elige «Configuración»')
             return
         libros = r.get('libros_contables') or ''
         n = sum(len(L.ficheros_sociedad(os.path.join(libros, s['carpeta']))) for s in cfg['sociedades'])
@@ -139,7 +139,7 @@ def _ficha(clave, cfg, descargando=False):
         ui.titulo('Excel por periodos', 'Las facturas del SII que te pidan (una auditoría, una inspección), en un Excel')
         ui.texto()
         if cfg is None:
-            ui.aviso('Aún no está configurado: elige «Volver a configurar»')
+            ui.aviso('Aún no está configurado: elige «Configuración»')
             return
         ui.texto('Eliges las sociedades, los libros, la fecha por la que filtrar (periodo de liquidación, fecha de '
                  'expedición o de registro en el SII), desde y hasta, y si quieres un cliente o proveedor concreto.')
@@ -165,7 +165,7 @@ def _ficha(clave, cfg, descargando=False):
         ui.titulo('Descarga automática', 'Que la descarga se haga sola, sin abrir el programa')
         ui.texto()
         if cfg is None:
-            ui.aviso('Aún no está configurado: elige «Volver a configurar»')
+            ui.aviso('Aún no está configurado: elige «Configuración»')
             return
         ui.campos([('Ahora', P.describir(cfg.get('programacion'))),
                    ('Aviso al terminar', AVISOS.get(cfg.get('aviso'), str(cfg.get('aviso'))))])
@@ -175,7 +175,7 @@ def _ficha(clave, cfg, descargando=False):
         ui.texto()
         ui.info('Intro para cambiarla. Esc cancela sin tocar nada')
     elif clave == 'configurar':
-        ui.titulo('Volver a configurar', 'Cambia la carpeta de datos o las sociedades')
+        ui.titulo('Configuración', 'Cambia la carpeta de datos o las sociedades')
         ui.texto()
         if cfg is None:
             ui.aviso('Aún no está configurado')
@@ -551,7 +551,7 @@ class ControlSII(App):
             if C.cargar() is None:
                 ui.titulo('Control SII', f'Libros del SII de tus sociedades · versión {__version__}')
                 ui.texto()
-                ui.aviso('Aún no está configurado: elige «Volver a configurar» en el menú de la izquierda')
+                ui.aviso('Aún no está configurado: elige «Configuración» en el menú de la izquierda')
                 return
             cli.cmd_estado(None)
             ui.texto()
@@ -831,7 +831,7 @@ class ControlSII(App):
             return
         cfg = C.cargar()
         if cfg is None:
-            self.notify('Control SII aún no está configurado: elige «Volver a configurar»', severity='error')
+            self.notify('Control SII aún no está configurado: elige «Configuración»', severity='error')
             return
         if not cfg['sociedades']:
             self.notify('No hay ninguna sociedad configurada', severity='error')
@@ -945,15 +945,18 @@ class ControlSII(App):
         from controlsii import ayuda
         cfg = C.cargar()
         self._temas = ayuda.temas(cfg)
-        opciones, n = [], 0
-        for g in ayuda.guia(cfg):  # el nombre de cada grupo, que no se puede elegir, y sus temas
+        opciones, n, parte = [], 0, None
+        for g in ayuda.guia(cfg):  # el nombre de cada parte y de cada grupo, que no se pueden elegir, y sus temas
+            if g['parte'] != parte:
+                parte = g['parte']
+                opciones.append(Option(Text(dict(ayuda.PARTES)[parte].upper(), style='bold'), disabled=True))
             opciones.append(Option(Text(g['grupo'], style='#8a8a8a'), disabled=True))
             opciones += [Option(t['titulo'], id=str(n + i)) for i, t in enumerate(g['temas'])]
             n += len(g['temas'])
         temas = self.query_one('#temas', OptionList)
         temas.clear_options()
         temas.add_options(opciones + [None, Option(self._temas[n][0], id=str(n))])
-        temas.highlighted = 1
+        temas.highlighted = 2
         self._pintar_tema(0)
 
     def _pintar_tema(self, i):

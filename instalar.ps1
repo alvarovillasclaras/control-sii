@@ -770,7 +770,7 @@ function Install-ControlSII {
   Write-Host ''
   if ($habia -and (Test-Path "$env:APPDATA\ControlSII\config.json")) {
     Write-Ok 'Ya estaba configurado: se mantiene tu configuracion.'
-    Write-Nota 'Para cambiarla, abre "Control SII" y elige "Volver a configurar".'
+    Write-Nota 'Para cambiarla, abre "Control SII" y elige "Configuracion".'
   } elseif ($abrir -ne $exe) {
     Write-Nota 'Se abre Control SII: configuralo en la ventana (2 minutos).'
     Open-ControlSII $abrir

@@ -205,7 +205,9 @@ def test_la_ayuda_de_la_ventana():
     json.dumps(d)
     temas = [t for g in d['grupos'] for t in g['temas']]
     assert len(temas) >= 15 and len({t['clave'] for t in temas}) == len(temas) and temas[0]['titulo'] == 'Qué hace Control SII'
-    assert [g['parte'] for g in d['grupos']] == sorted((g['parte'] for g in d['grupos']))  # primero el programa, luego el SII
+    partes = [p for p, _ in d['partes']]
+    assert list(dict.fromkeys(g['parte'] for g in d['grupos'])) == partes == ['programa', 'sii', 'iva', '349', '347']  # cada una, seguida y en su orden
+    assert len({t['titulo'] for t in temas}) == len(temas)  # la consola los busca por su título
     js = open(os.path.join(WEB, 'app.js'), encoding='utf-8').read()
 
     def bien(tipo, c):
@@ -226,10 +228,12 @@ def test_la_ayuda_de_la_ventana():
         assert t['titulo'] and t['resumen'] and t['bloques'], t['clave']
         if t['ir']:
             assert t['ir'][0] == 'carpeta' or re.search(r'\n  %s: \[' % t['ir'][0], js), t['ir']  # está en TITULOS
+        assert not t.get('ver') or t['ver'][0] in partes, t['clave']
         for tipo, c in t['bloques']:
             bien(tipo, c)
     # los enlaces de otras pantallas a un tema del SII («Qué dice la AEAT de los plazos») llevan a uno que existe
     assert set(re.findall(r"enlaceSii\('([^']+)'", js)) <= {t['clave'] for t in temas}
+    assert set(re.findall(r"enlaceAyuda\('([^']+)'", js)) <= set(partes)
 
 
 def test_cancelar_un_flujo(monkeypatch):
@@ -605,6 +609,60 @@ def test_guardar_configuracion_desde_la_ventana(tmp_path, monkeypatch, sin_tarea
     assert sin_tareas[-1] == ('borrar',) and C.cargar()['programacion'] == {'frecuencia': 'manual'}
 
 
+def _configurada(tmp_path, monkeypatch):
+    from controlsii import certificados as CERT
+    monkeypatch.setattr(CERT, 'listar', lambda: (_certs(N1), None))
+    a = A.Api()
+    r = a.guardar_configuracion({'carpeta': str(tmp_path / 'Control SII'), 'desde': '2019', 'aviso': 'incidencias', 'programacion': {'frecuencia': 'semanal', 'dia': 2, 'hora': '8:30'},
+                                 'sociedades': [{'nif': N1, 'nombre': 'EMPRESA UNO, S.L.'}, {'nif': N3, 'nombre': 'EMPRESA TRES, S.A.'}]})
+    assert r['ok'], r
+    return a
+
+
+def test_cada_apartado_se_guarda_solo(tmp_path, monkeypatch, sin_tareas):
+    """«Configuración» manda solo lo que se cambia: lo demás, tampoco la tarea de Windows, no se toca."""
+    a = _configurada(tmp_path, monkeypatch)
+    antes = C.cargar()
+    sin_tareas.clear()
+    r = a.guardar_configuracion({'desde': '2021/05'})
+    assert r['ok'] and r['avisos'] == [] and sin_tareas == [] and C.cargar() == dict(antes, desde='2021-05')
+    r = a.guardar_configuracion({'sociedades': [{'nif': N3, 'nombre': 'EMPRESA TRES, S.A.'}]})
+    assert r['ok'] and sin_tareas == [] and C.cargar() == dict(antes, desde='2021-05', sociedades=[antes['sociedades'][1]])
+    # la que se quitó vuelve a su carpeta, con lo que ya había descargado
+    assert a.guardar_configuracion({'sociedades': [{'nif': N3, 'nombre': 'EMPRESA TRES, S.A.'}, {'nif': N1, 'nombre': 'EMPRESA UNO, S.L.'}]})['ok']
+    assert [s['carpeta'] for s in C.cargar()['sociedades']] == ['02. EMPRESA TRES, S.A', '01. EMPRESA UNO, S.L']
+    r = a.guardar_configuracion({'programacion': {'frecuencia': 'diaria', 'hora': '7:15'}, 'aviso': 'nunca'})
+    assert r['ok'] and sin_tareas == [('crear', {'frecuencia': 'diaria', 'hora': '07:15'})] and C.cargar()['aviso'] == 'nunca' and C.cargar()['desde'] == '2021-05'
+    assert a.guardar_configuracion({'programacion': {'frecuencia': 'diaria', 'hora': '27'}})['ok'] is False and C.cargar()['programacion']['hora'] == '07:15'
+    c = a.config_actual()
+    assert c['programa'] == 'cada día a las 07:15' and c['proxima'] and c['configurado']
+
+
+def test_guardar_no_cambia_las_descargas_de_una_instalacion_antigua(tmp_path, monkeypatch, sin_tareas):
+    """Si las descargas están en una carpeta con otro nombre, guardar otra vez la configuración no crea una vacía al lado."""
+    a = _configurada(tmp_path, monkeypatch)
+    raiz, vieja = tmp_path / 'Control SII', tmp_path / 'Control SII' / 'Descargas viejas'
+    os.rename(raiz / C.SUB_DESCARGAS, vieja)
+    cfg = C.cargar()
+    cfg['rutas']['descargas_aeat'] = str(vieja)
+    C.guardar(cfg)
+    for datos in ({'desde': '2020'}, {'carpeta': str(raiz)}, {'carpeta': str(raiz).upper(), 'desde': '2020', 'sociedades': cfg['sociedades'], 'programacion': {}, 'aviso': 'siempre'}):
+        assert a.guardar_configuracion(datos)['ok'] and C.cargar()['rutas']['descargas_aeat'] == str(vieja), datos
+    assert not os.path.exists(raiz / C.SUB_DESCARGAS)
+
+
+def test_si_descarga_otro_solo_se_guarda_al_tomar_el_relevo(tmp_path, monkeypatch, sin_tareas):
+    from controlsii import equipo as E
+    a = _configurada(tmp_path, monkeypatch)
+    antes = C.cargar()
+    monkeypatch.setattr(E, 'quien', lambda: {'pc': 'OTRO-PC', 'usuario': 'Luis'})  # este mismo ordenador, visto como otro
+    r = a.guardar_configuracion({'desde': '2022'})
+    assert r['ok'] is False and 'Esta carpeta la descarga ahora' in r['mensaje'] and C.cargar() == antes
+    assert a.guardar_configuracion({'relevo': True})['ok'] and C.cargar() == antes and E.puede_descargar(antes) == ''
+    monkeypatch.setattr(E, 'candado', lambda cfg: {'pc': 'OTRO-PC', 'inicio': '2026-12-26T09:00:00'})
+    assert a.guardar_configuracion({'desde': '2022'})['mensaje'] == 'Espera a que termine la descarga.'
+
+
 def test_no_se_guarda_nada_si_algo_no_vale(tmp_path, monkeypatch, sin_tareas):
     a = A.Api()
     antes = C.cargar()
@@ -766,11 +824,25 @@ def test_cada_opcion_del_menu_lleva_a_algo():
         return js[js.index(desde):js.index(hasta, js.index(desde))]
     menu, iconos, titulos, pinta = trozo('const MENU = [', '\n];'), trozo('const ICONOS = {', '\n};'), trozo('const TITULOS = {', '\n};'), trozo('function pintar() {', '\n}\n')
     opciones = re.findall(r"\['(\w+)', '[^']+', '(vista|flujo|accion)'\]", menu)
-    assert len(opciones) >= 18 and ('actualizar', 'vista') in opciones[-6:]  # en el último grupo, el de los ajustes
+    assert len(opciones) == len(set(opciones)) >= 17 and ('actualizar', 'vista') in opciones[-5:]  # en el último grupo, el del programa
     for clave, tipo in opciones:
         assert re.search(r'^  %s: ' % clave, iconos, re.M), clave
         assert tipo == 'accion' or re.search(r"^  %s: \['" % clave, titulos, re.M), clave
         assert tipo != 'vista' or re.search(r"\b%s: vista|v === '%s'" % (clave, clave), pinta), clave
+
+
+def test_el_menu_cabe_en_la_ventana_mas_baja():
+    """Con Windows al 125 % en un portátil quedan 776 px: más apretado (muy-junto), el menú tiene que caber entero. Si esta prueba falla, lo nuevo va
+    dentro de una pantalla o salen del menú «Abrir la carpeta» o «Actualizar». Y ningún grupo se queda vacío en un ordenador de consulta."""
+    js, css = (open(os.path.join(WEB, f), encoding='utf-8').read() for f in ('app.js', 'app.css'))
+    menu = js[js.index('const MENU = ['):js.index('\n];', js.index('const MENU = ['))]
+    grupos = [[g] + re.findall(r"\['(\w+)', '[^']+', '(?:vista|flujo|accion)'\]", resto) for g, resto in re.findall(r"^  \['([^']*)', (.*?\])\],$", menu, re.M | re.S)]
+    assert [g[0] for g in grupos] == ['', 'SII', 'IVA', 'Declaraciones informativas', 'Programa'] and sum(len(g) - 1 for g in grupos) == 17
+    assert '.menu.muy-junto .opcion { height: 28px; }' in css and '.menu.muy-junto .grupo { padding: 8px 12px 4px; }' in css
+    rotulos = sum(bool(g[0]) for g in grupos)
+    assert 108 + 30 * sum(len(g) - 1 for g in grupos) + 28 * rotulos <= 776  # la marca y el pie, cada opción con su hueco y cada rótulo
+    fuera = set(re.findall(r"'(\w+)'", re.search(r'SOLO_DESCARGA = new Set\(\[(.*?)\]', js).group(1)))
+    assert fuera == {'descargar', 'iva', 'm349', 'equivalencias'} and 'if (!items.length) continue;' in js  # el del IVA se queda sin opciones: no se pinta
 
 
 def test_con_otra_configuracion_se_olvida_lo_de_antes():
@@ -780,7 +852,7 @@ def test_con_otra_configuracion_se_olvida_lo_de_antes():
 
     def funcion(nombre):
         return js[js.index('function %s() {' % nombre):js.index('\n}\n', js.index('function %s() {' % nombre))]
-    assert 'socs: null, dr: null' in funcion('olvidarDescargado') and 'estado.est.r = estado.intra.r = null' in funcion('olvidarDescargado')
+    assert 'socs: null, dr: null' in funcion('olvidarDescargado') and 'estado.est.r = estado.intra.r = estado.r347.r = estado.r347.dec.r = null' in funcion('olvidarDescargado')
     todo = funcion('olvidarTodo')
     assert 'olvidarDescargado();' in todo and all('%s: null' % k in todo for k in ('opciones', 'df', 'comp', 'panel', 'ultimo'))
     cambian = [m.end() for m in re.finditer(r'api\(\)\.(?:guardar_configuracion|unirse_equipo)\(', js)]

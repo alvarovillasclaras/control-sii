@@ -10,6 +10,7 @@ Excel. El índice es una copia para consultar deprisa, con solo las columnas que
 - sqlite3 viene con Python: no hay que instalar nada, no hay servidor y nada sale del ordenador.
 """
 import os
+import re
 import shutil
 import sqlite3
 import threading
@@ -21,7 +22,7 @@ from controlsii import extraer as X
 from controlsii.nif import normalizar as nif_norm
 from sii_consolidado import quien_expide
 
-VERSION = 4  # súbela si cambian las columnas o cómo se calculan: el índice de cada usuario se rehace solo
+VERSION = 5  # súbela si cambian las columnas o cómo se calculan: el índice de cada usuario se rehace solo
 FICHERO = 'facturas.sqlite'
 LIBROS = ('emitidas', 'recibidas')  # en este orden: así salen cuando se piden los dos (como antes, al leer los CSV)
 COLUMNAS = [('libro', 'TEXT'), ('nif_soc', 'TEXT'), ('sociedad', 'TEXT'), ('periodo', 'TEXT'), ('periodo_txt', 'TEXT'),
@@ -29,7 +30,8 @@ COLUMNAS = [('libro', 'TEXT'), ('nif_soc', 'TEXT'), ('sociedad', 'TEXT'), ('peri
             ('num_norm', 'TEXT'), ('tipo', 'TEXT'), ('nif', 'TEXT'), ('nif_norm', 'TEXT'), ('nombre', 'TEXT'),
             ('base', 'REAL'), ('cuota', 'REAL'), ('total', 'REAL'), ('recargo', 'REAL'), ('isp', 'REAL'),
             ('deducible', 'REAL'), ('marca_isp', 'INTEGER'), ('tercero', 'INTEGER'), ('estado', 'TEXT'), ('anulada', 'INTEGER'),
-            ('cuadre', 'TEXT'), ('clase', 'TEXT'), ('compensacion', 'REAL'), ('pais', 'TEXT'), ('objeto', 'TEXT'), ('que', 'TEXT'), ('clave', 'TEXT')]
+            ('cuadre', 'TEXT'), ('clase', 'TEXT'), ('compensacion', 'REAL'), ('pais', 'TEXT'), ('objeto', 'TEXT'), ('que', 'TEXT'), ('clave', 'TEXT'),
+            ('regimen', 'TEXT'), ('tipo_id', 'TEXT'), ('causas', 'TEXT'), ('rectif', 'TEXT')]
 # el de periodo lleva lo que suma «Datos descargados» y su orden: el recuento y las primeras filas salen solo del índice
 INDICES = {'f_periodo': 'libro, periodo, nif_soc, anulada, base, cuota, total, expedicion, num',
            'f_expedicion': 'libro, expedicion', 'f_presentacion': 'libro, presentacion'}
@@ -251,8 +253,8 @@ def _filas(lib, ruta_csv, n, tercero):
     def col(nombre):  # lo de esa columna, sin espacios ('' si el CSV no la tiene)
         k = ix.get(nombre)
         return (lambda f: f[k].strip()) if k is not None else (lambda f: '')
-    regimen, m_isp, bien, reag, s1, s2, exenta, causas, no_suj, pais, que = map(col, (
-        'Clave_Regimen', 'ISP', 'Bien_Inversion', 'Compensacion_REAGYP', 'Base_S1', 'Base_S2_ISP', 'Base_Exenta', 'Causas_Exencion',
+    regimen, otras_claves, tipo_id, rectif, m_isp, bien, reag, s1, s2, exenta, causas, no_suj, pais, que = map(col, (
+        'Clave_Regimen', 'Clave_Regimen_Adic', 'Contraparte_Tipo_ID', 'Tipo_Rectificativa', 'ISP', 'Bien_Inversion', 'Compensacion_REAGYP', 'Base_S1', 'Base_S2_ISP', 'Base_Exenta', 'Causas_Exencion',
         'Base_No_Sujeta', 'Contraparte_Pais', 'Descripcion'))
     nif_t, soc, ejer, peri, fexp, fpre, freg, numf, norm, tipo, contra, nomb, base, cuota_c, isp_c, recargo, ded_c, \
         total, marca, est, cuadre, expide = map(col, (
@@ -282,7 +284,8 @@ def _filas(lib, ruta_csv, n, tercero):
                deducible, int(not emitidas and marca(f) == 'S'),
                int(emitidas and tercero(expide(f), nif_t(f), ej, per, num, nif)), estado,
                int(estado.lower().startswith('anulad')), cuadre(f), clase, _num(reag(f)), iso,
-               _objeto(clase, _num(exenta(f)), _num(no_suj(f))) if emitidas else '', que(f) if iso in UE else '', X._plano(num + ' ' + nif + ' ' + nombre))
+               _objeto(clase, _num(exenta(f)), _num(no_suj(f))) if emitidas else '', que(f) if iso in UE else '', X._plano(num + ' ' + nif + ' ' + nombre),
+               ','.join(re.findall(r'\d\d', regimen(f).zfill(2) + ',' + otras_claves(f))), tipo_id(f), causas(f), rectif(f))
 
 
 # ------------------------------------------------------------------ consultas
@@ -431,9 +434,31 @@ def por_mes(dir_cons, desde, hasta):
     return out
 
 
+# lo que hace falta de cada factura para saber si va en el 347 (declarados.py)
+DEL_347 = ('libro', 'nif_soc', 'nif_norm', 'pais', 'tipo_id', 'tipo', 'clase', 'marca_isp', 'regimen', 'causas', 'rectif')
+
+
+def del_347(dir_cons, anio):
+    """Las facturas de los periodos de un año, sin las anuladas, juntas las que el 347 trata igual (DEL_347): cuántas son, lo que suman
+    con IVA en cada trimestre, lo que restan los abonos y el nombre y el NIF de la última, como venían escritos."""
+    trimestres = ', '.join("TOTAL(CASE WHEN periodo BETWEEN '%04d-%02d-01' AND '%04d-%02d-01' THEN total END)"
+                           % (anio, 3 * q + 1, anio, 3 * q + 3) for q in range(4))
+    db = _consulta(dir_cons)
+    try:  # con un solo MAX, SQLite saca las columnas sueltas de esa misma fila
+        filas = db.execute(
+            'SELECT %s, sociedad, nif, nombre, COUNT(*), TOTAL(CASE WHEN total < 0 THEN total END), %s, MAX(expedicion) FROM facturas '
+            "WHERE anulada = 0 AND libro IN ('emitidas', 'recibidas') AND periodo BETWEEN ? AND ? GROUP BY %s"
+            % (', '.join(DEL_347), trimestres, ', '.join(DEL_347)), ['%04d-01-01' % anio, '%04d-12-01' % anio]).fetchall()
+    finally:
+        db.close()
+    n = len(DEL_347)
+    return [dict(zip(DEL_347, f), sociedad=f[n], nif=f[n + 1], nombre=f[n + 2], facturas=f[n + 3], abonos=f[n + 4],
+                 trimestres=list(f[n + 5:n + 9]), ultima=f[n + 9] or '') for f in filas]
+
+
 def terceros(dir_cons, anio):
-    """Lo que suma cada cliente y proveedor en los periodos de un año, sin las anuladas, para contestar el 347 (m347.py):
-    una fila por sociedad, libro y NIF, con el nombre de su última factura y los totales con IVA de cada trimestre."""
+    """Lo que suma cada cliente y proveedor en los periodos de un año, sin las anuladas: una fila por sociedad, libro y NIF, con el
+    nombre de su última factura y los totales con IVA de cada trimestre. Qué parte va en el 347 lo dice declarados.py."""
     trimestres = ', '.join("TOTAL(CASE WHEN periodo BETWEEN '%04d-%02d-01' AND '%04d-%02d-01' THEN total END)"
                            % (anio, 3 * q + 1, anio, 3 * q + 3) for q in range(4))
     db = _consulta(dir_cons)
@@ -450,16 +475,20 @@ def terceros(dir_cons, anio):
 
 def facturas_de_tercero(dir_cons, libro, nif_soc, nif, anio):
     """Las facturas de un cliente o proveedor con una sociedad, sin las anuladas: las del año y, por si están al otro lado
-    del cambio de año, las del último trimestre del anterior y las del siguiente. Por fecha."""
+    del cambio de año, las del último trimestre del anterior y las del siguiente. Por fecha. nif_soc y nif pueden ser varios: el NIF
+    de antes de una sociedad, o uno de otro país con sus letras y sin ellas."""
+    socs, nifs = ([x] if isinstance(x, str) else list(x) for x in (nif_soc, nif))
+    cols = ('num', 'expedicion', 'registro', 'periodo', 'base', 'cuota', 'total') + DEL_347
+    marcas = lambda xs: ', '.join('?' * len(xs))  # noqa: E731
     db = _consulta(dir_cons)
     try:
         filas = db.execute(
-            'SELECT num, expedicion, registro, periodo, tipo, base, cuota, total FROM facturas WHERE anulada = 0 AND '
-            'libro = ? AND nif_soc = ? AND nif_norm = ? AND periodo BETWEEN ? AND ? ORDER BY expedicion, num, rowid',
-            [libro, nif_soc, nif, '%04d-10-01' % (anio - 1), '%04d-12-01' % (anio + 1)]).fetchall()
+            'SELECT %s FROM facturas WHERE anulada = 0 AND libro = ? AND nif_soc IN (%s) AND nif_norm IN (%s) AND periodo BETWEEN ? AND ? '
+            'ORDER BY expedicion, num, rowid' % (', '.join(cols), marcas(socs), marcas(nifs)),
+            [libro, *socs, *nifs, '%04d-10-01' % (anio - 1), '%04d-12-01' % (anio + 1)]).fetchall()
     finally:
         db.close()
-    return [dict(zip(('num', 'expedicion', 'registro', 'periodo', 'tipo', 'base', 'cuota', 'total'), f)) for f in filas]
+    return [dict(zip(cols, f)) for f in filas]
 
 
 def _periodo(mes):

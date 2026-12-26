@@ -45,4 +45,4 @@ def lista(cosas, maximo=6):
     cosas = list(cosas)
     if maximo and len(cosas) > maximo:
         cosas = cosas[:maximo - 1] + ['%d más' % (len(cosas) - maximo + 1)]
-    return cosas[0] if len(cosas) == 1 else ', '.join(cosas[:-1]) + ' y ' + cosas[-1]
+    return ''.join(cosas) if len(cosas) < 2 else ', '.join(cosas[:-1]) + ' y ' + cosas[-1]
