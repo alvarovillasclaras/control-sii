@@ -1,7 +1,8 @@
 """Ayuda dentro del programa: temas cortos, en lenguaje llano, con las rutas reales de este ordenador.
 
 Un solo contenido (guia) para las dos pantallas: la ventana lo pinta con su propio estilo y la consola lo convierte en
-texto (temas). Tiene dos partes: cómo funciona el programa, aquí, y qué dice la AEAT del SII, en faq_sii. Cada tema son
+texto (temas). Tiene cinco partes (PARTES): cómo funciona el programa, aquí; qué dice la AEAT del SII, en faq_sii; y las normas
+del IVA, del 349 y del 347, en normas. Cada tema son
 bloques: párrafos ('p'), subtítulos ('h'), listas ('lista'), pasos numerados ('pasos'), notas destacadas ('nota'), tablas
 pequeñas ('tabla'), preguntas con su respuesta ('preguntas') y páginas de la AEAT ('enlaces'). Dentro del texto:
 **negrita**, `ruta o cifra` y [[tecla]].
@@ -15,11 +16,12 @@ from rich.text import Text
 
 from controlsii import __version__
 from controlsii import config as C
-from controlsii import faq_sii, sanciones, ui
+from controlsii import faq_sii, normas, sanciones, ui
 from controlsii.faq_sii import tabla
 from controlsii.sistema import abrir
 
 GUIA = 'https://github.com/alvarovillasclaras/control-sii#readme'
+PARTES = [('programa', 'El programa'), ('sii', 'El SII'), ('iva', 'El IVA'), ('349', 'El 349'), ('347', 'El 347')]
 
 
 def _rutas(cfg):
@@ -35,13 +37,18 @@ def _rutas(cfg):
     }
 
 
-def _tema(clave, titulo, resumen, bloques, ir=None):
-    """ir: [opción del menú, tipo] para el botón que la abre desde la ayuda."""
-    return {'clave': clave, 'titulo': titulo, 'resumen': resumen, 'bloques': [list(b) for b in bloques], 'ir': ir}
+def url(clave):
+    """La dirección de una página de la AEAT o de un artículo del BOE por su clave, o None. Nunca sale de las listas de cada módulo."""
+    return faq_sii.url(clave) or sanciones.url(clave) or normas.url(clave)
+
+
+def _tema(clave, titulo, resumen, bloques, ir=None, ver=None):
+    """ir: [opción del menú, tipo] para el botón que la abre desde la ayuda. ver: [parte de la ayuda, texto] para el que lleva a sus normas."""
+    return {'clave': clave, 'titulo': titulo, 'resumen': resumen, 'bloques': [list(b) for b in bloques], 'ir': ir, 'ver': ver}
 
 
 def guia(cfg):
-    """La ayuda entera, por grupos y temas; 'parte' dice si el grupo es del programa o del SII."""
+    """La ayuda entera, por grupos y temas; 'parte' dice de qué es cada grupo (PARTES)."""
     r = _rutas(cfg)
     programa = [
         {'grupo': 'Empezar', 'temas': [
@@ -59,15 +66,15 @@ def guia(cfg):
                             'SII y prepara los ficheros del 322 y del 353 para que los importes en la web de la AEAT. Está en beta.'),
                       ('p', 'También prepara el **349**, el de las ventas y las compras con otros países de la UE, que las sociedades '
                             'del SII siguen presentando.'),
-                      ('p', 'Y cuando un cliente o un proveedor te pide confirmar los importes del **347**, los compara con '
-                            'los del SII y te deja escrita la respuesta.'),
+                      ('p', 'Del **347** te dice qué clientes y proveedores declararías si tuvieras que presentarlo. Y cuando uno te '
+                            'pide confirmar sus importes, los compara con los del SII y te deja escrita la respuesta.'),
                       ('p', 'De lo que llegó tarde al SII dice cuánto te podrían **sancionar**, por qué facturas y qué puedes '
                             'alegar.'),
                       ('nota', '**Solo consulta**: nunca envía, modifica ni presenta nada en la AEAT ni en tu contabilidad.'),
                       ('p', 'Control SII %s · hecho por Álvaro Villasclaras · licencia MIT. No es una herramienta oficial '
                             'de la AEAT ni está respaldada por ella.' % __version__)]),
             _tema('primeros-pasos', 'Primeros pasos', 'De la instalación a la primera comparación', [
-                ('pasos', ['**Configura** en «Volver a configurar»: la carpeta donde guardarlo todo, desde cuándo descargar '
+                ('pasos', ['**Configura** en «Configuración»: la carpeta donde guardarlo todo, desde cuándo descargar '
                            '(por defecto, julio de 2017, cuando empezó el SII), las sociedades (salen solas las que tienen '
                            'certificado en este ordenador) y si quieres que descargue solo.',
                            '**Descarga** en «Descargar de Hacienda». La primera vez de cada sociedad tarda unos minutos; '
@@ -257,7 +264,7 @@ def guia(cfg):
                 ('nota', 'Si el libro y el SII tienen las mismas facturas, un céntimo de diferencia por cada una (y como mucho 1 €) '
                          'es redondeo.'),
                 ('p', '**En equipo**, el IVA solo lo calcula el ordenador que descarga y compara.')],
-                ir=['iva', 'vista']),
+                ir=['iva', 'vista'], ver=['iva', 'Las normas del IVA']),
             _tema('iva-ficheros', 'Ficheros del 322 y el 353', 'Del IVA calculado a la web de la AEAT, y si se presentó lo mismo', [
                 ('p', 'En «IVA del mes», el botón «Ficheros para la AEAT» prepara el 322 de cada sociedad del grupo y el 353. Los '
                       'importas y los presentas tú en la web de la AEAT: desde aquí no se envía nada. El 303 de las que no están en el '
@@ -307,7 +314,7 @@ def guia(cfg):
                            'la prorrata, los sectores diferenciados, el régimen de grupos avanzado y la tributación a varias '
                            'Administraciones;',
                            'el 353 de un grupo de más de 21 sociedades, que no cabe en una página.'])],
-                ir=['iva', 'vista']),
+                ir=['iva', 'vista'], ver=['iva', 'Las normas del IVA']),
             _tema('iva-303', 'Ficheros del 303', 'El de las sociedades que no están en un grupo de IVA, y su rectificativa', [
                 ('p', 'En «IVA del mes», el botón «Ficheros para la AEAT» prepara el 303 de cada sociedad. Si además tienes un grupo de '
                       'IVA, está más abajo, en «Fuera del grupo». Lo importas y lo presentas tú en la web de la AEAT: desde aquí no se '
@@ -342,7 +349,7 @@ def guia(cfg):
                            'una devolución en una cuenta de otro país;',
                            'el régimen simplificado, el criterio de caja de tus ventas, la prorrata y los sectores diferenciados;',
                            'la tributación a varias Administraciones y el concurso de acreedores.'])],
-                ir=['iva', 'vista']),
+                ir=['iva', 'vista'], ver=['iva', 'Las normas del IVA']),
             _tema('equivalencias', 'Equivalencias', 'Cómo llama tu programa contable a cada cosa y qué es para Control SII', [
                 ('p', 'Cada programa saca el libro de IVA a su manera: con otros títulos, otros nombres de documento y otros '
                       'códigos. Aquí ves qué ha entendido Control SII del tuyo y corriges lo que no sea. Vale para el IVA del mes '
@@ -408,12 +415,25 @@ def guia(cfg):
                 ('lista', ['las operaciones triangulares (clave T);', 'las ventas en consigna (claves R, D y C);',
                            'las ventas de bienes que acabas de importar sin pagar el IVA (claves M y H).']),
                 ('p', '**En equipo**, el 349 solo lo prepara el ordenador que descarga y compara.')],
-                ir=['m349', 'vista']),
-            _tema('cartas', 'Respuestas del 347', 'Contestar a los clientes y proveedores que te piden confirmar importes', [
-                ('p', 'Las sociedades que están en el SII no presentan el 347, pero sus clientes y proveedores puede que sí. Antes '
-                      'de presentarlo, en febrero, preguntan si los importes coinciden. Aquí ves si coinciden, qué lo explica si '
-                      'no, y sale escrita la respuesta.'),
-                ('nota', '**Beta**: esta pantalla está en desarrollo y puede cambiar. Repasa cada respuesta antes de enviarla.'),
+                ir=['m349', 'vista'], ver=['349', 'Las normas del 349']),
+            _tema('cartas', 'La pantalla del 347', 'Qué clientes y proveedores declararías, y las respuestas a quien te pregunta', [
+                ('p', 'Las sociedades que están en el SII no presentan el 347, pero sus clientes y proveedores puede que sí. Esta pantalla tiene '
+                      'dos partes: **Lo que declararías**, si tuvieras que presentarlo, y las **Respuestas** a quien te pide confirmar importes.'),
+                ('nota', '**Beta**: esta pantalla está en desarrollo y puede cambiar. Repasa lo que salga antes de usarlo.'),
+                ('h', 'Lo que declararías'),
+                ('p', 'Sale cada cliente y cada proveedor que pasa de 3.005,06 € en el año, por sociedad, con sus cuatro trimestres, como en el modelo: '
+                      'las compras con la clave A y las ventas con la B. Elige una sociedad para ver su hoja resumen. Pulsa un nombre para ver sus facturas.'),
+                ('tabla', {'columnas': ['No entra', 'Por qué'], 'filas': [
+                    ['No llegan', 'en el año no pasan de 3.005,06 €, con IVA y sin contar el signo'],
+                    ['Van en el 349', 'son compras o ventas con otro país de la UE. El gas, la electricidad y lo que se entrega dentro de España no van en el 349: '
+                                      'eso sí se declararía'],
+                    ['Con retención', 'van en el 190 o en el 180. El SII no dice cuáles la llevan: márcalo al abrir ese cliente o proveedor, y vale para todos los años'],
+                    ['Importaciones y exportaciones', 'las mercancías que entran o salen de la UE no se declaran; los servicios, sí'],
+                    ['La propia sociedad', 'el documento de la aduana la lleva como proveedor'],
+                    ['Sin identificar', 'facturas simplificadas y resúmenes de ventas que no dicen quién es el cliente']]}),
+                ('p', '**Por revisar** dice lo que puede cambiar la lista: meses sin descargar, proveedores que son personas y pueden llevar retención, dos NIF con '
+                      'el mismo nombre o una rectificativa que puede estar sumando dos veces. «Exportar a Excel» se lleva la relación, con todas sus facturas.'),
+                ('h', 'Las respuestas'),
                 ('pasos', ['**Anota la petición**: quién pregunta, a qué sociedad y los importes que te dice, por trimestres o en '
                            'total. Ves al momento si coinciden con los tuyos.',
                            '**Mira qué lo explica**: una factura que cada uno tiene en un trimestre distinto, una que les falta, un '
@@ -424,16 +444,13 @@ def guia(cfg):
                 ('p', 'Las que coinciden se contestan de una vez: se abre un correo por cada una (hasta diez) y, de las que no '
                       'tienen dirección, se guarda la carta en PDF.'),
                 ('h', 'De dónde salen los importes'),
-                ('p', 'De lo descargado del SII: el total de cada factura, con IVA, en el trimestre en que la registraste. Las '
-                      'compras y las ventas van por separado y las anuladas no cuentan. Es lo que pide el 347.'),
-                ('h', 'Las facturas con retención'),
-                ('p', 'No van en el 347, porque se declaran en el 190 o en el 180. El SII no dice cuáles la llevan: márcalo en la '
-                      'petición y la respuesta lo explica.'),
+                ('p', 'De lo descargado del SII: el total de cada factura, con IVA, en el trimestre del periodo con que está en el SII. Las '
+                      'compras y las ventas van por separado y las anuladas no cuentan. Las dos partes suman igual.'),
                 ('nota', 'Una diferencia de trimestre no es un error. En una compra, el proveedor cuenta la fecha de su factura y '
                          'tú, la del día en que la registras.'),
-                ('p', '**En equipo**, los demás ordenadores ven las peticiones y pueden sacar la respuesta, pero solo las anota y '
-                      'las marca el que descarga.')],
-                ir=['cartas', 'vista']),
+                ('p', '**En equipo**, los demás ordenadores lo ven todo y pueden sacar la respuesta y el Excel, pero solo anota peticiones y marca '
+                      'retenciones el que descarga.')],
+                ir=['cartas', 'vista'], ver=['347', 'Las normas del 347']),
             _tema('datos', 'Datos descargados', 'Las facturas del SII, con filtros, y su Excel para una auditoría o una '
                                                 'inspección', [
                 ('lista', ['**Libro**: emitidas, recibidas o las dos.',
@@ -502,7 +519,7 @@ def guia(cfg):
                 ('p', 'Si una sociedad tiene varios certificados, se usa uno que Windows dé por bueno y, entre esos, el que '
                       'más tarde caduca.'),
                 ('p', 'Debajo salen los certificados de otras sociedades que hay en este ordenador y no tienes '
-                      'configuradas: puedes añadirlas en «Volver a configurar».'),
+                      'configuradas: puedes añadirlas en «Configuración».'),
                 ('nota', 'Si usas un gestor de certificados que los publica solo mientras está abierto, ábrelo antes de '
                          'descargar.')], ir=['sociedades', 'vista']),
         ]},
@@ -513,21 +530,23 @@ def guia(cfg):
                 ('p', 'Se programa en el Programador de tareas de Windows, como «Control SII» con tu usuario al lado: en un '
                       'ordenador compartido cada persona tiene la suya. El ordenador tiene que estar encendido, con tu '
                       'sesión iniciada y con internet; si estaba apagado a esa hora, se hace al encenderlo.')],
-                ir=['programar', 'flujo']),
-            _tema('configurar', 'Volver a configurar', 'La carpeta, las sociedades y si este ordenador descarga o consulta', [
-                ('pasos', ['**Carpeta**: dónde guardar las descargas, los libros y los informes. Aquí también eliges si '
-                           'este ordenador descarga o solo consulta lo que descarga tu equipo.',
-                           '**Desde cuándo**: el primer mes que se descarga.',
-                           '**Sociedades**: las que tienen certificado en este ordenador salen solas; también puedes añadir '
-                           'una por su NIF.',
-                           '**Descarga automática**: cada cuánto y a qué hora.',
-                           '**Revisar y guardar**: nada se guarda hasta este paso.'])], ir=['configurar', 'vista']),
+                ir=['configurar', 'vista']),
+            _tema('configurar', 'Configuración', 'Cómo está configurado este ordenador, y cómo se cambia', [
+                ('p', 'Enseña cómo está todo, en cinco apartados. Cada uno se cambia y se guarda por separado: lo demás se queda como está.'),
+                ('lista', ['**Este ordenador**: si descarga de Hacienda o solo consulta lo que descarga tu equipo.',
+                           '**Carpeta**: dónde se guardan las descargas, los libros y los informes. Si eliges una vacía, se vuelve a descargar todo; lo de la '
+                           'anterior no se borra ni se mueve.',
+                           '**Desde cuándo**: el primer mes que se descarga. Si lo adelantas, la próxima descarga baja los meses que falten.',
+                           '**Sociedades**: las que tienen certificado en este ordenador salen solas; también puedes añadir una por su NIF. Al quitar una deja '
+                           'de descargarse, y lo que ya tenías sigue en su carpeta.',
+                           '**Descarga automática**: cada cuánto, a qué hora y si te avisa al terminar.']),
+                ('p', 'La primera vez se hace paso a paso, y nada se guarda hasta el último.')], ir=['configurar', 'vista']),
             _tema('equipo', 'Trabajar en equipo', 'Un ordenador descarga y los demás consultan', [
                 ('p', '**El ordenador que descarga** es el que tiene los certificados. Su carpeta de datos tiene que estar en '
                       'una carpeta compartida: una biblioteca de SharePoint o los archivos de un canal de Teams, '
                       'sincronizada con OneDrive, o una unidad de red. Al terminar cada descarga y cada comparación deja ahí '
                       'lo que los demás necesitan, en la subcarpeta `.control-sii`, que no hay que tocar.'),
-                ('p', '**Los demás** instalan Control SII y, en «Volver a configurar», eligen «Consulta lo que descarga mi '
+                ('p', '**Los demás** instalan Control SII y, en «Configuración», eligen «Consulta lo que descarga mi '
                       'equipo» y la carpeta compartida. Ven el inicio, los datos descargados, la última comparación, el '
                       'cruce intragrupo, las posibles sanciones, las respuestas del 347 y los certificados del ordenador que '
                       'descarga, y sacan sus propios Excel, que se guardan en su carpeta Documentos. No descargan, no programan '
@@ -562,8 +581,8 @@ def guia(cfg):
                       'vuelve a descargar.'),
                 ('h', 'No está en el SII'),
                 ('p', 'La AEAT contesta que esa sociedad no está dada de alta en el SII y queda como fuera del SII, sin '
-                      'descargar (solo cuesta una consulta). No es un error: si no va a estarlo, quítala en «Volver a '
-                      'configurar».'),
+                      'descargar (solo cuesta una consulta). No es un error: si no va a estarlo, quítala en '
+                      '«Configuración».'),
                 ('h', 'Un mes no se ha bajado'),
                 ('p', 'La AEAT no lo ha devuelto: no contestaba a tiempo, ha dado un error o se ha cortado la conexión. No '
                       'se pierde nada: el mes se queda como estaba y, si estaba pendiente, la siguiente descarga lo vuelve '
@@ -618,7 +637,7 @@ def guia(cfg):
         ]},
     ]
     *del_sii, la_aeat = faq_sii.grupos()
-    return [dict(g, parte='programa') for g in programa] + del_sii + [sanciones.grupo(), la_aeat]
+    return [dict(g, parte='programa') for g in programa] + del_sii + [sanciones.grupo(), la_aeat] + normas.grupos()
 
 
 # ------------------------------------------------------------------ la consola: el mismo contenido, en texto
@@ -660,7 +679,7 @@ def _lineas(bloques):
                 lineas += ['', '[bold]%s[/]' % _rich(q['pregunta'])] + _lineas(q['respuesta'])
         elif tipo == 'enlaces':
             for clave, titulo, nota in c:
-                lineas += ['  • [bold]%s[/]%s' % (_rich(titulo), ': ' + _rich(nota) if nota else ''), '    ' + faq_sii.url(clave)]
+                lineas += ['  • [bold]%s[/]%s' % (_rich(titulo), ': ' + _rich(nota) if nota else ''), '    ' + url(clave)]
     return lineas
 
 
@@ -669,10 +688,10 @@ def _texto(tema):
     suyas = [q for tipo, x in tema['bloques'] if tipo == 'preguntas' for q in x]
     apartados = sorted({c.split(':')[0] for q in suyas for c in q.get('citas', ())})
     if apartados:
-        lineas += ['', 'Las respuestas completas, en la AEAT:'] + ['  ' + faq_sii.url(n) for n in apartados]
+        lineas += ['', 'Las respuestas completas, en la AEAT:'] + ['  ' + url(n) for n in apartados]
     fuentes = {k: t for q in suyas for k, t in q.get('fuentes', ())}
     if fuentes:
-        lineas += ['', 'De dónde sale:'] + [x for k, t in fuentes.items() for x in ('  ' + _rich(t), '  ' + (sanciones.url(k) or faq_sii.url(k)))]
+        lineas += ['', 'De dónde sale:'] + [x for k, t in fuentes.items() for x in ('  ' + _rich(t), '  ' + url(k))]
     return '\n'.join(lineas).strip('\n')
 
 
@@ -687,8 +706,11 @@ def mostrar(cfg=None):
     lista = temas(cfg)
     while True:
         ui.titulo('Ayuda', 'Elige un tema, o 0 para volver')
-        i = 0
+        i, parte = 0, None
         for g in guia(cfg):
+            if g['parte'] != parte:
+                parte = g['parte']
+                ui.texto('\n[bold]%s[/]' % dict(PARTES)[parte])
             ui.texto(f'\n[grey62]{g["grupo"]}[/]')
             for t in g['temas']:
                 i += 1

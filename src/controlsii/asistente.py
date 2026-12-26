@@ -66,30 +66,42 @@ def normalizar_programacion(prog):
     return nueva
 
 
-def asignar_carpetas(sociedades):
-    """Las carpetas que ya tenían se conservan; las nuevas se numeran a continuación («07. EMPRESA»)."""
+def asignar_carpetas(sociedades, descargas=''):
+    """Las carpetas que ya tenían se conservan; las nuevas se numeran a continuación («07. EMPRESA»). Una sociedad que se quitó y vuelve
+    recupera la suya, si sigue en la carpeta de descargas."""
     usados = [s['carpeta'] for s in sociedades if s.get('carpeta')]
-    n = max([int(m.group(1)) for u in usados for m in [re.match(r'^(\d+)\.', u)] if m] or [0])
+    hay = sorted(x for x in (os.listdir(descargas) if os.path.isdir(descargas) else ()) if re.match(r'\d+\. ', x) and os.path.isdir(os.path.join(descargas, x)))
+    n = max([int(m.group(1)) for u in usados + hay for m in [re.match(r'^(\d+)\.', u)] if m] or [0])
     for s in sociedades:
+        if not s.get('carpeta'):
+            s['carpeta'] = next((x for x in hay if x not in usados and x.split('. ', 1)[1] == C.nombre_carpeta(1, s['nombre'])[4:]), None)
+            usados.append(s['carpeta'])
         if not s.get('carpeta'):
             n += 1
             s['carpeta'] = C.nombre_carpeta(n, s['nombre'])
     return sociedades
 
 
-def aplicar(cfg, carpeta, desde, sociedades, programacion, aviso='siempre'):
-    """Guarda una configuración completa de una vez (lo que la consola hace paso a paso). sociedades: lista de
-    {nif, nombre, carpeta (opcional)}. Comprueba todo antes de tocar nada; luego crea las carpetas, guarda, apunta las
-    sociedades en el control de descargas y programa (o quita) la descarga automática. Devuelve (cfg, avisos).
+def _es_la_de_siempre(cfg, carpeta):
+    """Si es la carpeta que ya se usa, aunque sus descargas estén en una subcarpeta con otro nombre (una instalación antigua)."""
+    igual = lambda a, b: bool(a) and os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))  # noqa: E731
+    descargas = (cfg.get('rutas') or {}).get('descargas_aeat') or ''
+    return C.es_carpeta_descargas(descargas) and (igual(cfg.get('carpeta_datos'), carpeta) or igual(descargas, carpeta))
+
+
+def aplicar(cfg, carpeta=None, desde=None, sociedades=None, programacion=None, aviso=None):
+    """Guarda la configuración, entera o solo lo que se dice: lo que no llega (None) no se toca, ni la tarea de Windows si no se cambia el
+    horario. sociedades: lista de {nif, nombre, carpeta (opcional)}. Comprueba todo antes de tocar nada; luego crea las carpetas, guarda,
+    apunta las sociedades en el control de descargas y programa (o quita) la descarga automática. Devuelve (cfg, avisos).
     ValueError si algo no vale; OSError si no se puede crear la carpeta."""
-    carpeta = normalizar_carpeta(carpeta)
-    desde = normalizar_desde(desde)
-    prog = normalizar_programacion(programacion)
-    if aviso not in N.MODOS:
+    carpeta = None if carpeta is None else normalizar_carpeta(carpeta)
+    desde = cfg.get('desde') if desde is None else normalizar_desde(desde)
+    prog = None if programacion is None else normalizar_programacion(programacion)
+    if aviso is not None and aviso not in N.MODOS:
         raise ValueError('Aviso no válido.')
     previas = {s['nif']: s for s in cfg.get('sociedades') or []}
     socs, vistos = [], set()
-    for s in sociedades or []:
+    for s in previas.values() if sociedades is None else sociedades:
         nif, err = validar(s.get('nif'))
         if err:
             raise ValueError('%s: %s' % (s.get('nif'), err))
@@ -100,19 +112,22 @@ def aplicar(cfg, carpeta, desde, sociedades, programacion, aviso='siempre'):
         if carpeta_soc and not C.sociedad_valida({'nif': nif, 'carpeta': carpeta_soc}):
             carpeta_soc = None  # una carpeta con barras o «..» no se usa: se le da una nueva
         socs.append({'nif': nif, 'nombre': (s.get('nombre') or '').strip() or nif, 'carpeta': carpeta_soc})
-    raiz, rutas = C.preparar_carpeta(carpeta)
+    if carpeta is not None and not _es_la_de_siempre(cfg, carpeta):
+        cfg['carpeta_datos'], rutas = C.preparar_carpeta(carpeta)
+        cfg['rutas'].update(rutas)
     cfg['modo'] = 'descarga'
-    cfg['carpeta_datos'] = raiz
-    cfg['rutas'].update(rutas)
     cfg['desde'] = desde
-    cfg['sociedades'] = [s for s in asignar_carpetas(socs) if C.sociedad_valida(s)]
+    cfg['sociedades'] = [s for s in asignar_carpetas(socs, cfg['rutas']['descargas_aeat']) if C.sociedad_valida(s)]
     C.guardar(cfg)
     C.sincronizar_sociedades(cfg)
     avisos = []
-    if prog['frecuencia'] == 'manual':
+    if aviso is not None and (prog or cfg.get('programacion') or {}).get('frecuencia', 'manual') != 'manual':
+        cfg['aviso'] = aviso
+    if prog is None:
+        prog = cfg.get('programacion') or {'frecuencia': 'manual'}
+    elif prog['frecuencia'] == 'manual':
         P.borrar()
     else:
-        cfg['aviso'] = aviso
         ok, msg = P.crear(prog)
         if ok:
             avisos.append('Programado %s. Próxima descarga: %s.' % (P.describir(prog), msg))

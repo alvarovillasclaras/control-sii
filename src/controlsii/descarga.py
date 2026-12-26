@@ -343,7 +343,7 @@ def explicar(s):
     de Rich, vacía si no hay nada que contar."""
     if s.get('estado') == 'NO ESTA EN EL SII':
         return ['La AEAT no la tiene dada de alta en el SII, así que no se descarga. Si no va a estarlo, quítala en '
-                '«Volver a configurar».']
+                '«Configuración».']
     antes, bajar, leer, prov, despues = [], {}, {}, {}, []
     for e in (str(x) for x in s.get('errores') or []):
         m = _RE_MES.match(e)

@@ -344,7 +344,7 @@ def menu(clasico=False):
         ('Abrir la carpeta de Control SII', lambda: cmd_abrir(None)),
         ('Sociedades y certificados', lambda: cmd_certificados(None)),
         ('Cambiar la descarga automática', lambda: cmd_programar(None)),
-        ('Volver a configurar', lambda: cmd_configurar(argparse.Namespace(sin_descarga=True))),
+        ('Configuración', lambda: cmd_configurar(argparse.Namespace(sin_descarga=True))),
         ('Ayuda', lambda: cmd_ayuda(None)),
         ('Enviar un problema', lambda: cmd_problema(None)),
         ('Salir', None),

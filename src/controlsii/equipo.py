@@ -183,8 +183,8 @@ def puede_descargar(cfg, en_curso=True):
         return 'Este ordenador solo consulta: lo hace %s.' % texto_quien(info)
     otro = (info.get('descarga') or {}).get('pc')
     if otro and otro != quien()['pc']:
-        return ('Esta carpeta la descarga ahora %s. Si tiene que descargarla este ordenador, elige «Volver a '
-                'configurar» y guarda la configuración: así pasa a descargar este.' % texto_quien(info))
+        return ('Esta carpeta la descarga ahora %s. Si tiene que descargarla este ordenador, elige '
+                '«Configuración» y dilo ahí: así pasa a descargar este.' % texto_quien(info))
     c = candado(cfg) if en_curso else None
     if c and c.get('pc') != quien()['pc']:
         return 'Ya está descargando %s desde las %s.' % (texto_quien({'descarga': c}), str(c.get('inicio'))[11:16])

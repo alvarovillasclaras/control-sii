@@ -52,7 +52,7 @@ def test_resumen_con_totales(monkeypatch):
     D.resumen(res, {'rutas': {'descargas_aeat': 'X'}})
     texto = buf.getvalue()
     assert '3 sociedades  ·  1 correcta  ·  1 fuera del SII  ·  1 sin certificado  ·  15 facturas' in texto
-    assert 'quítala en «Volver a configurar»' in ' '.join(texto.split())
+    assert 'quítala en «Configuración»' in ' '.join(texto.split())
 
 
 DETENIDA = {

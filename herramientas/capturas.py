@@ -53,18 +53,19 @@ E.documentos = lambda: os.path.join(DEMO, 'luis', 'Documentos')
 CARPETA_LUIS = r'C:\Users\luis\Arbea\Fiscal - Documentos\Control SII'  # la que se ve en pantalla
 SALIDA = os.path.join(RAIZ, 'docs', 'capturas')
 PANTALLAS = ['inicio', 'descargar', 'comparar', 'datos', 'estadisticas', 'sanciones', 'sanciones-ficha', 'intragrupo', 'iva', 'iva-casillas', 'iva-ficheros', 'iva-353', 'iva-303', 'm349', 'm349-ficha',
-             'equivalencias', 'cartas-ficha', 'sociedades', 'ayuda-sii', 'equipo']
+             'equivalencias', 'declarados', 'cartas-ficha', 'sociedades', 'ayuda-sii', 'equipo']
 # solo si se piden (para revisarlas, no van al README): la de unirse a un equipo, el de consulta mientras descarga el otro ordenador, el
 # que descargaba antes cuando otro ha tomado el relevo, qué sociedades descargar, la descarga esperando los
 # certificados, creando el Excel consolidado del final, terminada o vista desde el Inicio, el resto del Inicio, el
 # resultado de la última descarga, la primera pregunta de «Enviar un problema», la ayuda del programa, una búsqueda en
-# toda la ayuda, las facturas ya revisadas, la lista de quienes preguntan por el 347, la lista de programas contables, las
-# otras dos partes de las sanciones y «Actualizar»: al día, con una versión nueva, si no se abre su ventana, sin internet,
-# desactivado y, en el Inicio, cuando se ha dejado para más tarde
+# toda la ayuda, las facturas ya revisadas, la lista de quienes preguntan por el 347, una línea abierta de lo que se declararía y el 347 de una sociedad, la lista de programas contables, las
+# otras dos partes de las sanciones, «Actualizar»: al día, con una versión nueva, si no se abre su ventana, sin internet,
+# desactivado y, en el Inicio, cuando se ha dejado para más tarde; y la configuración: cómo está, sus apartados y la primera vez
 EXTRAS = ['unirse', 'descargando', 'relevo', 'inicio-abajo', 'descarga-ultima', 'descarga-elegir', 'descarga-espera', 'descarga-excel',
-          'descarga-fin', 'descarga-resultado', 'descarga-inicio', 'problema', 'problema-salir', 'ayuda', 'ayuda-carpetas',
-          'ayuda-buscar', 'comparar-revisadas', 'cartas', 'equivalencias-lista', 'sanciones-como', 'sanciones-llega',
-          'actualizar', 'actualizar-nueva', 'actualizar-fallo', 'actualizar-sin', 'actualizar-no', 'actualizar-luego']
+          'descarga-fin', 'descarga-resultado', 'descarga-inicio', 'problema', 'problema-salir', 'ayuda', 'ayuda-carpetas', 'ayuda-iva', 'ayuda-347', 'configurar-consulta',
+          'ayuda-buscar', 'comparar-revisadas', 'cartas', 'declarados-abierta', 'declarados-sociedad', 'equivalencias-lista', 'sanciones-como', 'sanciones-llega',
+          'actualizar', 'actualizar-nueva', 'actualizar-fallo', 'actualizar-sin', 'actualizar-no', 'actualizar-luego',
+          'configurar', 'configurar-carpeta', 'configurar-sociedades', 'configurar-automatica', 'configurar-equipo', 'configurar-primera', 'configurar-revisar']
 HOY = date.today()
 CERRADO = (HOY.replace(day=1) - timedelta(days=1 if HOY.day >= 16 else 32)).replace(day=1)  # último mes cerrado
 MESES = list(range(1, CERRADO.month + 1)) if CERRADO.year == HOY.year else list(range(1, 13))
@@ -569,6 +570,33 @@ def operaciones_ue(cfg):
     return digitales, t
 
 
+def para_el_347(cfg):
+    """Para «Lo que declararías»: una profesional que puede llevar retención, un local alquilado, un servicio de fuera de la UE, una exportación y el
+    DUA de una importación. También va al final: las demás pantallas no las llevan."""
+    cons, por = os.path.join(cfg['rutas']['descargas_aeat'], C.CONSOLIDADO), {'Recibidas': [], 'Emitidas': []}
+    cab = {'Recibidas': CAB_REC, 'Emitidas': CAB_EMI}
+
+    def pon(libro, i, quien, nif, num, base, mes, iva=0.21, **mas):
+        cuota, d = round(base * iva, 2), date(ANIO, mes, 9)
+        por[libro].append(fila(cab[libro], **dict(dict(
+            ID='T-' + num, Sociedad=GRUPO[i][0], NIF_Titular=GRUPO[i][1], Ejercicio=ANIO, Periodo='%02d' % mes, Num_Factura=num, Num_Factura_Norm=num_factura_norm(num),
+            Fecha_Expedicion=d.isoformat(), Fecha_Registro_Contable=d.isoformat(), Fecha_Presentacion=d.isoformat(), Contraparte_ID=nif, Contraparte_Tipo_ID='NIF', Contraparte_Nombre=quien,
+            Tipo_Factura='F1', Clave_Regimen='01', Base_Total=base, Base_S1=base if iva else 0, Cuota_Repercutida=cuota, Cuota_Soportada=cuota, Cuota_Deducible=cuota,
+            Total_Factura=round(base + cuota, 2), Estado='Correcta'), **mas)))
+    fuera = dict(iva=0, Contraparte_Tipo_ID='Otro Documento Probatorio', Contraparte_Pais='US')
+    for q, mes in enumerate(sorted({3, 6, 9, CERRADO.month} & set(MESES) or {1})):
+        pon('Recibidas', 2, 'Marta Soto Vidal', '99999999R', 'MS-%d' % (11 + q), 2400.0, mes)
+        pon('Recibidas', 2, 'Locales del Turia, S.L.', cif('B', '0020091'), 'LT-%d' % (301 + q), 9600.0, mes, Clave_Regimen='12')
+        pon('Recibidas', 2, 'Fictional Cloud Inc.', 'US009911', 'FC-%d' % (7001 + q), 3150.0, mes, ISP='S', Base_ISP=3150.0, **fuera)
+    pon('Emitidas', 2, 'Hudson Example LLC', 'US000026', 'D%02d/90001' % (ANIO % 100), 41800.0, MESES[-1], Clave_Regimen='02', Base_Exenta=41800.0, Causas_Exencion='E2', **fuera)
+    pon('Recibidas', 2, GRUPO[2][0], GRUPO[2][1], '%dES00280130001234' % (ANIO % 100), 27300.0, MESES[-1], Tipo_Factura='F5')
+    for libro, filas in por.items():
+        ruta = os.path.join(cons, 'SII_%s_Facturas.csv' % libro)
+        with open(ruta, encoding='utf-8-sig', newline='') as f:
+            _, *hay = list(csv.reader(f, delimiter=';'))
+        escribir_csv(ruta, cab[libro], hay + filas)
+
+
 def certificados():
     """Certificados inventados: uno a punto de caducar y Canarias sin el suyo en este ordenador."""
     out = []
@@ -681,6 +709,10 @@ def grabar(cfg):
                # la ayuda trae las carpetas de este ordenador: en la captura, las de Ana (como CARPETA_LUIS)
                'ayuda': json.loads(json.dumps(a.ayuda(), ensure_ascii=False).replace(
                    json.dumps(DEMO)[1:-1], json.dumps(r'C:\Users\ana\Documents')[1:-1]))}
+    # la configuración, con la carpeta de Ana a la vista
+    grabado['config'] = json.loads(json.dumps({'actual': a.config_actual(), 'carpeta': a.revisar_carpeta(cfg['carpeta_datos']),
+                                               'candidatos': a.candidatos(cfg['carpeta_datos'])}, ensure_ascii=False)
+                                   .replace(json.dumps(DEMO)[1:-1], json.dumps(r'C:\Users\ana\Documents')[1:-1]))
     # el ordenador de Luis, unido al equipo: la misma carpeta, sin certificados ni descargas
     propia = os.environ['SII_CONFIG']
     os.environ['SII_CONFIG'] = os.path.join(DEMO, 'luis', 'config.json')
@@ -708,6 +740,10 @@ def grabar(cfg):
                             'plazos': a.sancion_plazos('resolucion', (HOY - timedelta(days=6)).isoformat(), '564,70'), 'dia': (HOY - timedelta(days=6)).isoformat()}
     nif, t = operaciones_ue(cfg)
     grabado['m349'] = {'todo': a.trimestre349(t), 'ficha': a.sociedad349(nif, t)}
+    para_el_347(cfg)
+    dec, una = a.declarado347(ANIO), a.declarado347(ANIO, {'nif': distribucion})
+    abre = next(x for x in dec['filas'] if x['nif'] == '99999999R')
+    grabado['r347'].update(dec=dec, una=una, abre=abre['id'], facturas=a.facturas347(ANIO, abre['id']))
     return grabado
 
 
@@ -737,10 +773,10 @@ JS = """// Pantallas de Control SII con datos inventados, para las capturas del 
 const DEMO = %s;
 const PANTALLA = new URLSearchParams(location.search).get('p') || 'inicio';
 const copia = (v) => Promise.resolve(JSON.parse(JSON.stringify(v)));
-const INICIO = PANTALLA === 'equipo' ? DEMO.inicio_equipo
+const INICIO = ['equipo', 'configurar-consulta'].includes(PANTALLA) ? DEMO.inicio_equipo
   : PANTALLA === 'unirse' ? { version: DEMO.inicio.version, configurado: false }
   : PANTALLA === 'descargando' ? Object.assign({}, DEMO.inicio_equipo, { descargando: { quien: DEMO.inicio_equipo.equipo.quien, desde: '09:00', propia: false } })
-  : PANTALLA === 'relevo' ? Object.assign({}, DEMO.inicio, { aviso: 'Esta carpeta la descarga ahora Luis, en PC-LUIS. Si tiene que descargarla este ordenador, elige «Volver a configurar» y guarda la configuración: así pasa a descargar este.' })
+  : PANTALLA === 'relevo' ? Object.assign({}, DEMO.inicio, { aviso: 'Esta carpeta la descarga ahora Luis, en PC-LUIS. Si tiene que descargarla este ordenador, elige «Configuración» y guarda la configuración: así pasa a descargar este.' })
   : PANTALLA === 'descarga-inicio' ? Object.assign({}, DEMO.inicio, { descargando: { ventana: true } })
   : DEMO.inicio;
 const ACTUALIZACION = {  // Ajustes > Actualizar: al día, con una versión nueva (y si no se abre su ventana) o sin internet
@@ -758,6 +794,7 @@ window.pywebview = { api: {
   intragrupo: () => copia(DEMO.intragrupo), comparacion: () => copia(DEMO.comparacion),
   estadisticas: () => copia(DEMO.estadisticas),
   iva_mes: () => copia(DEMO.iva.mes), iva_sociedad: () => copia(PANTALLA === 'iva-303' ? DEMO.iva.el303 : DEMO.iva.ficha), iva_presentar: () => copia(PANTALLA === 'iva-353' ? DEMO.iva.el353 : DEMO.iva.presentar), equivalencias: () => copia(DEMO.equivalencias),
+  declarado347: (anio, f) => copia(f && f.nif ? DEMO.r347.una : DEMO.r347.dec), facturas347: () => copia(DEMO.r347.facturas),
   respuestas347: () => copia(DEMO.r347.lista), ficha347: (k) => copia(DEMO.r347.fichas[k]),
   trimestre349: () => copia(DEMO.m349.todo), sociedad349: () => copia(DEMO.m349.ficha),
   sanciones: () => copia(DEMO.sanciones.todo), sancion_facturas: (nif, t) => copia(DEMO.sanciones.fichas[nif + ' ' + t]), sancion_plazos: () => copia(DEMO.sanciones.plazos),
@@ -772,12 +809,13 @@ window.pywebview = { api: {
     return copia({ ok: true, totales: c.totales, revisadas: c.revisadas,
       marcas: Object.fromEntries(c.incidencias.filter((x) => x.revisada).map((x) => [x.clave, x.revisada])) });
   },
-  sociedades: () => copia(PANTALLA === 'equipo' ? DEMO.sociedades_equipo : DEMO.sociedades),
+  sociedades: () => copia(['equipo', 'configurar-consulta'].includes(PANTALLA) ? DEMO.sociedades_equipo : DEMO.sociedades),
   descargar: () => copia({ ok: true }), revisar_equipo: () => copia(DEMO.revisar),
   ayuda: () => copia(DEMO.ayuda), abrir_guia: () => copia(true), abrir_aeat: () => copia(true), cancelar: () => copia(true),
-  config_actual: () => copia({ configurado: false, carpeta: DEMO.revisar.carpeta, modo: 'consulta', desde: '2017/07',
+  config_actual: () => copia(PANTALLA.startsWith('configurar') ? DEMO.config.actual : { configurado: false, carpeta: DEMO.revisar.carpeta, modo: 'consulta', desde: '2017/07',
     programacion: { frecuencia: 'manual', dia: 0, hora: '09:00' }, aviso: 'siempre',
     dias: ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'] }),
+  revisar_carpeta: (c) => copia(c === DEMO.config.carpeta.carpeta ? DEMO.config.carpeta : { ok: true, carpeta: c, existia: false, otro: '', sociedades: [] }), candidatos: () => copia(DEMO.config.candidatos),
 } };
 (() => {  // el marco de la ventana de Windows
   const app = document.querySelector('.app');
@@ -813,7 +851,9 @@ setTimeout(async () => {
     await ir('ayuda', 'vista');
     await prepararAyuda();
     const a = estado.ayuda;
-    if (PANTALLA === 'ayuda-sii') { a.parte = 'sii'; a.tema.sii = 'sii-plazos'; a.abiertas.add('sii-plazos|¿Cuántos días hay?'); }
+    if (PANTALLA === 'ayuda-iva') { a.parte = 'iva'; a.tema.iva = 'iva-pagar'; a.abiertas.add('iva-pagar|¿Cómo se paga?'); }
+    else if (PANTALLA === 'ayuda-347') { a.parte = '347'; a.tema['347'] = '347-fuera'; a.abiertas.add('347-fuera|¿Y las operaciones con el extranjero?'); }
+    else if (PANTALLA === 'ayuda-sii') { a.parte = 'sii'; a.tema.sii = 'sii-plazos'; a.abiertas.add('sii-plazos|¿Cuántos días hay?'); }
     else if (PANTALLA === 'ayuda-buscar') a.busca = 'plazo importación';
     else a.tema.programa = PANTALLA === 'ayuda' ? 'descargar' : 'carpetas';
     pintar();
@@ -882,6 +922,19 @@ setTimeout(async () => {
     } else if (PANTALLA !== 'sanciones') { estado.san.parte = PANTALLA.slice(10); pintar(); }
     return;
   }
+  if (PANTALLA.startsWith('configurar')) {  // cómo está, un apartado que se cambia o el asistente de la primera vez
+    const que = { 'configurar-carpeta': 'carpeta', 'configurar-sociedades': 'sociedades', 'configurar-automatica': 'automatica', 'configurar-equipo': 'equipo' }[PANTALLA];
+    if (PANTALLA === 'configurar-primera' || PANTALLA === 'configurar-revisar') DEMO.config.actual = Object.assign({}, DEMO.config.actual, { configurado: false });
+    if (PANTALLA === 'configurar-consulta') DEMO.config.actual = Object.assign({}, DEMO.config.actual, { modo: 'consulta', carpeta: DEMO.revisar.carpeta, informes: 'C:\\\\Users\\\\luis\\\\Documents\\\\Control SII' });
+    estado.confPide = que || null;
+    await ir('configurar', 'vista');
+    await new Promise((r) => setTimeout(r, 100));
+    if (PANTALLA === 'configurar-carpeta') { estado.conf.datos.carpeta = 'D:\\\\Fiscal\\\\Control SII'; await guardarCarpeta(); }
+    if (PANTALLA === 'configurar-sociedades') { estado.conf.cand[7].marcada = false; pintar(); }
+    if (PANTALLA === 'configurar-revisar') for (let n = 2; n <= 5; n++) { await irPaso(n); await new Promise((r) => setTimeout(r, 50)); }
+    document.activeElement.blur();
+    return;
+  }
   if (PANTALLA.startsWith('actualizar')) {
     await ir('actualizar', 'vista');
     await new Promise((r) => setTimeout(r, 50));
@@ -892,6 +945,17 @@ setTimeout(async () => {
   if (PANTALLA === 'cartas-ficha') {  // un proveedor que pregunta: con una factura en otro trimestre y otra que falta
     await ir('cartas', 'vista');
     await ficha347(DEMO.r347.clave);
+    return;
+  }
+  if (PANTALLA === 'cartas' || PANTALLA.startsWith('declarados')) {  // el 347: quién pregunta, o lo que declararía cada sociedad
+    if (PANTALLA === 'cartas') estado.r347.pide = 'respuestas';
+    await ir('cartas', 'vista');
+    await new Promise((r) => setTimeout(r, 50));
+    if (PANTALLA === 'declarados-sociedad') filtrarDec({ nif: DEMO.iva.nif });
+    if (PANTALLA === 'declarados-abierta') {
+      await abrirDec(DEMO.r347.dec.filas.find((x) => x.id === DEMO.r347.abre));
+      setTimeout(() => { const m = document.getElementById('contenido'); m.scrollTop += document.querySelector('.tabla-347 .abierta').getBoundingClientRect().top - m.getBoundingClientRect().top - 420; }, 300);
+    }
     return;
   }
   await ir(PANTALLA, 'vista');

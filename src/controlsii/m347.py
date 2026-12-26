@@ -4,8 +4,8 @@ Las sociedades que están en el SII no presentan el 347 (artículo 32.e del Real
 les vende puede que sí, y antes de presentarlo pregunta. Con lo descargado del SII se sabe qué contestar: lo que suma cada
 tercero en el año, con IVA y por trimestres, con las compras y las ventas por separado.
 
-- **Los importes** salen del índice (indice.terceros), del periodo en que se declaró cada factura: es el de su anotación
-  en los libros, el que pide el 347.
+- **Los importes** salen de declarados.py, que decide qué va en el 347, con el periodo en que se declaró cada factura: es el de
+  su anotación en los libros, el que pide el 347.
 - **Las diferencias** se explican, si se puede, con las facturas (explicar): la que cada uno tiene en un trimestre, la que
   al otro le falta, el abono que no ha descontado o unos importes que venían sin IVA.
 - **La respuesta** sale escrita, para enviarla desde el correo de la persona o guardarla en PDF. Aquí nada se envía solo.
@@ -13,7 +13,8 @@ tercero en el año, con IVA y por trimestres, con las compras y las ventas por s
   equipo (equipo.py): las apunta el ordenador que descarga y las ven todos.
 
 Las facturas con retención no van en el 347, porque se declaran en el 190 o en el 180 (artículo 33.2.i y consulta
-V2201-17 de la DGT). El SII no dice cuáles la llevan: lo apunta la persona en la petición.
+V2201-17 de la DGT). El SII no dice cuáles la llevan: lo apunta la persona, en la petición o en la lista de declarados, y
+vale para todos los años.
 """
 import itertools
 import json
@@ -344,19 +345,19 @@ OBLIGATORIO = {'anio', 'nif_soc', 'sociedad', 'libro', 'nif', 'nombre'}
 
 
 def leer(cfg):
-    """{'firma': texto, 'peticiones': {clave: petición}}. Si no hay ninguna, vacío. Si el fichero está pero no se puede leer,
-    OSError o ValueError (con un mensaje para la persona): así nunca se escribe encima de unas que no se han visto."""
+    """{'firma': texto, 'peticiones': {clave: petición}, 'retenciones': {«sociedad|libro|NIF»: quién lo marcó}}. Si no hay nada, vacío. Si
+    el fichero está pero no se puede leer, OSError o ValueError (con un mensaje para la persona): así nunca se escribe encima de lo que no se ha visto."""
     try:
         with open(E.ruta(cfg, FICHERO), encoding='utf-8-sig') as f:
             d = json.load(f)
     except FileNotFoundError:
-        return {'firma': '', 'peticiones': {}}
+        return {'firma': '', 'peticiones': {}, 'retenciones': {}}
     except ValueError:
         d = None
-    ps = d.get('peticiones') if isinstance(d, dict) else None
-    if not isinstance(ps, dict) or not all(isinstance(p, dict) and OBLIGATORIO <= set(p) for p in ps.values()):
+    ps, rs = (d.get('peticiones'), d.get('retenciones') or {}) if isinstance(d, dict) else (None, None)
+    if not isinstance(ps, dict) or not isinstance(rs, dict) or not all(isinstance(p, dict) and OBLIGATORIO <= set(p) for p in ps.values()):
         raise ValueError('No se puede leer el fichero de las peticiones del 347, así que no se cambia. Está en «%s».' % E.ruta(cfg, FICHERO))
-    return {'firma': str(d.get('firma') or ''), 'peticiones': ps}
+    return {'firma': str(d.get('firma') or ''), 'peticiones': ps, 'retenciones': rs}
 
 
 def _escribir(cfg, d):
@@ -366,6 +367,33 @@ def _escribir(cfg, d):
 def clave(anio, nif_soc, libro, nif):
     """Una petición por año, sociedad, libro y tercero: si vuelve a escribir, es la misma."""
     return '%d|%s|%s|%s' % (anio, nif_soc, libro, nif)
+
+
+def con_retencion(todo):
+    """De quién se ha dicho que sus facturas llevan retención: {(sociedad, libro, NIF)}, en la lista o al anotar una petición."""
+    return {tuple(k.split('|')) for k in todo['retenciones']} | {(p['nif_soc'], p['libro'], p['nif']) for p in todo['peticiones'].values() if p.get('retencion')}
+
+
+def _apuntar_retencion(todo, nif_soc, libro, nif, lleva, hoy):
+    k = '|'.join((nif_soc, libro, nif))
+    if lleva:
+        todo['retenciones'].setdefault(k, {'desde': hoy.isoformat(), 'usuario': E.quien()['usuario']})
+    else:
+        todo['retenciones'].pop(k, None)
+    for p in todo['peticiones'].values():
+        if (p['nif_soc'], p['libro'], p['nif']) == (nif_soc, libro, nif) and bool(p.get('retencion')) != lleva:
+            p['retencion'] = lleva
+            p.pop('texto', None)  # la respuesta retocada decía otra cosa
+
+
+def poner_retencion(cfg, nif_soc, libro, nif, lleva, hoy=None):
+    """Apunta, o quita, que las facturas de ese cliente o proveedor llevan retención. Vale para todos los años y para sus peticiones."""
+    if nif_soc not in C.nombres(cfg) or libro not in LIBROS or not nif_norm(nif):
+        raise ValueError('Elige un cliente o proveedor de la lista.')
+    todo = leer(cfg)
+    _apuntar_retencion(todo, nif_soc, libro, nif_norm(nif), bool(lleva), hoy or date.today())
+    _escribir(cfg, todo)
+    return bool(lleva)
 
 
 def leer_importes(valores):
@@ -424,6 +452,7 @@ def guardar(cfg, d, hoy=None):
     if antes and any(antes.get(c) != nuevo[c] for c in ('suyos', 'retencion', 'nombre')):
         p.pop('texto', None)  # la respuesta que se había retocado ya no vale: sale otra vez con los importes nuevos
     todo['peticiones'][k] = dict(p, **nuevo)
+    _apuntar_retencion(todo, nuevo['nif_soc'], nuevo['libro'], nif, nuevo['retencion'], hoy)
     _escribir(cfg, todo)
     return k
 
@@ -475,36 +504,53 @@ def sin_contestar(cfg, hoy=None):
 
 
 # ------------------------------------------------------------------ lo que enseña la ventana
-def _por_tercero(dir_cons, anio):
-    from controlsii import indice
-    return {(t['nif_soc'], t['libro'], t['nif']): t for t in indice.terceros(dir_cons, anio)}
+def _por_tercero(cfg, dir_cons, anio):
+    """{(sociedad, libro, NIF): lo que suma en el año}, con lo que va en el 347 o iría si llegara al límite. Lo que lleva retención sale
+    aparte, con su marca: no va, pero pueden preguntar por ello."""
+    from controlsii import declarados as D
+    out = {}
+    for x in D.declaracion(cfg, dir_cons, anio)['lineas']:
+        if x['motivo'] in ('', 'umbral', 'retencion'):
+            t = out.setdefault((x['nif_soc'], x['libro'], x['nif']), {
+                'nif_soc': x['nif_soc'], 'libro': x['libro'], 'nif': x['nif'], 'sociedad': x['sociedad'], 'nombre': x['nombre'], 'facturas': 0,
+                'trimestres': [0, 0, 0, 0], 'retencion': x['motivo'] == 'retencion'})
+            t['trimestres'] = [a + b for a, b in zip(t['trimestres'], x['trimestres'])]
+            t['facturas'] += x['facturas']
+    return out
 
 
 def lista(cfg, dir_cons, anio):
     """Las peticiones de un año con lo que suma cada una según el SII, cómo sale y su estado; y cuántos clientes y
     proveedores pasan de 3.005,06 €. Primero lo que hay que mirar y, al final, lo ya contestado."""
-    todos, filas = _por_tercero(dir_cons, anio), []
+    from controlsii import declarados as D
+    todos, filas = _por_tercero(cfg, dir_cons, anio), []
     for k, p in leer(cfg)['peticiones'].items():
         if p['anio'] != anio:
             continue
         t = todos.get((p['nif_soc'], p['libro'], p['nif']))
-        mios = [centimos(x) for x in t['trimestres']] if t else [0, 0, 0, 0]
+        mios = t['trimestres'] if t else [0, 0, 0, 0]
         res = 'retencion' if p.get('retencion') else comparar(mios, p.get('suyos'))
         filas.append(dict(p, clave=k, nuestro=sum(mios), suyo=sum(p['suyos']) if p.get('suyos') else None, resultado=res,
                           facturas=t['facturas'] if t else 0))
     orden = {'distinta': 0, 'reparto': 1, 'retencion': 2, 'sin': 3, 'igual': 4}
     filas.sort(key=lambda f: (ESTADOS.index(f.get('estado', ESTADOS[0])), orden[f['resultado']], -abs(f['nuestro']), f['nombre']))
-    return {'filas': filas, 'pasan': sum(abs(sum(centimos(x) for x in t['trimestres'])) > UMBRAL for t in todos.values())}
+    return {'filas': filas, 'pasan': D.pasan(D.declaracion(cfg, dir_cons, anio))}
 
 
-def buscar(dir_cons, anio, texto, limite=8):
+def buscar(cfg, dir_cons, anio, texto, limite=8):
     """Los clientes y proveedores del año cuyo nombre o NIF contiene el texto, los que más suman primero."""
     from controlsii.extraer import _plano
     q = _plano(texto)
     if len(q) < 2:
         return []
-    xs = [t for t in _por_tercero(dir_cons, anio).values() if q in _plano('%s %s' % (t['nif'], t['nombre']))]
+    xs = [t for t in _por_tercero(cfg, dir_cons, anio).values() if q in _plano('%s %s' % (t['nif'], t['nombre']))]
     return sorted(xs, key=lambda t: -abs(sum(t['trimestres'])))[:limite]
+
+
+def que_cuentan(facturas):
+    """Sin las que nunca van en el 347 (una importación, lo que está en el 349…), como en la lista de declarados."""
+    from controlsii import declarados as D
+    return [f for f in facturas if D.clasificar(f, f['nif_soc'])[0] in ('', 'retencion')]
 
 
 def ficha(cfg, dir_cons, k):
@@ -514,7 +560,7 @@ def ficha(cfg, dir_cons, k):
     p = todo['peticiones'].get(k)
     if p is None:
         raise ValueError('Esa petición ya no está.')
-    fs = indice.facturas_de_tercero(dir_cons, p['libro'], p['nif_soc'], p['nif'], p['anio'])
+    fs = que_cuentan(indice.facturas_de_tercero(dir_cons, p['libro'], p['nif_soc'], p['nif'], p['anio']))
     mios, suyos = nuestros(fs, p['anio']), p.get('suyos')
     res = 'retencion' if p.get('retencion') else comparar(mios, suyos)
     exp = explicar(fs, p['anio'], p['libro'], suyos) if res in ('distinta', 'reparto') else []
