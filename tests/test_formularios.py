@@ -262,3 +262,26 @@ def test_la_pagina_final_no_la_tapa_la_ficha(tmp_path, monkeypatch):
             assert 'Hecho en un momento' in _texto(app, '#form-texto')
             await pilot.press('escape', 'q')
     asyncio.run(prueba())
+
+
+def test_el_foco_llega_aunque_el_control_tarde_en_estar_puesto(tmp_path, monkeypatch):
+    """Con el ordenador cargado, el botón de una pregunta puede no estar puesto cuando se le va a dar el foco: antes se quedaba sin él."""
+    _config(tmp_path)
+    monkeypatch.setattr(P, 'estado', lambda: None)
+    monkeypatch.setitem(tui.FLUJOS, 'programar', lambda: ui.preguntar('Nombre', 'X'))
+
+    async def prueba():
+        app = tui.ControlSII()
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause(0.2)
+            app.action_ir('programar')
+            await _esperar(pilot, _pregunta(app, 'texto'))
+            await _esperar(pilot, lambda: type(app.focused).__name__ == 'Input')
+            tarde = tui.Button('Sí', classes='r-tarde')
+            app._enfocar(tarde, {'tipo': 'si_no'})  # todavía no está en la pantalla
+            await pilot.pause(0.25)
+            app.query_one('#form-respuesta').mount(tarde)
+            await _esperar(pilot, lambda: app.focused is tarde)
+            app._form_cancelar()
+            await _esperar(pilot, lambda: app.formulario is None)
+    asyncio.run(prueba())

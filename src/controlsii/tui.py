@@ -736,13 +736,20 @@ class ControlSII(App):
             caja.mount(Horizontal(foco, classes='botones solos'))
         self.call_after_refresh(self._enfocar, foco, spec)
 
-    def _enfocar(self, control, spec):
-        if self.formulario is None or not control.is_attached:
+    def _enfocar(self, control, spec, veces=20):
+        """Deja listo para contestar el control de la pregunta. Con el ordenador cargado puede no estar puesto todavía, o quitarle el foco el de la pregunta
+        anterior al irse: se vuelve a intentar un momento después, mientras la pregunta siga abierta."""
+        p = self.formulario
+        if p is None or not p.esperando or not veces:
             return
-        if spec['tipo'] == 'elegir':
-            control.highlighted = control.get_option_index(f'o{spec["defecto"]}')
-        control.focus()
-        control.scroll_visible(animate=False)
+        if control.is_attached:
+            if spec['tipo'] == 'elegir':
+                control.highlighted = control.get_option_index(f'o{spec["defecto"]}')
+            control.focus()
+            control.scroll_visible(animate=False)
+            self.set_timer(0.1, lambda: control.focus() if control.is_attached and self.focused is None else None)
+        else:
+            self.set_timer(0.1, lambda: self._enfocar(control, spec, veces - 1))
 
     def _responder(self, valor):
         p = self.formulario
