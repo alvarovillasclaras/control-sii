@@ -1,0 +1,54 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Las acciones van fijadas por el commit exacto (con la versión al lado), no por una etiqueta que su dueño puede mover:
+# así nadie puede cambiar lo que se ejecuta aquí sin que cambie este fichero. checkout no guarda las credenciales en el
+# repositorio descargado: estas pruebas no suben nada.
+# La regla «Rama main» de GitHub exige estas cuatro pruebas por su nombre exacto. Si cambia un nombre o una versión de
+# Python, hay que cambiar también la regla, o los pull requests se quedan esperando una prueba que ya no existe.
+jobs:
+  tests:
+    name: Python ${{ matrix.python }} (Windows)
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Tests
+        run: uv run --group dev pytest -v
+
+  paquete:
+    name: Paquete instalable
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - name: Construir e instalar como lo hace el instalador
+        shell: pwsh
+        run: |
+          uv build
+          uv tool install --python 3.12 (Get-ChildItem dist\*.whl).FullName
+          control-sii --version
+          control-sii --help
+          $ventana = Join-Path (uv tool dir --bin) 'control-sii-ventana.exe'
+          if (-not (Test-Path $ventana)) { throw 'Falta el lanzador de la ventana (control-sii-ventana.exe)' }
+          # donde lo busca el instalador para los accesos directos
+          $icono = Join-Path (uv tool dir) 'control-sii\Lib\site-packages\controlsii\ventana\icono.ico'
+          if (-not (Test-Path $icono)) { throw 'Falta el icono de la ventana (icono.ico)' }
