@@ -360,3 +360,17 @@ def test_un_fichero_que_no_se_puede_leer_se_dice(dos):
     r = Q.pantalla(cfg, cons)
     assert [x['fichero'] for x in r['ilegibles']] == ['notas.csv'] and len(r['programas']) == 2
     assert 'títulos' in r['ilegibles'][0]['motivo']
+
+
+def test_lo_que_han_guardado_otros_no_se_pierde(dos):
+    """El fichero de los programas lo comparten los módulos (modulos.py): al guardar aquí, lo suyo sigue tal cual."""
+    cfg, cons = dos
+    ruta = E.ruta(cfg, leidos.FICHERO)
+    suyo = {'version': 2, 'programas': {}, 'reparto': {'E|v1|*': {'codigo': 'V1'}}, 'grupo': {'dominante': SOC}}
+    C.escribir_json(ruta, suyo)
+    aprender(cfg, cons)
+    Q.renombrar(cfg, _log(cfg, cons)['id'], 'El mío')
+    with open(ruta, encoding='utf-8') as f:
+        d = json.load(f)
+    assert {k: d[k] for k in ('reparto', 'grupo')} == {k: suyo[k] for k in ('reparto', 'grupo')}
+    assert sorted(p.get('nombre') or '' for p in d['programas'].values()) == ['', 'El mío']

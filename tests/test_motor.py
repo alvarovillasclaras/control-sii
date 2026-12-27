@@ -69,7 +69,10 @@ def test_firma_de_prueba():
         CERT_EN_MEMORIA +
         " $bien = Test-Firma $cert 60;"
         " $sin = Test-Firma ([Security.Cryptography.X509Certificates.X509Certificate2]::new($cert.RawData)) 60;"
-        " $espera = Test-Firma $cert 0;"
+        # una firma que tarda: si no, en un ordenador rápido termina antes de mirar si ha terminado
+        " $lenta = ${function:Test-Firma}.ToString().Replace('param($c)', 'param($c) Start-Sleep 5');"
+        " if ($lenta -notmatch 'Start-Sleep 5') { throw 'Test-Firma ha cambiado' };"
+        " ${function:Test-Firma} = [scriptblock]::Create($lenta); $espera = Test-Firma $cert 0;"
         " @{ bien = $bien; sin = $sin; espera = $espera; pendiente = $FirmaPendiente } | ConvertTo-Json -Compress")
     d = json.loads(salida or '{}')
     assert d.get('bien', {}).get('resultado') == 'ok' and d['bien']['proveedor'], salida + err
