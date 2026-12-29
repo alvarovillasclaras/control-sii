@@ -25,6 +25,7 @@ CAB = ['NIF_Titular', 'Sociedad', 'Ejercicio_Imputacion', 'Periodo_Imputacion', 
        'Fecha_Descarga']
 ESTADOS = {'3': 'No contrastada', '4': 'Parcialmente contrastada', '5': 'Contrastada'}
 TOL = 0.02
+EPOCA = 180  # días entre dos facturas con el mismo número y otro importe para que puedan ser la misma
 # Proveedores cuyas facturas se contabilizan agrupadas en una nota (no se pueden casar factura a factura).
 # Lo que salga como «NO LA TENEMOS» de estos NIF no se reclama (config.json: proveedores_contabilizados_agrupados).
 NIF_CONTABILIZADAS_AGRUPADAS = nif_contabilizadas_agrupadas()
@@ -192,13 +193,18 @@ def buscar(inf, candidatos):
     Cada registro nuestro solo puede casar con una factura informada (se marca 'usado'), y los que la AEAT ya tiene
     como contrastados no cuentan (ya casaron con otra factura del proveedor).
     Devuelve (tipo, registro): tipo 'igual' (mismo número), 'numero' (otro número) o None.
-    Un número distinto solo se acepta si además coincide el importe (0,02 €) o la fecha de expedición."""
+    Un número distinto solo se acepta si además coincide el importe (0,02 €) o la fecha de expedición. Y el mismo número
+    con otro importe, solo a menos de EPOCA días: hay proveedores que empiezan a numerar cada año («A/1»), y la de otro
+    año es otra factura."""
     libres = [c for c in candidatos if not c.get('usado') and c.get('cuadre', '') != 'Contrastada']
     mismo_importe = lambda c: abs(c['total'] - inf['total']) <= TOL
     misma_fecha = lambda c: inf['fexp'] is not None and c['fexp'] == inf['fexp']
     cerca = lambda c: inf['fexp'] is not None and c['fexp'] is not None and abs((c['fexp'] - inf['fexp']).days) <= 5
+    dias = lambda c: abs((c['fexp'] - inf['fexp']).days) if inf['fexp'] and c['fexp'] else None
+    lejos = lambda c: EPOCA if dias(c) is None else dias(c)  # sin fecha no se sabe: ni la mejor ni descartada
     elegido, tipo = None, None
-    exactas = [c for c in libres if c['norm'] == inf['norm']]
+    exactas = [c for c in libres if c['norm'] == inf['norm'] and (mismo_importe(c) or lejos(c) <= EPOCA)]
+    exactas.sort(key=lambda c: (not mismo_importe(c), lejos(c)))
     if exactas:
         elegido, tipo = exactas[0], 'igual'
     if elegido is None:
